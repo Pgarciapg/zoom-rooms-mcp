@@ -586,7 +586,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const labelFor = (id: string, name: string) => ((nameCount.get(name.toLowerCase()) ?? 0) > 1 && name !== id ? `${name} (Zoom room ${id})` : name);
   const times: string[] = [];
   // When the last check ran: the newest list time saved (11/30).
-  const lastCheckAt = Math.max(0, ...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)).filter((n) => !Number.isNaN(n)));
+  // A held empty read (waiting for its confirming read) was a check too (Codex review, 11/30).
+  const lastCheckAt = Math.max(0, ...[...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)), previous.emptyListAt ? Date.parse(previous.emptyListAt) : NaN].filter((n) => !Number.isNaN(n)));
   for (const [id, now_] of reading.rooms) {
     const before = prevRoom(previous, id);
     const nm = labelFor(id, now_.name);
