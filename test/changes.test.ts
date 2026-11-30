@@ -231,7 +231,23 @@ test("review: Offline to a missing or odd status is not 'back online'", async ()
   state.rooms[0] = { id: "r1", name: "Room One", health: "Healthy" };
   const r = await call(c);
   assert.doesNotMatch(r.content[0]!.text, /Back online/);
-  assert.match(r.content[0]!.text, /Status now reads "unknown" \(was Offline\); not counted as back online/);
+  assert.match(r.content[0]!.text, /Room One: Zoom gave no status this time, so it was not compared/);
+});
+
+// Codex review (11/30, changes.ts:335): Offline, then no status, then Offline again is one outage, never two.
+test("review: a missing status between two Offline reads never reports a second outage", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  await call(c);
+  state.rooms[0] = { ...state.rooms[0], status: "Offline" };
+  const first = await call(c);
+  assert.match(first.content[0]!.text, /Went offline/);
+  state.rooms[0] = { id: "r1", name: "Room One", health: state.rooms[0].health };
+  await call(c);
+  state.rooms[0] = { ...state.rooms[0], status: "Offline" };
+  const third = await call(c);
+  assert.doesNotMatch(third.content[0]!.text, /Went offline/, third.content[0]!.text);
 });
 
 test("review: room ids like 'constructor' and '__proto__' do not crash or corrupt the snapshot", async () => {
