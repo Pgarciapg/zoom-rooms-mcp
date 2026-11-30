@@ -1014,3 +1014,28 @@ test("review: a saved literal Unknown status is never given a last-read age", as
   const r = await call(c);
   assert.doesNotMatch(r.content[0]!.text, /status last read/, r.content[0]!.text);
 });
+
+// Codex review of 737690f (11/30): a saved check from before 11/30 holding a literal "Unknown".
+const legacy = (status: string, health: string) => new MemorySnapshotStore({
+  version: 1, account: "acct", fullListAt: new Date(NOW - 86_400_000).toISOString(),
+  rooms: { r1: { list: { name: "Room One", status, health, at: new Date(NOW - 86_400_000).toISOString() } }, r2: { list: { name: "Room Two", status: "Available", health: "Warning", at: new Date(NOW - 86_400_000).toISOString() } } },
+} as any);
+
+test("review: a saved literal Unknown status gets no last-read age and is not carried", async () => {
+  const { state, client } = fakeAccount();
+  const store = legacy("Unknown", "Healthy");
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  state.rooms[0] = { id: "r1", name: "Room One", health: "Healthy" };
+  const r = await call(c);
+  assert.doesNotMatch(r.content[0]!.text, /last read|Zoom gave no status/, r.content[0]!.text);
+  const saved: any = store.load();
+  assert.equal(saved.rooms.r1.list.statusAt, undefined);
+});
+
+test("review: a saved literal Unknown health and a missing one are no change", async () => {
+  const { state, client } = fakeAccount();
+  const c = await connect(client, { snapshots: legacy("Available", "Unknown"), source: "zoom", account: "acct" });
+  state.rooms[0] = { id: "r1", name: "Room One", status: "Available" };
+  const r = await call(c);
+  assert.doesNotMatch(r.content[0]!.text, /Health now reads/, r.content[0]!.text);
+});

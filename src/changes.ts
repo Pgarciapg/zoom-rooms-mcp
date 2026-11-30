@@ -602,7 +602,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (now_.health === "unknown" && !unk(was.health)) {
       // not given this time: said above
     } else if (hw !== undefined && hn !== undefined && hn !== hw) add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}).`);
-    else if ((hw === undefined) !== (hn === undefined) || (hw === undefined && was.health !== now_.health)) add(nm, "changed", `Health now reads "${now_.health}" (was "${was.health}").`);
+    // A saved "Unknown" and today's "unknown" are the same non-reading (Codex review, 11/30).
+    else if ((hw === undefined) !== (hn === undefined) || (hw === undefined && was.health !== now_.health && !(unk(was.health) && unk(now_.health)))) add(nm, "changed", `Health now reads "${now_.health}" (was "${was.health}").`);
 
     const detailNow = reading.details.get(id);
     let detailWas = before.detail;
