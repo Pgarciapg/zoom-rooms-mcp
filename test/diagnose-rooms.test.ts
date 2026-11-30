@@ -325,3 +325,12 @@ test("one offline room with no known location still reads as local", async () =>
   const d = await diagnoseRooms(account(rows, { b: detail("b") }, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /no known location/, d.summary);
 });
+
+// Sonnet review (11/30): an outage pattern is not a device cause, so the unread-devices note never says "another".
+test("an outage pattern plus unreadable devices says a shared device cause, not another", async () => {
+  const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }, row("c", "Available", "Warning")];
+  const details = { a: detail("a", { location: floor4 }), b: detail("b", { location: floor4 }), c: detail("c") };
+  const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
+  assert.deepEqual(d.patterns.map((p) => p.kind), ["location-offline"], d.summary);
+  assert.match(d.summary, /so a shared device cause involving it would not show here/);
+});

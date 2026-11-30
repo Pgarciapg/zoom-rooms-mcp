@@ -147,16 +147,21 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   const named_ = idless.filter((r) => cleanName(str(r.name)));
   const nameKey = (r: Record<string, unknown>) => cleanName(str(r.name)).toLowerCase();
   const placeNamer = new PlaceNamer(client);
-  const idlessLabels = new Map<string, number>();
+  // Keyed without case ("Nook" and "nook" are one name), shown as first written (Sonnet review, 11/30).
+  const idlessLabels = new Map<string, { label: string; n: number }>();
   for (const r of named_) {
     const twin = named_.filter((x) => nameKey(x) === nameKey(r)).length > 1;
     const loc = str(r.location_id);
     const at = twin ? (loc ? ` in ${cleanName(await placeNamer.name(loc))}` : " with no Zoom location") : "";
     const label = `${cleanName(str(r.name))}${at}`;
-    idlessLabels.set(label, (idlessLabels.get(label) ?? 0) + 1);
+    const seen = idlessLabels.get(label.toLowerCase());
+    idlessLabels.set(label.toLowerCase(), { label: seen?.label ?? label, n: (seen?.n ?? 0) + 1 });
   }
-  for (const [label, n] of idlessLabels)
+  for (const { label, n } of idlessLabels.values())
     couldNotCheck.push(n === 1 ? `${label}: looks free but has no Zoom id, so it is not listed; check it in Zoom.` : `${n} rooms called ${label}: look free but have no Zoom id, so they are not listed; check them in Zoom.`);
+  // A place shown as a code says why (Sonnet review, 11/30).
+  const idlessPlaceNote = placeNamer.note();
+  if (idlessPlaceNote) couldNotCheck.push(idlessPlaceNote);
   const nameless = idless.filter((r) => !cleanName(str(r.name))).length;
   if (nameless) couldNotCheck.push(`${nameless === 1 ? "A room with no name and no Zoom id looks" : `${nameless} rooms with no name and no Zoom id look`} free but can't be listed; check ${nameless === 1 ? "it" : "them"} in Zoom.`);
   const where = place ? ` in ${place.name}` : near ? ` in the same Zoom location as ${near.name}` : "";

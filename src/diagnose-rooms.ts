@@ -342,7 +342,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   // the summary never calls each problem local without saying so.
   const partly = diagnoses.filter((d) => d.room && d.couldNotCheck.some((c) => /^Devices:/.test(c))).length;
   // With a shared cause already found, the note says another could be missed, never that none would show (Codex, 11/27).
-  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${patterns.length ? "another" : "a"} shared device cause involving ${partly === 1 ? "it" : "them"} would not show here.` : "";
+  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${patterns.some((p) => p.kind !== "location-offline") ? "another" : "a"} shared device cause involving ${partly === 1 ? "it" : "them"} would not show here.` : "";
   // Offline rooms with no known place cannot be grouped into an outage (Codex review, 11/27), so two or more never
   // read as "each problem looks local".
   const placeless = diagnoses.filter((d) => d.room && !d.room.placeKey && d.findings.some((f) => f.subject === "Room computer offline")).length;

@@ -356,3 +356,16 @@ test("review: twin Nooks with an unreadable location list still differ by locati
   const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
   assert.equal(new Set(notes).size, 2, JSON.stringify(r.couldNotCheck));
 });
+
+// Sonnet review (11/30).
+test("review: Nook and nook in one place are one name, said once", async () => {
+  const r = await findFreeRoom(withTree([nook("F2"), { ...nook("F2"), name: "nook" }, nook("F3")]), {});
+  const notes = r.couldNotCheck.filter((n: string) => /nook/i.test(n));
+  assert.equal(notes.length, 2, JSON.stringify(r.couldNotCheck));
+  assert.ok(notes.some((n: string) => /^2 rooms called Nook in .*2nd Floor/.test(n)), JSON.stringify(notes));
+});
+
+test("review: twin Nooks shown by code say why", async () => {
+  const r = await findFreeRoom({ ...fake([nook("F2"), nook("F3")]), listLocations: async () => { throw new Error("Zoom API 403"); } }, {});
+  assert.ok(r.couldNotCheck.length >= 3, JSON.stringify(r.couldNotCheck));
+});
