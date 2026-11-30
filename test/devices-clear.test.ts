@@ -93,3 +93,20 @@ test("get_rooms_needing_attention: issues: null is alerts unread, never a full a
   assert.equal(d.allClear, false, d.summary);
   assert.equal(d.devicesClear, true, d.summary);
 });
+
+// Codex review (11/27, diagnose-rooms.ts:341/346): a Healthy-listed room is trusted on Zoom's word and its devices are
+// never read, so the devices-clear line must not say every device was checked.
+for (const [tool, run] of [
+  ["diagnose_rooms", (c: ZoomRoomsClient) => diagnoseRooms(c, NOW)],
+  ["get_rooms_needing_attention", (c: ZoomRoomsClient) => roomsNeedingAttention(c, 15, NOW)],
+] as const) {
+  test(`${tool}: a Healthy-listed room is not claimed as device-checked`, async () => {
+    const d: any = await run(live(2, {
+      listRooms: async () => ({ rooms: [{ id: "r0", name: "Room 0", status: "Available" }, { id: "r1", name: "Room 1", status: "Available", health: "Healthy" }], next_page_token: "" }),
+      getRoomDevices: async (id) => ({ devices: id === "r1" ? [{ ...online[0], status: "Offline" }] : online }),
+    }));
+    assert.equal(d.devicesClear, true, d.summary);
+    assert.doesNotMatch(d.summary, /every device Zoom listed is online/);
+    assert.match(d.summary, /Zoom lists 1 of them as healthy \(its devices were not read\), and every device on the 1 room read is online/);
+  });
+}

@@ -243,7 +243,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   const devicesClear = !allClear && rooms.length > 0 && problems.length === 0 && alertsUnread > 0 && couldNotCheck.length === 1 && rooms.every((r) => UP_STATUS.test(str(r.status)));
   const lines: string[] = [];
   if (allClear) lines.push(`All ${rooms.length} rooms are healthy and none is offline.`);
-  else if (devicesClear) lines.push(devicesClearLine(rooms.length, alertsUnread));
+  else if (devicesClear) lines.push(devicesClearLine(rooms.length, alertsUnread, rooms.filter((r) => str(r.health)).length));
   else if (problems.length === 0) lines.push(`No room reports a problem, but not everything could be read, so this is not an all-clear.`);
   else {
     const parts = [counts.critical ? `${counts.critical} critical` : "", counts.warning ? `${counts.warning} warning` : ""].filter(Boolean).join(", ");

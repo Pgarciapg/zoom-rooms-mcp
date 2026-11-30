@@ -341,13 +341,18 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   // Problem rooms read but whose devices could not be (Codex review, 11/24): a shared device cause could hide there, so
   // the summary never calls each problem local without saying so.
   const partly = diagnoses.filter((d) => d.room && d.couldNotCheck.some((c) => /^Devices:/.test(c))).length;
-  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so a shared device cause involving ${partly === 1 ? "it" : "them"} would not show here.` : "";
+  // With a shared cause already found, the note says another could be missed, never that none would show (Codex, 11/27).
+  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${patterns.length ? "another" : "a"} shared device cause involving ${partly === 1 ? "it" : "them"} would not show here.` : "";
+  // Offline rooms with no known place cannot be grouped into an outage (Codex review, 11/27), so two or more never
+  // read as "each problem looks local".
+  const placeless = diagnoses.filter((d) => d.room && !d.room.placeKey && d.findings.some((f) => f.subject === "Room computer offline")).length;
+  const placelessNote = placeless > 1 ? ` ${placeless} offline rooms have no known location, so a shared outage among them would not show here.` : "";
   const allClear = rooms.length > 0 && problems.length === 0 && couldNotCheck.length === 0;
   const devicesClear = !allClear && rooms.length > 0 && problems.length === 0 && alertsUnread.length > 0 && couldNotCheck.length === 1 && rooms.every((r) => UP_STATUS.test(str(r.status)));
   const lines: string[] = [];
   if (rooms.length === 0) lines.push(`The account has no rooms to diagnose${couldNotCheck.length ? " that could be read" : ""}. This is not an all-clear: there is nothing to check.`);
   else if (allClear) lines.push(rooms.length === 1 ? "The 1 room is healthy and not offline." : `All ${rooms.length} rooms are healthy and none is offline.`);
-  else if (devicesClear) lines.push(devicesClearLine(rooms.length, alertsUnread.length));
+  else if (devicesClear) lines.push(devicesClearLine(rooms.length, alertsUnread.length, rooms.filter((r) => str(r.health)).length));
   else if (problems.length === 0) lines.push("No room reports a problem, but not everything could be read, so this is not an all-clear.");
   else {
     const head = `${problems.length} of ${plural(rooms.length, "room")} ${problems.length === 1 ? "needs" : "need"} attention.`;
@@ -356,10 +361,10 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
       `${head} ${
         patterns.length
           ? `${plural(patterns.length, "shared cause")} found ${among}; start with: ${patterns[0]!.title}.`
-          : partly
+          : partly || placelessNote
             ? `No shared cause found ${among} in what could be read, so work down the list.`
             : `No shared cause ${among}: each problem looks local, so work down the list.`
-      }${caveat}${partlyNote}`,
+      }${caveat}${partlyNote}${placelessNote}`,
     );
     if (patterns.length) {
       lines.push("", "Shared causes, worst first:");

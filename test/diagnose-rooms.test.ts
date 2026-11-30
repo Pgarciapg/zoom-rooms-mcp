@@ -299,3 +299,29 @@ test("review: an Offline room listed with only room_id is diagnosed by that id",
   assert.equal(d.rooms[0]!.id, "z9");
   assert.notEqual(d.rooms[0]!.level, "could_not_check");
 });
+
+// Codex review (11/27, diagnose-rooms.ts:344): a shared cause found plus an unreadable device entry must not then say a
+// shared device cause "would not show": it says another could be missed.
+test("a found shared camera cause and a malformed device entry do not contradict each other", async () => {
+  const rally = (status: string) => [{ name: "Logitech Rally", device_type: "Camera", status, firmware: "1.8.230" }, 42];
+  const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b") }, { a: rally("Offline") as any[], b: rally("Offline") as any[] }), NOW);
+  assert.deepEqual(d.patterns.map((p) => p.kind), ["same-model"], d.summary);
+  assert.match(d.summary, /so another shared device cause involving them would not show here/);
+  assert.doesNotMatch(d.summary, /so a shared device cause/);
+});
+
+// Codex review (11/27, diagnose-rooms.ts:359): two offline rooms with no known location cannot be grouped, so the
+// summary never says each problem looks local.
+test("two offline rooms with no known location are not called local", async () => {
+  const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
+  const d = await diagnoseRooms(account(rows, {}, { a: ok, b: ok }), NOW);
+  assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
+  assert.match(d.summary, /2 offline rooms have no known location, so a shared outage among them would not show here/);
+});
+
+test("one offline room with no known location still reads as local", async () => {
+  const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, row("b", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { b: detail("b") }, { a: ok, b: ok }), NOW);
+  assert.doesNotMatch(d.summary, /no known location/, d.summary);
+});
