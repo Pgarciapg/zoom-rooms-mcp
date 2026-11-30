@@ -307,7 +307,7 @@ test("a found shared camera cause and a malformed device entry do not contradict
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b") }, { a: rally("Offline") as any[], b: rally("Offline") as any[] }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["same-model"], d.summary);
-  assert.match(d.summary, /so another shared device cause involving them would not show here/);
+  assert.match(d.summary, /so the device cause above could also involve them, and another shared device cause involving them would not show here/);
   assert.doesNotMatch(d.summary, /so a shared device cause/);
 });
 
@@ -317,13 +317,14 @@ test("two offline rooms with no known location are not called local", async () =
   const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
   const d = await diagnoseRooms(account(rows, {}, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
-  assert.match(d.summary, /2 offline rooms have no known location, so a shared outage among them would not show here/);
+  assert.match(d.summary, /2 offline rooms have no known location, so a shared outage involving them would not show here/);
 });
 
 test("one offline room with no known location still reads as local", async () => {
   const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, row("b", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { b: detail("b") }, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /no known location/, d.summary);
+  assert.match(d.summary, /each problem looks local/, d.summary);
 });
 
 // Sonnet review (11/30): an outage pattern is not a device cause, so the unread-devices note never says "another".
@@ -333,4 +334,21 @@ test("an outage pattern plus unreadable devices says a shared device cause, not 
   const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["location-offline"], d.summary);
   assert.match(d.summary, /so a shared device cause involving it would not show here/);
+});
+
+// Codex review of cb62648 (11/30).
+test("high CPU in two rooms plus unreadable devices is not called a device cause", async () => {
+  const cpu = { issues: [{ issue: "Controller high CPU (92%)", severity: "warning" }] };
+  const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a", cpu), b: detail("b", cpu), c: detail("c") }, { a: ok, b: ok }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
+  assert.ok(d.patterns.length > 0 && d.patterns.every((p) => p.kind === "same-problem"), d.summary);
+  assert.match(d.summary, /so a shared device cause involving it would not show here/);
+  assert.doesNotMatch(d.summary, /another|device cause above/);
+});
+
+test("one placeless offline room beside one placed offline room is not called local", async () => {
+  const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
+  const d = await diagnoseRooms(account(rows, { b: detail("b", { location: floor4 }) }, { a: ok, b: ok }), NOW);
+  assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
+  assert.match(d.summary, /1 offline room has no known location, so a shared outage involving it would not show here/);
 });

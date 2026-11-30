@@ -342,11 +342,16 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   // the summary never calls each problem local without saying so.
   const partly = diagnoses.filter((d) => d.room && d.couldNotCheck.some((c) => /^Devices:/.test(c))).length;
   // With a shared cause already found, the note says another could be missed, never that none would show (Codex, 11/27).
-  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${patterns.some((p) => p.kind !== "location-offline") ? "another" : "a"} shared device cause involving ${partly === 1 ? "it" : "them"} would not show here.` : "";
+  // Only a model or firmware group is a device cause (high CPU is not), and then the unread rooms could share it too.
+  const deviceCause = patterns.some((p) => p.kind === "same-model" || p.kind === "same-firmware");
+  const them = partly === 1 ? "it" : "them";
+  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${deviceCause ? `the device cause above could also involve ${them}, and another shared device cause involving ${them} would not show here` : `a shared device cause involving ${them} would not show here`}.` : "";
   // Offline rooms with no known place cannot be grouped into an outage (Codex review, 11/27), so two or more never
   // read as "each problem looks local".
-  const placeless = diagnoses.filter((d) => d.room && !d.room.placeKey && d.findings.some((f) => f.subject === "Room computer offline")).length;
-  const placelessNote = placeless > 1 ? ` ${placeless} offline rooms have no known location, so a shared outage among them would not show here.` : "";
+  // One placeless offline room beside another offline room could be on its floor, so it counts too (Codex, 11/30).
+  const offlineRead = diagnoses.filter((d) => d.room && d.findings.some((f) => f.subject === "Room computer offline"));
+  const placeless = offlineRead.filter((d) => !d.room!.placeKey).length;
+  const placelessNote = placeless && offlineRead.length > 1 ? ` ${placeless === 1 ? "1 offline room has" : `${placeless} offline rooms have`} no known location, so a shared outage involving ${placeless === 1 ? "it" : "them"} would not show here.` : "";
   const allClear = rooms.length > 0 && problems.length === 0 && couldNotCheck.length === 0;
   const devicesClear = !allClear && rooms.length > 0 && problems.length === 0 && alertsUnread.length > 0 && couldNotCheck.length === 1 && rooms.every((r) => UP_STATUS.test(str(r.status)));
   const lines: string[] = [];

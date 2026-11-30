@@ -154,8 +154,10 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     const loc = str(r.location_id);
     const at = twin ? (loc ? ` in ${cleanName(await placeNamer.name(loc))}` : " with no Zoom location") : "";
     const label = `${cleanName(str(r.name))}${at}`;
-    const seen = idlessLabels.get(label.toLowerCase());
-    idlessLabels.set(label.toLowerCase(), { label: seen?.label ?? label, n: (seen?.n ?? 0) + 1 });
+    // Grouped by name and location code, never by the label text, which a third room's name could repeat (Codex, 11/30).
+    const key = `${nameKey(r)}\u0000${twin ? loc : ""}`;
+    const seen = idlessLabels.get(key);
+    idlessLabels.set(key, { label: seen?.label ?? label, n: (seen?.n ?? 0) + 1 });
   }
   for (const { label, n } of idlessLabels.values())
     couldNotCheck.push(n === 1 ? `${label}: looks free but has no Zoom id, so it is not listed; check it in Zoom.` : `${n} rooms called ${label}: look free but have no Zoom id, so they are not listed; check them in Zoom.`);
@@ -174,7 +176,9 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     // The named room itself free is still a room to check the calendar of (Codex review, 11/25).
     // An id-less free room is said in the first line too, never only under "could not check" (Codex review, 11/27).
     const idlessWords = idless.length ? ` ${idless.length === 1 ? "1 room without a Zoom id looks" : `${idless.length} rooms without a Zoom id look`} free (named below); check ${idless.length === 1 ? "it" : "them"} in Zoom.` : "";
-    const summary = `${itself}No ${itself ? "other " : ""}room${idless.length ? " with a Zoom id" : ""} is free and healthy${where} right now in Zoom's room list.${idlessWords}${readGaps ? " Not everything could be read, so this may be incomplete." : ""}${itself ? `\n\n${CALENDAR}` : ""}`;
+    // "Named below" is in the text too, not only in the structured result (Codex review, 11/30).
+    const below = couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : "";
+    const summary = `${itself}No ${itself ? "other " : ""}room${idless.length ? " with a Zoom id" : ""} is free and healthy${where} right now in Zoom's room list.${idlessWords}${readGaps ? " Not everything could be read, so this may be incomplete." : ""}${itself ? `\n\n${CALENDAR}` : ""}${below}`;
     return { ...base, near: nearOut, ...placeOut, summary, couldNotCheck };
   }
 

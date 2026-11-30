@@ -289,7 +289,7 @@ test("review: an account whose only free room has no Zoom id never gets a flat '
   const rooms = [room("b", "Board Room", "L4", "In Meeting"), { name: "Nook", status: "Available", health: "Healthy", location_id: "L4" }];
   const r = await findFreeRoom(fake(rooms), {});
   assert.ok(r.couldNotCheck.some((n: string) => /^Nook: looks free but has no Zoom id/.test(n)), JSON.stringify(r.couldNotCheck));
-  assert.match(r.summary, /^No room with a Zoom id is free and healthy right now in Zoom's room list\. 1 room without a Zoom id looks free \(named below\); check it in Zoom\.$/, r.summary);
+  assert.match(r.summary, /^No room with a Zoom id is free and healthy right now in Zoom's room list\. 1 room without a Zoom id looks free \(named below\); check it in Zoom\.\n\nCould not check:\n- Nook: looks free/, r.summary);
 });
 
 // Sonnet review of 4903fa3.
@@ -367,7 +367,7 @@ test("review: Nook and nook in one place are one name, said once", async () => {
 
 test("review: twin Nooks shown by code say why", async () => {
   const r = await findFreeRoom({ ...fake([nook("F2"), nook("F3")]), listLocations: async () => { throw new Error("Zoom API 403"); } }, {});
-  assert.ok(r.couldNotCheck.length >= 3, JSON.stringify(r.couldNotCheck));
+  assert.ok(r.couldNotCheck.some((n: string) => /^Place names: 2 places are shown as their Zoom location codes because/.test(n)), JSON.stringify(r.couldNotCheck));
 });
 
 // Codex review (11/27, free-room.ts:139): near an id-less Nook, a free Board Room with an id but no room_id is listed.
@@ -375,4 +375,19 @@ test("review: near an id-less room, a free room with no room_id is still found",
   const rows = [{ name: "Nook", status: "Available", health: "Healthy", location_id: "L4" }, room("b", "Board Room", "L4")];
   const r = await findFreeRoom(fake(rows), { near: "Nook" });
   assert.deepEqual(r.rooms.map((x: any) => x.id), ["b"], r.summary);
+});
+
+// Codex review of cb62648 (11/30).
+test("review: a third room whose name repeats a twin's label is not merged into it", async () => {
+  const r = await findFreeRoom(withTree([nook("F2"), nook("F3"), { ...nook("F2"), name: "Nook in Building 1, 2nd Floor" }]), {});
+  const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
+  assert.equal(notes.length, 3, JSON.stringify(r.couldNotCheck));
+  assert.ok(!notes.some((n: string) => /^2 rooms called/.test(n)), JSON.stringify(notes));
+});
+
+test("review: the text answer carries the id-less rooms it says are named below", async () => {
+  const r = await findFreeRoom(withTree([nook("F2"), nook("F3")]), {});
+  assert.match(r.summary, /named below/);
+  assert.match(r.summary, /Could not check:\n- Nook in .*2nd Floor: looks free/);
+  assert.match(r.summary, /- Nook in .*3rd Floor: looks free/);
 });
