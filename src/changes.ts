@@ -584,17 +584,21 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const was = before.list;
     if (was.name !== now_.name) add(nm, "changed", `Renamed from "${was.name}".`);
     // Not given this time: not compared (and the last reading is kept), never "now reads unknown" (Codex review, 11/30).
-    const gone = [now_.status === "unknown" && was.status !== "unknown" && "status", now_.health === "unknown" && was.health !== "unknown" && "health"].filter(Boolean);
+    // A saved literal "Unknown" (from before 11/30) was never a known reading either (Codex review, 11/30).
+    const unk = (v: string) => /^unknown$/i.test(v);
+    const gone = [now_.status === "unknown" && !unk(was.status) && "status", now_.health === "unknown" && !unk(was.health) && "health"].filter(Boolean);
     const statusRead = gone.includes("status") ? `; status last read ${ago(was.statusAt ?? before.list.at, now)}` : "";
     if (gone.length) notCompared.push(`${now_.name}: Zoom gave no ${gone.join(" or ")} this time, so ${gone.length === 1 ? "it was" : "they were"} not compared${statusRead}`);
-    if (now_.status === "unknown" && was.status !== "unknown") {
+    // A status change after a gap says when the old status was last read, not only the last check (Codex, 11/30).
+    const lastRead = was.statusAt ? ` (status last read ${ago(was.statusAt, now)})` : "";
+    if (now_.status === "unknown" && !unk(was.status)) {
       // nothing to compare
-    } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}).`);
-    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}).`);
+    } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
+    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status})${lastRead}.`);
     else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline); not counted as back online.`);
     const hw = healthRank(was.health);
     const hn = healthRank(now_.health);
-    if (now_.health === "unknown" && was.health !== "unknown") {
+    if (now_.health === "unknown" && !unk(was.health)) {
       // not given this time: said above
     } else if (hw !== undefined && hn !== undefined && hn !== hw) add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}).`);
     else if ((hw === undefined) !== (hn === undefined) || (hw === undefined && was.health !== now_.health)) add(nm, "changed", `Health now reads "${now_.health}" (was "${was.health}").`);
@@ -711,10 +715,10 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     const unconfirmed = !reading.fullList && (before ? !!before.list.unconfirmed : true);
     // A status or health Zoom left out this time keeps its last reading, so the next read never re-reports a known
     // outage as new (Codex review, 11/30).
-    const kept = { ...f, ...(before && f.status === "unknown" ? { status: before.list.status } : {}), ...(before && f.health === "unknown" ? { health: before.list.health } : {}) };
+    const kept = { ...f, ...(before && f.status === "unknown" && !/^unknown$/i.test(before.list.status) ? { status: before.list.status } : {}), ...(before && f.health === "unknown" && !/^unknown$/i.test(before.list.health) ? { health: before.list.health } : {}) };
     // A carried-over status says when it was last read, in its own field, so the check time itself stays current
     // (Codex and Sonnet, 11/30).
-    const statusAt = before && f.status === "unknown" && before.list.status !== "unknown" ? before.list.statusAt ?? before.list.at : undefined;
+    const statusAt = before && f.status === "unknown" && !/^unknown$/i.test(before.list.status) ? before.list.statusAt ?? before.list.at : undefined;
     rooms[id] = {
       list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
       // Only what was actually read is saved; a part not read keeps its last reading (or stays unknown).

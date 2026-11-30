@@ -985,9 +985,11 @@ test("review: Zoom's own 'Unknown' status between two Offline reads never report
 test("review: a carried-over status keeps when it was read, apart from the check time", async () => {
   const { state, client } = fakeAccount();
   const store = new MemorySnapshotStore();
-  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  let t = NOW;
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t });
   state.rooms[0] = { ...state.rooms[0], status: "Offline" };
   await call(c);
+  t += 86_400_000;
   const first = JSON.parse(JSON.stringify(await store.load()));
   const firstAt = Object.values<any>(first.rooms).find((r) => r.list.name === "Room One")!.list.at;
   state.rooms[0] = { id: "r1", name: "Room One", health: state.rooms[0].health };
@@ -996,4 +998,19 @@ test("review: a carried-over status keeps when it was read, apart from the check
   const kept = Object.values<any>(second.rooms).find((r) => r.list.name === "Room One")!.list;
   assert.equal(kept.status, "Offline");
   assert.equal(kept.statusAt, firstAt);
+  assert.notEqual(kept.at, firstAt);
+  // Back online after the gap: dated by when the Offline status was last read, a day earlier.
+  t += 60_000;
+  state.rooms[0] = { ...state.rooms[0], status: "Available" };
+  const back = await call(c);
+  assert.match(back.content[0]!.text, /Back online \(now Available\) \(status last read 1 day ago\)/, back.content[0]!.text);
+});
+
+test("review: a saved literal Unknown status is never given a last-read age", async () => {
+  const { state, client } = fakeAccount();
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  state.rooms[0] = { ...state.rooms[0], status: "Unknown" };
+  await call(c);
+  const r = await call(c);
+  assert.doesNotMatch(r.content[0]!.text, /status last read/, r.content[0]!.text);
 });
