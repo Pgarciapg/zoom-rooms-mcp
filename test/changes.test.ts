@@ -1055,6 +1055,8 @@ test("review: a read failure for one of two same-named rooms names it by Zoom ro
   const r = await call(c);
   assert.match(r.content[0]!.text, /Lobby \(Zoom room l1\): issues and devices could not be read/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /Lobby \(Zoom room l2\): issues and devices/, r.content[0]!.text);
+  assert.doesNotMatch(r.content[0]!.text, /Lobby: issues and devices/, r.content[0]!.text);
+  assert.equal(r.content[0]!.text.match(/Lobby \(Zoom room l1\): issues and devices/g)?.length, 1, r.content[0]!.text);
 });
 
 // Codex review of c066fe3 (11/30): the legacy Unknown-status test also needs a real answer.
@@ -1078,4 +1080,19 @@ test("review: a removed same-named room still makes the read-failure note carry 
   state.failDetail.add("l1");
   const r = await call(c);
   assert.match(r.content[0]!.text, /Lobby \(Zoom room l1\): issues and devices could not be read/, r.content[0]!.text);
+});
+
+test("review: in a partial list, an unlisted same-named room still makes both notes carry ids", async () => {
+  const { state, client } = fakeAccount();
+  state.rooms = [{ id: "l1", name: "Lobby", status: "Available", health: "Warning" }, { id: "l2", name: "Lobby", status: "Available", health: "Warning" }];
+  state.issues = { l1: [{ issue: "Camera disconnected" }], l2: [] };
+  state.devices = {};
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.rooms = [state.rooms[0]];
+  state.nextToken = "more";
+  state.failDetail.add("l1");
+  const r = await call(c);
+  assert.match(r.content[0]!.text, /Lobby \(Zoom room l1\): issues and devices could not be read/, r.content[0]!.text);
+  assert.doesNotMatch(r.content[0]!.text, /(^|\n)- Lobby:/, r.content[0]!.text);
 });

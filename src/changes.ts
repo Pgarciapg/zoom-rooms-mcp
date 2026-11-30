@@ -477,7 +477,8 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
   const twins = new Map<string, number>();
   for (const f of rooms.values()) twins.set(f.name.toLowerCase(), (twins.get(f.name.toLowerCase()) ?? 0) + 1);
   // Counted like the report's own labels: a room removed since the last check still shares its name (Sonnet, 11/30).
-  if (fullList && previous) for (const [id, r] of Object.entries(previous.rooms)) if (!rooms.has(id)) twins.set(r.list.name.toLowerCase(), (twins.get(r.list.name.toLowerCase()) ?? 0) + 1);
+  // A partial list keeps unlisted rooms too, so they count either way (Codex review, 11/30).
+  if (previous) for (const [id, r] of Object.entries(previous.rooms)) if (!rooms.has(id)) twins.set(r.list.name.toLowerCase(), (twins.get(r.list.name.toLowerCase()) ?? 0) + 1);
   const noteName = (id: string, f: RoomListFacts) => ((twins.get(f.name.toLowerCase()) ?? 0) > 1 && f.name !== id ? `${f.name} (Zoom room ${id})` : f.name);
   const skippedDetail = wanted.slice(DETAIL_LIMIT).map(([id, f]) => noteName(id, f));
   // A few rooms at a time, inside one time budget, so a slow Zoom still gets an answer back before the MCP client's
@@ -571,7 +572,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const nameCount = new Map<string, number>();
   const count = (name: string) => nameCount.set(name.toLowerCase(), (nameCount.get(name.toLowerCase()) ?? 0) + 1);
   for (const f of reading.rooms.values()) count(f.name);
-  if (reading.fullList) for (const [id, before] of Object.entries(previous.rooms)) if (!reading.rooms.has(id)) count(before.list.name);
+  for (const [id, before] of Object.entries(previous.rooms)) if (!reading.rooms.has(id)) count(before.list.name);
   const labelFor = (id: string, name: string) => ((nameCount.get(name.toLowerCase()) ?? 0) > 1 && name !== id ? `${name} (Zoom room ${id})` : name);
   const times: string[] = [];
   for (const [id, now_] of reading.rooms) {
@@ -621,7 +622,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (!detailNow) {
       // Not read this time. Only a problem if it had something open last time, or looks unhappy now.
       const hadOpen = detailWas && (detailWas.issues.length || Object.keys(detailWas.down).length);
-      if ((hadOpen || unhappy(now_)) && !reading.detailNoted?.has(id)) notCompared.push(`${nm}: issues and devices not read this time`);
+      if ((hadOpen || unhappy(now_)) && (reading.detailNoted ? !reading.detailNoted.has(id) : !notCompared.some((n) => n.startsWith(`${now_.name}:`)))) notCompared.push(`${nm}: issues and devices not read this time`);
       continue;
     }
     if (!detailWas) {
@@ -674,9 +675,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   for (const [id, before] of Object.entries(previous.rooms)) {
     if (reading.rooms.has(id)) continue;
     // Seen once in a partial list and never confirmed: not called removed (Sonnet review, 11/27).
-    if (reading.fullList && before.list.unconfirmed) notCompared.push(`${before.list.name}: seen only in an earlier partial room list and not in this full one, so it is not called added or removed`);
+    if (reading.fullList && before.list.unconfirmed) notCompared.push(`${labelFor(id, before.list.name)}: seen only in an earlier partial room list and not in this full one, so it is not called added or removed`);
     else if (reading.fullList) add(labelFor(id, before.list.name), "changed", "No longer in the account's room list (removed or renamed to a new id).");
-    else notCompared.push(`${before.list.name}: not in this check's room list, which was not read in full`);
+    else notCompared.push(`${labelFor(id, before.list.name)}: not in this check's room list, which was not read in full`);
   }
   const order: Record<Direction, number> = { worse: 0, changed: 1, better: 2 };
   changes.sort((a, b) => order[a.direction] - order[b.direction]);
