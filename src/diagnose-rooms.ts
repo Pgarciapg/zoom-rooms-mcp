@@ -345,8 +345,9 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   // A device cause already found (a model or firmware group, or one device kind failing in several rooms; never computer
   // load, whatever device its text names) could also involve the unread rooms outside it, and another could be missed
   // (Codex 11/27 and 11/30, Sonnet 11/30).
+  // Evidence reads "<room>: <finding>": only the finding is tested, never the room's name ("Memory Lab"; Sonnet, 11/30).
   const LOAD = /\bcpu\b|memory|overload/i;
-  const devicePatterns = patterns.filter((p) => p.kind === "same-model" || p.kind === "same-firmware" || (p.kind === "same-problem" && !/^Room computer load /.test(p.title) && !p.evidence.some((e) => LOAD.test(e))));
+  const devicePatterns = patterns.filter((p) => p.kind === "same-model" || p.kind === "same-firmware" || (p.kind === "same-problem" && !/^Room computer load /.test(p.title) && !p.evidence.some((e, i) => LOAD.test(e.slice((p.rooms[i] ?? "").length + 2)))));
   const outside = partlyIds.filter((id) => !devicePatterns.some((p) => p.roomIds.includes(id))).length;
   const them = partly === 1 ? "it" : "them";
   const alsoWho = outside === partly ? them : `${outside} of them`;

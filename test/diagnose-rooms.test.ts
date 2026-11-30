@@ -380,3 +380,12 @@ test("an unread device row in a room already in the camera group is not told it 
   assert.doesNotMatch(d.summary, /device cause above could also involve/, d.summary);
   assert.match(d.summary, /so another shared device cause involving it would not show here/);
 });
+
+// Sonnet review of a947e1a (11/30): a room named "Memory Lab" does not make a camera group computer load.
+test("a room's name never makes a camera group read as computer load", async () => {
+  const cam = (name: string, fw: string) => [{ name, device_type: "Camera", status: "Offline", firmware: fw }];
+  const rows = [{ id: "a", name: "Memory Lab", status: "Available", health: "Warning" }, row("b", "Available", "Warning"), row("c", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a", { name: "Memory Lab" }), b: detail("b"), c: detail("c") }, {}, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: id === "a" ? cam("Logitech Rally", "1.0") : cam("Poly Studio", "4.2") }; } }), NOW);
+  assert.deepEqual(d.patterns.map((p) => p.kind), ["same-problem"], d.summary);
+  assert.match(d.summary, /the device cause above could also involve it/, d.summary);
+});
