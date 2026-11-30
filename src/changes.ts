@@ -433,7 +433,9 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
       fullList = false;
       couldNotCheck.push(`Room list: room id ${id} appeared twice; kept the last row, and rooms are not called added or removed this time`);
     }
-    rooms.set(id, { name: str((r as any).name) || id, status: str((r as any).status) || "unknown", health: str((r as any).health) || "unknown" });
+    // Zoom's own "Unknown" (any case) is the same as not given (Codex review, 11/30).
+    const given = (v: unknown) => (/^unknown$/i.test(str(v)) ? "" : str(v));
+    rooms.set(id, { name: str((r as any).name) || id, status: given((r as any).status) || "unknown", health: given((r as any).health) || "unknown" });
   }
   // An empty list where there were rooms last time is more likely a bad read than a deleted account, so the first one
   // is held back. A second clean empty read in a row confirms it, and the rooms are reported removed (Codex review,
@@ -599,7 +601,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (!detailNow) {
       // Not read this time. Only a problem if it had something open last time, or looks unhappy now.
       const hadOpen = detailWas && (detailWas.issues.length || Object.keys(detailWas.down).length);
-      if ((hadOpen || unhappy(now_)) && !notCompared.some((n) => n.startsWith(`${now_.name}:`))) notCompared.push(`${now_.name}: issues and devices not read this time`);
+      if ((hadOpen || unhappy(now_)) && !notCompared.some((n) => n.startsWith(`${now_.name}:`) && !n.startsWith(`${now_.name}: Zoom gave no `))) notCompared.push(`${now_.name}: issues and devices not read this time`);
       continue;
     }
     if (!detailWas) {
@@ -661,9 +663,10 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   if (issuesUnread.length) notCompared.push(`Open issues for ${issuesUnread.length === 1 ? issuesUnread[0] : `${issuesUnread.length} rooms`}: Zoom's room profile gives no issues list, so only status, health and devices were compared`);
   // "Since the last check" is the latest reading; rooms kept from an older check (a partial list) say how old theirs is.
   times.sort();
-  const since = times.length ? times.at(-1)! : null;
+  // The newest reading compared, whatever the room order (a carried-over status keeps an older time; Codex, 11/30).
+  const since = times.length ? times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
-  if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between)`);
+  if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list, or its status not given, in between)`);
   const roomsChanged = new Set(changes.map((c) => c.room)).size;
   const roomsWorse = new Set(changes.filter((c) => c.direction === "worse").map((c) => c.room)).size;
   const when = since ? ` since the last check (${ago(since, now)})` : "";
@@ -706,8 +709,10 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     // A status or health Zoom left out this time keeps its last reading, so the next read never re-reports a known
     // outage as new (Codex review, 11/30).
     const kept = { ...f, ...(before && f.status === "unknown" ? { status: before.list.status } : {}), ...(before && f.health === "unknown" ? { health: before.list.health } : {}) };
+    // A carried-over status keeps the time it was read, so a later change is never dated to the gap (Codex, 11/30).
+    const listAt = before && f.status === "unknown" && before.list.status !== "unknown" ? before.list.at : at;
     rooms[id] = {
-      list: { ...kept, at, ...(unconfirmed ? { unconfirmed: true } : {}) },
+      list: { ...kept, at: listAt, ...(unconfirmed ? { unconfirmed: true } : {}) },
       // Only what was actually read is saved; a part not read keeps its last reading (or stays unknown).
       ...(detail ? { detail: { ...keepIssues(detail, before?.detail), at } } : before?.detail ? { detail: structuredClone(before.detail) } : {}),
     };

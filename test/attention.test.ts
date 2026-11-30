@@ -135,5 +135,15 @@ test("an Offline duplicate with only room_id is read by that id, never a blank o
   const r: any = await roomsNeedingAttention(client, 15, Date.parse("2026-11-30T15:00:00Z"));
   assert.equal(r.needAttention, 1, r.summary);
   assert.ok(!asked.includes("") && !asked.includes("dev:"), JSON.stringify(asked));
-  assert.ok(asked.includes("a"), JSON.stringify(asked));
+  assert.ok(asked.includes("a") && asked.includes("dev:a"), JSON.stringify(asked));
+  assert.deepEqual([...new Set(asked)].sort(), ["a", "dev:a"], JSON.stringify(asked));
+});
+
+test("an Offline row with no usable id requests nothing with a blank id and says so", async () => {
+  const asked: string[] = [];
+  const rows = [{ id: {}, name: "Ghost", status: "Offline", health: "Critical" }];
+  const client = { listRooms: async () => ({ rooms: rows }), getRoom: async (id: string) => (asked.push(id), { id }), getRoomDevices: async (id: string) => (asked.push(`dev:${id}`), { devices: [] }) } as any;
+  const r: any = await roomsNeedingAttention(client, 15, Date.parse("2026-11-30T15:00:00Z"));
+  assert.deepEqual(asked, []);
+  assert.ok(r.couldNotCheck.some((n: string) => /^Ghost: no usable Zoom id/.test(n)), JSON.stringify(r.couldNotCheck));
 });

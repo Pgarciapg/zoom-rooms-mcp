@@ -163,15 +163,19 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       const name = str(r.name) || id;
       let detail: any = null;
       let devices: any[] = [];
-      try {
-        detail = await client.getRoom(id);
-      } catch (error) {
-        couldNotCheck.push(`${name} details: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      try {
-        devices = arr(((await client.getRoomDevices(id)) as any)?.devices);
-      } catch (error) {
-        couldNotCheck.push(`${name} devices: ${error instanceof Error ? error.message : String(error)}`);
+      // No usable Zoom id: nothing is requested with a blank one; said instead (Codex review, 11/30).
+      if (!id) couldNotCheck.push(`${name || "A room with no name"}: no usable Zoom id, so its details and devices could not be read`);
+      else {
+        try {
+          detail = await client.getRoom(id);
+        } catch (error) {
+          couldNotCheck.push(`${name} details: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        try {
+          devices = arr(((await client.getRoomDevices(id)) as any)?.devices);
+        } catch (error) {
+          couldNotCheck.push(`${name} devices: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
       const loc = detail?.location;
       const fromDetail = loc && typeof loc === "object" ? [str(loc.building), str(loc.floor)].filter(Boolean).join(", ") : typeof loc === "string" ? str(loc) : "";

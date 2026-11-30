@@ -966,3 +966,34 @@ test("review: the full read that confirms a new room still names its grouped dev
   state.nextToken = "";
   assert.match((await call(c)).content[0]!.text, /Room Nine: more than one Panel \(Controller\)/);
 });
+
+// Codex review of c03d33d (11/30).
+test("review: Zoom's own 'Unknown' status between two Offline reads never reports a second outage", async () => {
+  const { state, client } = fakeAccount();
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.rooms[0] = { ...state.rooms[0], status: "Offline" };
+  await call(c);
+  state.rooms[0] = { ...state.rooms[0], status: "Unknown" };
+  const mid = await call(c);
+  assert.match(mid.content[0]!.text, /Zoom gave no status this time/);
+  state.rooms[0] = { ...state.rooms[0], status: "Offline" };
+  const third = await call(c);
+  assert.doesNotMatch(third.content[0]!.text, /Went offline/, third.content[0]!.text);
+});
+
+test("review: a carried-over status keeps the time it was read", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  state.rooms[0] = { ...state.rooms[0], status: "Offline" };
+  await call(c);
+  const first = JSON.parse(JSON.stringify(await store.load()));
+  const firstAt = Object.values<any>(first.rooms).find((r) => r.list.name === "Room One")!.list.at;
+  state.rooms[0] = { id: "r1", name: "Room One", health: state.rooms[0].health };
+  await call(c);
+  const second: any = await store.load();
+  const kept = Object.values<any>(second.rooms).find((r) => r.list.name === "Room One")!.list;
+  assert.equal(kept.status, "Offline");
+  assert.equal(kept.at, firstAt);
+});
