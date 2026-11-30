@@ -712,7 +712,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // "Since the last check" is the latest reading; rooms kept from an older check (a partial list) say how old theirs is.
   times.sort();
   // The newest reading compared, whatever the room order (a carried-over status keeps an older time; Codex, 11/30).
-  const since = times.length ? times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
+  // The last check overall, not only the rooms compared this time (a partial list in between; Codex review, 11/30).
+  const newestCompared = times.length ? times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
+  const since = newestCompared && lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
   if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between)`);
   const roomsChanged = new Set(changes.map((c) => c.room)).size;

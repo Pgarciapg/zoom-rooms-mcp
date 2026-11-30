@@ -1254,3 +1254,21 @@ test("review: a room missing from a partial list is dated by its last device rea
   assert.ok(!r.isError, r.content[0]!.text);
   assert.match(r.content[0]!.text, /Wall Panel \(Controller\): Offline \(new in the room's device list since its last device reading, 2 hours ago\)/, r.content[0]!.text);
 });
+
+test("review: after a partial check that saw only another room, the summary dates from that check", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 3_600_000;
+  const all = state.rooms;
+  state.rooms = [all[0]];
+  state.nextToken = "more";
+  await call(c);
+  t += 3_600_000;
+  state.rooms = [{ ...all[1], status: "Offline" }];
+  const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /since the last check \(1 hour ago\)/, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /compared with an older reading, from 2 hours ago/, r.content[0]!.text);
+});
