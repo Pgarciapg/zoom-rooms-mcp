@@ -79,6 +79,7 @@ const isStr = (v: unknown): v is string => typeof v === "string";
 const isTime = (v: unknown) => isStr(v) && !Number.isNaN(Date.parse(v));
 const validRoom = (r: unknown): boolean =>
   isObj(r) && isObj(r.list) && isStr(r.list.name) && isStr(r.list.status) && isStr(r.list.health) && isTime(r.list.at) && (r.list.unconfirmed === undefined || typeof r.list.unconfirmed === "boolean") &&
+  (r.list.statusAt === undefined || isTime(r.list.statusAt)) &&
   (r.detail === undefined || (isObj(r.detail) && isTime(r.detail.at) && Array.isArray(r.detail.issues) && r.detail.issues.every(isStr) &&
     isObj(r.detail.down) && Object.values(r.detail.down).every(isStr) &&
     (r.detail.seen === undefined || (Array.isArray(r.detail.seen) && r.detail.seen.every(isStr))) &&
