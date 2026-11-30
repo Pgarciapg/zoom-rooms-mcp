@@ -67,7 +67,10 @@ export interface Attention {
 /** Problem rooms read in detail per call; the rest are still counted and named. */
 export const DETAIL_LIMIT = 15;
 
-const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" : String(v));
+// An object (a malformed id) reads as blank, never String() on it, which can throw (Codex review, 11/30).
+const str = (v: unknown): string => (typeof v === "string" ? v : v == null || typeof v === "object" ? "" : String(v));
+/** A row's Zoom id: `id`, or `room_id` when `id` is blank, as the dedupe reads it (Codex review, 11/30). */
+const rowId = (r: any): string => str(r.id).trim() || str(r.room_id).trim();
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const roomsOf = (data: unknown): any[] => (Array.isArray(data) ? data : arr((data as any)?.rooms));
 const OK_DEVICE = /^(online|connected|available|in ?use)$/i;
@@ -128,7 +131,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
     const kept = new Map<string, number>();
     const deduped: any[] = [];
     for (const r of rooms) {
-      const id = str(r.id).trim() || str(r.room_id).trim();
+      const id = rowId(r);
       if (!id) {
         deduped.push(r);
         continue;
@@ -156,7 +159,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   // How each room's own reads went, for the no-health rooms read below.
   const readOk = new Map<string, { clean: boolean; noAlerts: boolean }>();
   const readOne = async ({ r, level }: { r: any; level: Level }): Promise<AttentionRoom> => {
-      const id = str(r.id);
+      const id = rowId(r);
       const name = str(r.name) || id;
       let detail: any = null;
       let devices: any[] = [];
@@ -203,7 +206,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   const detailed = await Promise.all(problems.slice(0, limit).map(readOne));
   // Zoom's documented room list has no health field (Codex review, 11/25): an up room with none could still have a
   // device down or an open issue, so it is read too, with whatever room is left under the limit.
-  const quiet = rooms.filter((r) => !levelOf(r) && !str(r.health) && UP_STATUS.test(str(r.status)) && str(r.id));
+  const quiet = rooms.filter((r) => !levelOf(r) && !str(r.health) && UP_STATUS.test(str(r.status)) && rowId(r));
   const spare = Math.max(0, limit - detailed.length);
   let alertsUnread = 0;
   for (const room of await Promise.all(quiet.slice(0, spare).map((r) => readOne({ r, level: "warning" })))) {
@@ -211,7 +214,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       // Read cleanly with every device online: its health comes from that reading (11/26: allClear was never true on
       // a real account). A profile without alerts is named once below; a failed read keeps it unclassed.
       const how = readOk.get(room.id);
-      const q = quiet.find((x) => str(x.id) === room.id);
+      const q = quiet.find((x) => rowId(x) === room.id);
       if (how?.clean && q && unknownHealth.includes(q)) {
         unknownHealth.splice(unknownHealth.indexOf(q), 1);
         if (how.noAlerts) alertsUnread++;
@@ -219,14 +222,14 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       continue;
     }
     if (room.issues.some((i) => /^critical$/i.test(i.severity))) room.level = "critical";
-    const r = quiet.find((q) => str(q.id) === room.id)!;
+    const r = quiet.find((q) => rowId(q) === room.id)!;
     problems.push({ r, level: room.level });
     detailed.push(room);
     if (unknownHealth.includes(r)) unknownHealth.splice(unknownHealth.indexOf(r), 1);
   }
   if (quiet.length > spare) couldNotCheck.push(`${quiet.length - spare} more ${quiet.length - spare === 1 ? "room" : "rooms"} with no health from Zoom ${quiet.length - spare === 1 ? "was" : "were"} not read (past the limit of ${limit} rooms read per call).`);
   if (alertsUnread) couldNotCheck.push(alertsNote(alertsUnread));
-  for (const r of unknownHealth) couldNotCheck.push(`${str(r.name) || str(r.id)}: health is "${str(r.health) || "not reported"}", so it could not be classed as healthy.`);
+  for (const r of unknownHealth) couldNotCheck.push(`${str(r.name) || rowId(r)}: health is "${str(r.health) || "not reported"}", so it could not be classed as healthy.`);
   // Within a level: offline first, then the oldest open issue first.
   const firstSince = (room: AttentionRoom) => room.issues.map((i) => i.since ?? "~").sort()[0] ?? "~";
   detailed.sort((a, b) => (a.level === b.level ? Number(b.status.toLowerCase() === "offline") - Number(a.status.toLowerCase() === "offline") || firstSince(a).localeCompare(firstSince(b)) : a.level === "critical" ? -1 : 1));

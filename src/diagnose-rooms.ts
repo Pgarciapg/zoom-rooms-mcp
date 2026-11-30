@@ -65,7 +65,8 @@ export const ROOMS_DETAIL_LIMIT = 15;
 /** Offline times this close together read as one event. */
 const SAME_EVENT_MS = 15 * 60_000;
 
-const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : String(v));
+// An object reads as blank, never String() on it, which can throw (Codex review, 11/30).
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null || typeof v === "object" ? "" : String(v));
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const names = (list: string[], max = 6) => (list.length <= max ? list.join(", ") : `${list.slice(0, max).join(", ")} and ${list.length - max} more`);

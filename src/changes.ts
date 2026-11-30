@@ -189,7 +189,8 @@ export class FileSnapshotStore implements SnapshotStore {
 
 // ---------- reading the account ----------
 
-const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : String(v));
+// An object reads as blank, never String() on it, which can throw (Codex review, 11/30).
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null || typeof v === "object" ? "" : String(v));
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const OK_DEVICE = /^(online|connected|available|in ?use)$/i;

@@ -119,3 +119,21 @@ test("review: a null row in the room list is noted and skipped, never a crash", 
   assert.equal(d.total, 1);
   assert.ok(d.couldNotCheck.some((n: string) => /1 row could not be read and was skipped/.test(n)), JSON.stringify(d.couldNotCheck));
 });
+
+// Codex review (11/30, attention.ts:131).
+test("a malformed object id never crashes the attention tool", async () => {
+  const rows = [{ id: { toString: null }, name: "Odd", status: "Available", health: "Healthy" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
+  const client = { listRooms: async () => ({ rooms: rows }), getRoom: async (id: string) => ({ id, name: id, issues: [] }), getRoomDevices: async () => ({ devices: [] }) } as any;
+  const r: any = await roomsNeedingAttention(client, 15, Date.parse("2026-11-30T15:00:00Z"));
+  assert.equal(r.needAttention, 1, r.summary);
+});
+
+test("an Offline duplicate with only room_id is read by that id, never a blank one", async () => {
+  const asked: string[] = [];
+  const rows = [{ id: "a", name: "A", status: "Available", health: "Healthy" }, { room_id: "a", name: "A", status: "Offline", health: "Critical" }];
+  const client = { listRooms: async () => ({ rooms: rows }), getRoom: async (id: string) => (asked.push(id), { id, name: id, issues: [] }), getRoomDevices: async (id: string) => (asked.push(`dev:${id}`), { devices: [] }) } as any;
+  const r: any = await roomsNeedingAttention(client, 15, Date.parse("2026-11-30T15:00:00Z"));
+  assert.equal(r.needAttention, 1, r.summary);
+  assert.ok(!asked.includes("") && !asked.includes("dev:"), JSON.stringify(asked));
+  assert.ok(asked.includes("a"), JSON.stringify(asked));
+});

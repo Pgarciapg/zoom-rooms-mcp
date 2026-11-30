@@ -394,3 +394,9 @@ test("a camera model with Memory in its name still gets the neutral unread-devic
   assert.ok(d.patterns.length > 0, d.summary);
   assert.match(d.summary, /1 problem room's devices could not be read, so shared device causes here may leave out that room or be missed entirely\./);
 });
+
+test("a malformed object id never crashes diagnose_rooms", async () => {
+  const rows = [{ id: { toString: null }, name: "Odd", status: "Available", health: "Healthy" }, row("b", "Offline", "Critical")];
+  const d = await diagnoseRooms(account(rows, { b: detail("b") }, { b: ok }), NOW);
+  assert.equal(d.needAttention, 1, d.summary);
+});
