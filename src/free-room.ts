@@ -6,7 +6,7 @@
 // later, so the answer says to check the room's calendar before taking it.
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, freeRoomsIn, isFreeNow, lookUpFits, type Fit } from "./move-to.ts";
-import { findPlace } from "./locations.ts";
+import { findPlace, PlaceNamer } from "./locations.ts";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -142,7 +142,21 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   // The named room itself is said on its own, never again here (Sonnet review, 11/27).
   const readGaps = couldNotCheck.length;
   const idless = rooms.filter((r): r is Record<string, unknown> => isObj(r) && r !== nearRow && !str(r.id) && !str(r.room_id) && locations.has(str(r.location_id)) && isFreeNow(r));
-  for (const r of idless.filter((r) => cleanName(str(r.name)))) couldNotCheck.push(`${cleanName(str(r.name))}: looks free but has no Zoom id, so it is not listed; check it in Zoom.`);
+  // Two id-less rooms with one name (a "Nook" on two floors) carry their place, so the notices never read the same;
+  // rooms still alike after that are said once with their count (Codex review, 11/27).
+  const named_ = idless.filter((r) => cleanName(str(r.name)));
+  const nameKey = (r: Record<string, unknown>) => cleanName(str(r.name)).toLowerCase();
+  const placeNamer = new PlaceNamer(client);
+  const idlessLabels = new Map<string, number>();
+  for (const r of named_) {
+    const twin = named_.filter((x) => nameKey(x) === nameKey(r)).length > 1;
+    const loc = str(r.location_id);
+    const at = twin ? (loc ? ` in ${cleanName(await placeNamer.name(loc))}` : " with no Zoom location") : "";
+    const label = `${cleanName(str(r.name))}${at}`;
+    idlessLabels.set(label, (idlessLabels.get(label) ?? 0) + 1);
+  }
+  for (const [label, n] of idlessLabels)
+    couldNotCheck.push(n === 1 ? `${label}: looks free but has no Zoom id, so it is not listed; check it in Zoom.` : `${n} rooms called ${label}: look free but have no Zoom id, so they are not listed; check them in Zoom.`);
   const nameless = idless.filter((r) => !cleanName(str(r.name))).length;
   if (nameless) couldNotCheck.push(`${nameless === 1 ? "A room with no name and no Zoom id looks" : `${nameless} rooms with no name and no Zoom id look`} free but can't be listed; check ${nameless === 1 ? "it" : "them"} in Zoom.`);
   const where = place ? ` in ${place.name}` : near ? ` in the same Zoom location as ${near.name}` : "";

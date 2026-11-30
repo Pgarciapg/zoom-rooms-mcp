@@ -318,3 +318,41 @@ test("review: two campuses with the same 'Building 1, 2nd Floor' are told apart 
   const picked = await findFreeRoom(client, { near: "d12" });
   assert.deepEqual(picked.rooms.map((r) => r.name), ["Denver Huddle"]);
 });
+
+// Codex review (11/27, free-room.ts:137): two id-less "Nook" rooms on different floors never give identical notices.
+const NOOK_TREE = [
+  { id: "B1", name: "Building 1", type: "building", parent_location_id: "" },
+  { id: "F2", name: "2nd Floor", type: "floor", parent_location_id: "B1" },
+  { id: "F3", name: "3rd Floor", type: "floor", parent_location_id: "B1" },
+];
+const withTree = (rooms: unknown[], tree: unknown = { locations: NOOK_TREE, next_page_token: "" }): ZoomRoomsClient => ({ ...fake(rooms), listLocations: async () => tree });
+const nook = (loc: string) => ({ name: "Nook", status: "Available", health: "Healthy", location_id: loc });
+
+test("review: two id-less Nooks on different floors are told apart by place", async () => {
+  const r = await findFreeRoom(withTree([nook("F2"), nook("F3")]), {});
+  const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
+  assert.equal(notes.length, 2, JSON.stringify(r.couldNotCheck));
+  assert.notEqual(notes[0], notes[1]);
+  assert.ok(notes.some((n: string) => /^Nook in Building 1, 2nd Floor: looks free/.test(n)) || notes.some((n: string) => /^Nook in .*2nd Floor/.test(n)), JSON.stringify(notes));
+  assert.ok(notes.some((n: string) => /^Nook in .*3rd Floor/.test(n)), JSON.stringify(notes));
+});
+
+test("review: two id-less Nooks in one place are said once with their count", async () => {
+  const r = await findFreeRoom(withTree([nook("F2"), nook("F2")]), {});
+  const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
+  assert.equal(notes.length, 1, JSON.stringify(r.couldNotCheck));
+  assert.match(notes[0]!, /^2 rooms called Nook in .*2nd Floor: look free but have no Zoom id/);
+});
+
+test("review: a lone id-less Nook keeps its plain notice and reads no locations", async () => {
+  let reads = 0;
+  const r = await findFreeRoom({ ...fake([nook("F2"), room("b", "Board Room", "F2", "In Meeting")]), listLocations: async () => (reads++, { locations: NOOK_TREE }) }, {});
+  assert.ok(r.couldNotCheck.some((n: string) => /^Nook: looks free but has no Zoom id/.test(n)), JSON.stringify(r.couldNotCheck));
+  assert.equal(reads, 0);
+});
+
+test("review: twin Nooks with an unreadable location list still differ by location code", async () => {
+  const r = await findFreeRoom({ ...fake([nook("F2"), nook("F3")]), listLocations: async () => { throw new Error("Zoom API 403"); } }, {});
+  const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
+  assert.equal(new Set(notes).size, 2, JSON.stringify(r.couldNotCheck));
+});
