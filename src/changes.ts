@@ -51,7 +51,8 @@ export interface RoomDetailFacts {
 }
 export interface RoomSnapshot {
   /** `unconfirmed`: first seen in a partial list after a full one, so the next full read still reports it added. */
-  list: RoomListFacts & { at: string; unconfirmed?: boolean };
+  /** statusAt: when a status carried over (Zoom gave none since) was last actually read (11/30). */
+  list: RoomListFacts & { at: string; unconfirmed?: boolean; statusAt?: string };
   detail?: RoomDetailFacts & { at: string };
 }
 export interface Snapshot {
@@ -583,7 +584,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (was.name !== now_.name) add(nm, "changed", `Renamed from "${was.name}".`);
     // Not given this time: not compared (and the last reading is kept), never "now reads unknown" (Codex review, 11/30).
     const gone = [now_.status === "unknown" && was.status !== "unknown" && "status", now_.health === "unknown" && was.health !== "unknown" && "health"].filter(Boolean);
-    if (gone.length) notCompared.push(`${now_.name}: Zoom gave no ${gone.join(" or ")} this time, so ${gone.length === 1 ? "it was" : "they were"} not compared`);
+    const statusRead = gone.includes("status") ? `; status last read ${ago(was.statusAt ?? before.list.at, now)}` : "";
+    if (gone.length) notCompared.push(`${now_.name}: Zoom gave no ${gone.join(" or ")} this time, so ${gone.length === 1 ? "it was" : "they were"} not compared${statusRead}`);
     if (now_.status === "unknown" && was.status !== "unknown") {
       // nothing to compare
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}).`);
@@ -666,7 +668,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // The newest reading compared, whatever the room order (a carried-over status keeps an older time; Codex, 11/30).
   const since = times.length ? times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
-  if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list, or its status not given, in between)`);
+  if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between)`);
   const roomsChanged = new Set(changes.map((c) => c.room)).size;
   const roomsWorse = new Set(changes.filter((c) => c.direction === "worse").map((c) => c.room)).size;
   const when = since ? ` since the last check (${ago(since, now)})` : "";
@@ -709,10 +711,11 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     // A status or health Zoom left out this time keeps its last reading, so the next read never re-reports a known
     // outage as new (Codex review, 11/30).
     const kept = { ...f, ...(before && f.status === "unknown" ? { status: before.list.status } : {}), ...(before && f.health === "unknown" ? { health: before.list.health } : {}) };
-    // A carried-over status keeps the time it was read, so a later change is never dated to the gap (Codex, 11/30).
-    const listAt = before && f.status === "unknown" && before.list.status !== "unknown" ? before.list.at : at;
+    // A carried-over status says when it was last read, in its own field, so the check time itself stays current
+    // (Codex and Sonnet, 11/30).
+    const statusAt = before && f.status === "unknown" && before.list.status !== "unknown" ? before.list.statusAt ?? before.list.at : undefined;
     rooms[id] = {
-      list: { ...kept, at: listAt, ...(unconfirmed ? { unconfirmed: true } : {}) },
+      list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
       // Only what was actually read is saved; a part not read keeps its last reading (or stays unknown).
       ...(detail ? { detail: { ...keepIssues(detail, before?.detail), at } } : before?.detail ? { detail: structuredClone(before.detail) } : {}),
     };

@@ -982,7 +982,7 @@ test("review: Zoom's own 'Unknown' status between two Offline reads never report
   assert.doesNotMatch(third.content[0]!.text, /Went offline/, third.content[0]!.text);
 });
 
-test("review: a carried-over status keeps the time it was read", async () => {
+test("review: a carried-over status keeps when it was read, apart from the check time", async () => {
   const { state, client } = fakeAccount();
   const store = new MemorySnapshotStore();
   const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
@@ -995,5 +995,5 @@ test("review: a carried-over status keeps the time it was read", async () => {
   const second: any = await store.load();
   const kept = Object.values<any>(second.rooms).find((r) => r.list.name === "Room One")!.list;
   assert.equal(kept.status, "Offline");
-  assert.equal(kept.at, firstAt);
+  assert.equal(kept.statusAt, firstAt);
 });
