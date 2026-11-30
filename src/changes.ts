@@ -212,6 +212,9 @@ export interface Reading {
   couldNotCheck: string[];
   /** Rooms that needed a detail read but were past DETAIL_LIMIT. */
   skippedDetail: string[];
+  /** Ids of rooms whose unread details already have a note (past the limit, failed or out of time), so a second
+   *  "not read" note is never added, and one room's note never stands in for a same-named room's (Codex, 11/30). */
+  detailNoted?: Set<string>;
   /** True when a clean, complete read found no rooms though the last check had rooms. */
   emptyList?: boolean;
   /** When the held empty read still waiting for its confirmation started (kept, so the wait is not restarted). */
@@ -470,12 +473,17 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
   const severity = (f: RoomListFacts) => (/^offline$/i.test(f.status) ? 3 : /^critical$/i.test(f.health) ? 2 : unhappy(f) ? 1 : 0);
   wanted.sort(([, a], [, b]) => severity(b) - severity(a));
   const details = new Map<string, RoomDetailFacts>();
-  const skippedDetail = wanted.slice(DETAIL_LIMIT).map(([, f]) => f.name);
+  // Two rooms with one name get Zoom's room id in their notes, as in the rest of the report (Codex review, 11/30).
+  const twins = new Map<string, number>();
+  for (const f of rooms.values()) twins.set(f.name.toLowerCase(), (twins.get(f.name.toLowerCase()) ?? 0) + 1);
+  const noteName = (id: string, f: RoomListFacts) => ((twins.get(f.name.toLowerCase()) ?? 0) > 1 && f.name !== id ? `${f.name} (Zoom room ${id})` : f.name);
+  const skippedDetail = wanted.slice(DETAIL_LIMIT).map(([id, f]) => noteName(id, f));
   // A few rooms at a time, inside one time budget, so a slow Zoom still gets an answer back before the MCP client's
   // 60 s deadline (Codex review, 11/25). A room not read in time is named and keeps its last saved reading.
   const queue = wanted.slice(0, DETAIL_LIMIT);
   const budgetMs = deadline - started;
   const failed = new Map<string, string>();
+  const detailNoted = new Set(wanted.slice(DETAIL_LIMIT).map(([id]) => id));
   let next = 0;
   const worker = async () => {
     while (next < queue.length) {
@@ -500,10 +508,11 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
   // In list order, so the report reads the same however the reads interleaved.
   for (const [id, f] of queue) {
     if (details.has(id)) continue;
-    if (failed.has(id)) couldNotCheck.push(`${f.name}: issues and devices could not be read (${failed.get(id)})`);
-    else couldNotCheck.push(`${f.name}: issues and devices not read; Zoom was slow, so room details stopped after ${Math.max(0, Math.round(budgetMs / 1000))} s to answer in time`);
+    detailNoted.add(id);
+    if (failed.has(id)) couldNotCheck.push(`${noteName(id, f)}: issues and devices could not be read (${failed.get(id)})`);
+    else couldNotCheck.push(`${noteName(id, f)}: issues and devices not read; Zoom was slow, so room details stopped after ${Math.max(0, Math.round(budgetMs / 1000))} s to answer in time`);
   }
-  return { rooms, details, fullList, couldNotCheck, skippedDetail, ...(emptyList ? { emptyList } : {}), ...(emptyHeldAt ? { emptyHeldAt } : {}) };
+  return { rooms, details, fullList, couldNotCheck, skippedDetail, detailNoted, ...(emptyList ? { emptyList } : {}), ...(emptyHeldAt ? { emptyHeldAt } : {}) };
 };
 
 // ---------- comparing ----------
@@ -610,7 +619,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (!detailNow) {
       // Not read this time. Only a problem if it had something open last time, or looks unhappy now.
       const hadOpen = detailWas && (detailWas.issues.length || Object.keys(detailWas.down).length);
-      if ((hadOpen || unhappy(now_)) && !notCompared.some((n) => n.startsWith(`${now_.name}:`) && !n.startsWith(`${now_.name}: Zoom gave no `))) notCompared.push(`${now_.name}: issues and devices not read this time`);
+      if ((hadOpen || unhappy(now_)) && !reading.detailNoted?.has(id)) notCompared.push(`${nm}: issues and devices not read this time`);
       continue;
     }
     if (!detailWas) {

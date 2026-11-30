@@ -1042,3 +1042,27 @@ test("review: a saved literal Unknown health and a missing one are no change", a
   assert.match(r.content[0]!.text, /^(No changes|Nothing changed)/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /Health now reads/, r.content[0]!.text);
 });
+
+// Codex review (11/30, changes.ts:270): two rooms named Lobby, one unreadable: its note says which Lobby.
+test("review: a read failure for one of two same-named rooms names it by Zoom room id", async () => {
+  const { state, client } = fakeAccount();
+  state.rooms = [{ id: "l1", name: "Lobby", status: "Available", health: "Warning" }, { id: "l2", name: "Lobby", status: "Available", health: "Warning" }];
+  state.issues = { l1: [{ issue: "Camera disconnected" }], l2: [{ issue: "Camera disconnected" }] };
+  state.devices = {};
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.failDetail.add("l1");
+  const r = await call(c);
+  assert.match(r.content[0]!.text, /Lobby \(Zoom room l1\): issues and devices could not be read/, r.content[0]!.text);
+  assert.doesNotMatch(r.content[0]!.text, /Lobby \(Zoom room l2\): issues and devices/, r.content[0]!.text);
+});
+
+// Codex review of c066fe3 (11/30): the legacy Unknown-status test also needs a real answer.
+test("review: a saved literal Unknown status with none given now still gives a real answer", async () => {
+  const { state, client } = fakeAccount();
+  const c = await connect(client, { snapshots: legacy("Unknown", "Healthy"), source: "zoom", account: "acct" });
+  state.rooms[0] = { id: "r1", name: "Room One", health: "Healthy" };
+  const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /^(No changes|Nothing changed)/, r.content[0]!.text);
+});
