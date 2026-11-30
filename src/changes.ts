@@ -600,7 +600,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const unk = (v: string) => /^unknown$/i.test(v);
     const gone = [now_.status === "unknown" && !unk(was.status) && "status", now_.health === "unknown" && !unk(was.health) && "health"].filter(Boolean);
     const statusRead = gone.includes("status") ? `; status last read ${ago(was.statusAt ?? before.list.at, now)}` : "";
-    if (gone.length) notCompared.push(`${now_.name}: Zoom gave no ${gone.join(" or ")} this time, so ${gone.length === 1 ? "it was" : "they were"} not compared${statusRead}`);
+    if (gone.length) notCompared.push(`${nm}: Zoom gave no ${gone.join(" or ")} this time, so ${gone.length === 1 ? "it was" : "they were"} not compared${statusRead}`);
     // A status change after a gap says when the old status was last read, not only the last check (Codex, 11/30).
     // Attached to the old status it dates: "was Offline, last read 1 day ago" (Sonnet review, 11/30).
     const lastRead = was.statusAt ? `, last read ${ago(was.statusAt, now)}` : "";
