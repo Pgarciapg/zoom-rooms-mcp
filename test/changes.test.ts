@@ -1101,15 +1101,14 @@ test("review: in a partial list, an unlisted same-named room still makes both no
 // Codex review of 002a260 (11/30): every per-room note for same-named rooms carries the id.
 test("review: a first detail reading for one of two Lobbies names it by id", async () => {
   const { state, client } = fakeAccount();
-  state.rooms = [{ id: "l1", name: "Lobby", status: "Available", health: "Healthy" }, { id: "l2", name: "Lobby", status: "Available", health: "Healthy" }];
-  state.issues = {};
+  state.rooms = [{ id: "l1", name: "Lobby", status: "Available", health: "Warning" }, { id: "l2", name: "Lobby", status: "Available", health: "Healthy" }];
+  state.issues = { l1: [{ issue: "Camera disconnected" }] };
   state.devices = {};
+  state.failDetail.add("l1");
   const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
   await call(c);
-  state.rooms[0] = { ...state.rooms[0], health: "Warning" };
-  await call(c);
-  state.issues = { l1: [{ issue: "Camera disconnected" }] };
-  state.rooms[0] = { ...state.rooms[0], health: "Warning" };
+  state.failDetail.delete("l1");
   const r = await call(c);
-  assert.doesNotMatch(r.content[0]!.text, /(^|\n)- Lobby:/, r.content[0]!.text);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /Lobby \(Zoom room l1\): its issues and devices were not read last time, so this is their first reading/, r.content[0]!.text);
 });
