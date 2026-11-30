@@ -165,6 +165,12 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   const same = (g: { label: string }) => groups.filter((x) => x.label.toLowerCase() === g.label.toLowerCase()).length > 1;
   // Only twin groups take the code: a plain name never matches another plain name (those would be twins).
   for (const g of groups.filter((x) => x.twin && same(x))) g.label = `${g.label} (${g.loc ? `location ${cleanName(g.loc)}` : "no Zoom location"})`;
+  // Any label still alike (a room literally named after another's label) is marked, so no two notices are identical.
+  const used = new Set<string>();
+  for (const g of groups) {
+    while (used.has(g.label.toLowerCase())) g.label = `${g.label} (another room)`;
+    used.add(g.label.toLowerCase());
+  }
   for (const { label, n } of groups)
     couldNotCheck.push(n === 1 ? `${label}: looks free but has no Zoom id, so it is not listed; check it in Zoom.` : `${n} rooms called ${label}: look free but have no Zoom id, so they are not listed; check them in Zoom.`);
   // A place shown as a code says why (Sonnet review, 11/30).

@@ -285,7 +285,7 @@ test("review: when two problem rooms' device reads fail, the summary does not ca
   const details = { a: detail("a", floor4), b: detail("b", { building: "Building 2", floor: "1st Floor" }), c: detail("c") };
   const d = await diagnoseRooms(account(rows, details, {}, { getRoomDevices: async () => { throw new Error("Zoom API 500"); } }), NOW);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
-  assert.match(d.summary, /2 problem rooms' devices could not be read, so a shared device cause involving them would not show here\./, d.summary);
+  assert.match(d.summary, /2 problem rooms' devices could not be read, so shared device causes here may leave out those rooms or be missed entirely\./, d.summary);
 });
 
 // Codex review of cdd6d8e (MEDIUM, diagnose-rooms.ts:244): an Offline room with only room_id.
@@ -307,9 +307,7 @@ test("a found shared camera cause and a malformed device entry do not contradict
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b") }, { a: rally("Offline") as any[], b: rally("Offline") as any[] }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["same-model"], d.summary);
-  assert.match(d.summary, /so another shared device cause involving them would not show here/);
-  assert.doesNotMatch(d.summary, /device cause above could also involve/);
-  assert.doesNotMatch(d.summary, /so a shared device cause/);
+  assert.match(d.summary, /so shared device causes here may leave out those rooms or be missed entirely\./);
 });
 
 // Codex review (11/27, diagnose-rooms.ts:359): two offline rooms with no known location cannot be grouped, so the
@@ -318,7 +316,7 @@ test("two offline rooms with no known location are not called local", async () =
   const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
   const d = await diagnoseRooms(account(rows, {}, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
-  assert.match(d.summary, /2 offline rooms have no known floor or location code, so a shared outage involving them would not show here/);
+  assert.match(d.summary, /2 offline rooms have no full location \(building and floor, or a Zoom location code\), so a shared outage involving them would not show here/);
 });
 
 test("one offline room with no known location still reads as local", async () => {
@@ -334,7 +332,7 @@ test("an outage pattern plus unreadable devices says a shared device cause, not 
   const details = { a: detail("a", { location: floor4 }), b: detail("b", { location: floor4 }), c: detail("c") };
   const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["location-offline"], d.summary);
-  assert.match(d.summary, /so a shared device cause involving it would not show here/);
+  assert.match(d.summary, /so shared device causes here may leave out that room or be missed entirely\./);
 });
 
 // Codex review of cb62648 (11/30).
@@ -343,15 +341,14 @@ test("high CPU in two rooms plus unreadable devices is not called a device cause
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a", cpu), b: detail("b", cpu), c: detail("c") }, { a: ok, b: ok }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
   assert.ok(d.patterns.length > 0 && d.patterns.every((p) => p.kind === "same-problem"), d.summary);
-  assert.match(d.summary, /so a shared device cause involving it would not show here/);
-  assert.doesNotMatch(d.summary, /another|device cause above/);
+  assert.match(d.summary, /so shared device causes here may leave out that room or be missed entirely\./, d.summary);
 });
 
 test("one placeless offline room beside one placed offline room is not called local", async () => {
   const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
   const d = await diagnoseRooms(account(rows, { b: detail("b", { location: floor4 }) }, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
-  assert.match(d.summary, /1 offline room has no known floor or location code, so a shared outage involving it would not show here/);
+  assert.match(d.summary, /1 offline room has no full location \(building and floor, or a Zoom location code\), so a shared outage involving it would not show here/);
 });
 
 // Sonnet review of da44dfd (11/30): cameras of different models failing in two rooms are a device cause too.
@@ -360,7 +357,7 @@ test("a camera problem group across models plus unreadable devices says the caus
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b"), c: detail("c") }, { a: cam("Logitech Rally"), b: cam("Poly Studio") }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: id === "a" ? cam("Logitech Rally") : cam("Poly Studio") }; } }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["same-problem"], d.summary);
-  assert.match(d.summary, /the device cause above could also involve it/);
+  assert.match(d.summary, /so shared device causes here may leave out that room or be missed entirely\./);
 });
 
 // Codex review of f66a839 (11/30).
@@ -368,8 +365,8 @@ test("controller high CPU in two rooms is computer load, not a device cause", as
   const cpu = { issues: [{ issue: "Controller high CPU (92%)", severity: "warning" }] };
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a", cpu), b: detail("b", cpu), c: detail("c") }, {}, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
-  assert.match(d.summary, /so a shared device cause involving it would not show here/, d.summary);
-  assert.doesNotMatch(d.summary, /device cause above/);
+  assert.ok(d.patterns.length > 0, d.summary);
+  assert.match(d.summary, /so shared device causes here may leave out that room or be missed entirely\./, d.summary);
 });
 
 test("an unread device row in a room already in the camera group is not told it could join it", async () => {
@@ -377,8 +374,7 @@ test("an unread device row in a room already in the camera group is not told it 
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b") }, { a: [...rally, 42] as any[], b: rally }), NOW);
   assert.ok(d.patterns.some((p) => p.kind === "same-model"), d.summary);
-  assert.doesNotMatch(d.summary, /device cause above could also involve/, d.summary);
-  assert.match(d.summary, /so another shared device cause involving it would not show here/);
+  assert.match(d.summary, /so shared device causes here may leave out that room or be missed entirely\./);
 });
 
 // Sonnet review of a947e1a (11/30): a room named "Memory Lab" does not make a camera group computer load.
@@ -387,5 +383,14 @@ test("a room's name never makes a camera group read as computer load", async () 
   const rows = [{ id: "a", name: "Memory Lab", status: "Available", health: "Warning" }, row("b", "Available", "Warning"), row("c", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a", { name: "Memory Lab" }), b: detail("b"), c: detail("c") }, {}, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: id === "a" ? cam("Logitech Rally", "1.0") : cam("Poly Studio", "4.2") }; } }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["same-problem"], d.summary);
-  assert.match(d.summary, /the device cause above could also involve it/, d.summary);
+  assert.match(d.summary, /so shared device causes here may leave out that room or be missed entirely\./, d.summary);
+});
+
+// Codex review of fe2cda7 (11/30): a camera model named "Memory Camera" changes nothing (the note no longer classifies).
+test("a camera model with Memory in its name still gets the neutral unread-devices note", async () => {
+  const cam = (name: string, fw: string) => [{ name, device_type: "Camera", status: "Offline", firmware: fw }];
+  const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b"), c: detail("c") }, {}, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: id === "a" ? cam("Memory Camera", "1.0") : cam("Poly Studio", "4.2") }; } }), NOW);
+  assert.ok(d.patterns.length > 0, d.summary);
+  assert.match(d.summary, /1 problem room's devices could not be read, so shared device causes here may leave out that room or be missed entirely\./);
 });

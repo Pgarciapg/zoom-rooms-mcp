@@ -406,3 +406,12 @@ test("review: twins on places whose names differ only after 60 characters still 
   const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
   assert.equal(new Set(notes).size, 2, JSON.stringify(notes));
 });
+
+// Codex review of fe2cda7 (11/30): rooms literally named after other labels never give identical notices.
+test("review: labels that collide again after the location code still differ", async () => {
+  const rows = [nook("F2"), nook("F3"), { ...nook("F2"), name: "Nook in Building 1, 2nd Floor" }, { ...nook("F2"), name: "Nook in Building 1, 2nd Floor (location F2)" }];
+  const r = await findFreeRoom(withTree(rows), {});
+  const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
+  assert.equal(notes.length, 4, JSON.stringify(notes));
+  assert.equal(new Set(notes).size, 4, JSON.stringify(notes));
+});
