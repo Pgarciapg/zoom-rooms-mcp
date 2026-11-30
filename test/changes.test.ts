@@ -1030,6 +1030,7 @@ test("review: a saved literal Unknown status gets no last-read age and is not ca
   assert.doesNotMatch(r.content[0]!.text, /last read|Zoom gave no status/, r.content[0]!.text);
   const saved: any = store.load();
   assert.equal(saved.rooms.r1.list.statusAt, undefined);
+  assert.equal(saved.rooms.r1.list.status, "unknown");
 });
 
 test("review: a saved literal Unknown health and a missing one are no change", async () => {
@@ -1037,5 +1038,7 @@ test("review: a saved literal Unknown health and a missing one are no change", a
   const c = await connect(client, { snapshots: legacy("Available", "Unknown"), source: "zoom", account: "acct" });
   state.rooms[0] = { id: "r1", name: "Room One", status: "Available" };
   const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /^(No changes|Nothing changed)/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /Health now reads/, r.content[0]!.text);
 });
