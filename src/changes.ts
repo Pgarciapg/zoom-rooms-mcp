@@ -585,6 +585,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   for (const [id, before] of Object.entries(previous.rooms)) if (!reading.rooms.has(id)) count(before.list.name);
   const labelFor = (id: string, name: string) => ((nameCount.get(name.toLowerCase()) ?? 0) > 1 && name !== id ? `${name} (Zoom room ${id})` : name);
   const times: string[] = [];
+  // When the last check ran: the newest list time saved (11/30).
+  const lastCheckAt = Math.max(0, ...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)).filter((n) => !Number.isNaN(n)));
   for (const [id, now_] of reading.rooms) {
     const before = prevRoom(previous, id);
     const nm = labelFor(id, now_.name);
@@ -656,7 +658,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const staleDetail = triedLast && Date.parse(detailWas.at) < Date.parse(before.list.at);
     // With an older reading, "new" is since that reading, not since the last check (Codex review, 11/30).
     // Any older device reading, even one simply not needed at the last check, dates "new" by that reading (Codex, 11/30).
-    const sinceWhen = Date.parse(detailWas.at) < Date.parse(before.list.at) ? `since its last device reading, ${ago(detailWas.at, now)}` : "since the last check";
+    // Against the last check overall: a room missing from a partial list keeps an older list time too (Codex, 11/30).
+    const sinceWhen = Date.parse(detailWas.at) < Math.max(Date.parse(before.list.at), lastCheckAt) ? `since its last device reading, ${ago(detailWas.at, now)}` : "since the last check";
     if (staleDetail)
       notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
