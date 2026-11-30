@@ -1289,3 +1289,37 @@ test("review: a held empty read counts as the last check when dating new devices
   assert.ok(!r.isError, r.content[0]!.text);
   assert.match(r.content[0]!.text, /Wall Panel \(Controller\): Offline \(new in the room's device list since its last device reading, 2 hours ago\)/, r.content[0]!.text);
 });
+
+// Codex review of 63cde26 (11/30): the saved check time dates the report.
+test("review: two held empty reads, then rooms again: the report dates from the latest check", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const store = new MemorySnapshotStore();
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  const all = state.rooms;
+  state.rooms = [];
+  t += 3_600_000;
+  await call(c);
+  t += 3_000_000;
+  await call(c);
+  assert.equal(store.load()!.checkedAt, new Date(t).toISOString());
+  t += 600_000;
+  state.rooms = all;
+  const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /since the last check \(10 minutes ago\)/, r.content[0]!.text);
+});
+
+test("review: a check where only new rooms were listed still says when the last check was", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 3_600_000;
+  state.rooms = [{ id: "r9", name: "Room Nine", status: "Offline", health: "Critical" }];
+  state.nextToken = "more";
+  const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /since the last check \(1 hour ago\)/, r.content[0]!.text);
+});

@@ -65,6 +65,8 @@ export interface Snapshot {
   fullListAt: string | null;
   /** Set when a clean, complete read found no rooms though there were rooms before; a second such read confirms it. */
   emptyListAt?: string;
+  /** When this check ran (saved since 11/30), so the next report dates from it whatever the list held. */
+  checkedAt?: string;
   rooms: Record<string, RoomSnapshot>;
 }
 
@@ -91,7 +93,7 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.ids === undefined || (isObj(r.detail.ids) && Object.values(r.detail.ids).every(isStr))) &&
     (r.detail.shared === undefined || (Array.isArray(r.detail.shared) && r.detail.shared.every(isStr)))));
 export const isSnapshot = (x: unknown): x is Snapshot =>
-  isObj(x) && x.version === 1 && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
+  isObj(x) && x.version === 1 && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
 export class MemorySnapshotStore implements SnapshotStore {
   readonly where = "demo memory only (nothing is written to disk)";
@@ -587,7 +589,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const times: string[] = [];
   // When the last check ran: the newest list time saved (11/30).
   // A held empty read (waiting for its confirming read) was a check too (Codex review, 11/30).
-  const lastCheckAt = Math.max(0, ...[...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)), previous.emptyListAt ? Date.parse(previous.emptyListAt) : NaN].filter((n) => !Number.isNaN(n)));
+  const lastCheckAt = Math.max(0, ...[...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)), previous.emptyListAt ? Date.parse(previous.emptyListAt) : NaN, previous.checkedAt ? Date.parse(previous.checkedAt) : NaN].filter((n) => !Number.isNaN(n)));
   for (const [id, now_] of reading.rooms) {
     const before = prevRoom(previous, id);
     const nm = labelFor(id, now_.name);
@@ -715,7 +717,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // The newest reading compared, whatever the room order (a carried-over status keeps an older time; Codex, 11/30).
   // The last check overall, not only the rooms compared this time (a partial list in between; Codex review, 11/30).
   const newestCompared = times.length ? times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
-  const since = newestCompared && lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
+  // With nothing compared (only new rooms), the last check still dates the report (Codex review, 11/30).
+  const since = !newestCompared ? (lastCheckAt > 0 ? new Date(lastCheckAt).toISOString() : null) : lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
   if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between)`);
   const roomsChanged = new Set(changes.map((c) => c.room)).size;
@@ -773,6 +776,7 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     version: 1,
     account,
     fullListAt: reading.fullList ? at : previous?.fullListAt ?? null,
+    checkedAt: at,
     // Kept from the first empty read, so the confirming read is the next one with no rooms.
     ...(reading.emptyList && !reading.fullList ? { emptyListAt: reading.emptyHeldAt ?? at } : {}),
     rooms,
