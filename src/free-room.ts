@@ -148,7 +148,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   const nameKey = (r: Record<string, unknown>) => cleanName(str(r.name)).toLowerCase();
   const placeNamer = new PlaceNamer(client);
   // Keyed without case ("Nook" and "nook" are one name), shown as first written (Sonnet review, 11/30).
-  const idlessLabels = new Map<string, { label: string; n: number }>();
+  const idlessLabels = new Map<string, { label: string; n: number; loc: string; twin: boolean }>();
   for (const r of named_) {
     const twin = named_.filter((x) => nameKey(x) === nameKey(r)).length > 1;
     const loc = str(r.location_id);
@@ -157,9 +157,15 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     // Grouped by name and location code, never by the label text, which a third room's name could repeat (Codex, 11/30).
     const key = `${nameKey(r)}\u0000${twin ? loc : ""}`;
     const seen = idlessLabels.get(key);
-    idlessLabels.set(key, { label: seen?.label ?? label, n: (seen?.n ?? 0) + 1 });
+    idlessLabels.set(key, { label: seen?.label ?? label, n: (seen?.n ?? 0) + 1, loc, twin });
   }
-  for (const { label, n } of idlessLabels.values())
+  // Two groups that still read the same (a room literally named "Nook in 2nd Floor", or place names cut at 60
+  // characters) get their location code, so no two notices are identical (Codex review, 11/30).
+  const groups = [...idlessLabels.values()];
+  const same = (g: { label: string }) => groups.filter((x) => x.label.toLowerCase() === g.label.toLowerCase()).length > 1;
+  // Only twin groups take the code: a plain name never matches another plain name (those would be twins).
+  for (const g of groups.filter((x) => x.twin && same(x))) g.label = `${g.label} (${g.loc ? `location ${cleanName(g.loc)}` : "no Zoom location"})`;
+  for (const { label, n } of groups)
     couldNotCheck.push(n === 1 ? `${label}: looks free but has no Zoom id, so it is not listed; check it in Zoom.` : `${n} rooms called ${label}: look free but have no Zoom id, so they are not listed; check them in Zoom.`);
   // A place shown as a code says why (Sonnet review, 11/30).
   const idlessPlaceNote = placeNamer.note();

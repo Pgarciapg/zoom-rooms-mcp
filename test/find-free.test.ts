@@ -391,3 +391,18 @@ test("review: the text answer carries the id-less rooms it says are named below"
   assert.match(r.summary, /Could not check:\n- Nook in .*2nd Floor: looks free/);
   assert.match(r.summary, /- Nook in .*3rd Floor: looks free/);
 });
+
+// Codex review of f66a839 (11/30): no two id-less notices are ever identical.
+test("review: a room literally named like a twin's label never gives an identical notice", async () => {
+  const r = await findFreeRoom(withTree([nook("F2"), nook("F3"), { ...nook("F2"), name: "Nook in Building 1, 2nd Floor" }]), {});
+  const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
+  assert.equal(new Set(notes).size, 3, JSON.stringify(notes));
+});
+
+test("review: twins on places whose names differ only after 60 characters still differ", async () => {
+  const long = "A".repeat(70);
+  const tree = [{ id: "P1", name: `${long} one`, type: "floor", parent_location_id: "" }, { id: "P2", name: `${long} two`, type: "floor", parent_location_id: "" }];
+  const r = await findFreeRoom(withTree([nook("P1"), nook("P2")], { locations: tree, next_page_token: "" }), {});
+  const notes = r.couldNotCheck.filter((n: string) => /Nook/.test(n));
+  assert.equal(new Set(notes).size, 2, JSON.stringify(notes));
+});

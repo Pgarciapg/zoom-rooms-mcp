@@ -307,7 +307,8 @@ test("a found shared camera cause and a malformed device entry do not contradict
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b") }, { a: rally("Offline") as any[], b: rally("Offline") as any[] }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["same-model"], d.summary);
-  assert.match(d.summary, /so the device cause above could also involve them, and another shared device cause involving them would not show here/);
+  assert.match(d.summary, /so another shared device cause involving them would not show here/);
+  assert.doesNotMatch(d.summary, /device cause above could also involve/);
   assert.doesNotMatch(d.summary, /so a shared device cause/);
 });
 
@@ -317,7 +318,7 @@ test("two offline rooms with no known location are not called local", async () =
   const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
   const d = await diagnoseRooms(account(rows, {}, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
-  assert.match(d.summary, /2 offline rooms have no known location, so a shared outage involving them would not show here/);
+  assert.match(d.summary, /2 offline rooms have no known floor or location code, so a shared outage involving them would not show here/);
 });
 
 test("one offline room with no known location still reads as local", async () => {
@@ -350,7 +351,7 @@ test("one placeless offline room beside one placed offline room is not called lo
   const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
   const d = await diagnoseRooms(account(rows, { b: detail("b", { location: floor4 }) }, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
-  assert.match(d.summary, /1 offline room has no known location, so a shared outage involving it would not show here/);
+  assert.match(d.summary, /1 offline room has no known floor or location code, so a shared outage involving it would not show here/);
 });
 
 // Sonnet review of da44dfd (11/30): cameras of different models failing in two rooms are a device cause too.
@@ -360,4 +361,22 @@ test("a camera problem group across models plus unreadable devices says the caus
   const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b"), c: detail("c") }, { a: cam("Logitech Rally"), b: cam("Poly Studio") }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: id === "a" ? cam("Logitech Rally") : cam("Poly Studio") }; } }), NOW);
   assert.deepEqual(d.patterns.map((p) => p.kind), ["same-problem"], d.summary);
   assert.match(d.summary, /the device cause above could also involve it/);
+});
+
+// Codex review of f66a839 (11/30).
+test("controller high CPU in two rooms is computer load, not a device cause", async () => {
+  const cpu = { issues: [{ issue: "Controller high CPU (92%)", severity: "warning" }] };
+  const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a", cpu), b: detail("b", cpu), c: detail("c") }, {}, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
+  assert.match(d.summary, /so a shared device cause involving it would not show here/, d.summary);
+  assert.doesNotMatch(d.summary, /device cause above/);
+});
+
+test("an unread device row in a room already in the camera group is not told it could join it", async () => {
+  const rally = [{ name: "Logitech Rally", device_type: "Camera", status: "Offline", firmware: "1.8.230" }];
+  const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b") }, { a: [...rally, 42] as any[], b: rally }), NOW);
+  assert.ok(d.patterns.some((p) => p.kind === "same-model"), d.summary);
+  assert.doesNotMatch(d.summary, /device cause above could also involve/, d.summary);
+  assert.match(d.summary, /so another shared device cause involving it would not show here/);
 });

@@ -340,18 +340,23 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
 
   // Problem rooms read but whose devices could not be (Codex review, 11/24): a shared device cause could hide there, so
   // the summary never calls each problem local without saying so.
-  const partly = diagnoses.filter((d) => d.room && d.couldNotCheck.some((c) => /^Devices:/.test(c))).length;
-  // A device cause already found (a model or firmware group, or one device kind failing in several rooms; never high
-  // CPU) could also involve the unread rooms, and another could be missed (Codex 11/27 and 11/30, Sonnet 11/30).
-  const deviceCause = patterns.some((p) => p.kind === "same-model" || p.kind === "same-firmware" || (p.kind === "same-problem" && !/^Room computer load /.test(p.title)));
+  const partlyIds = diagnoses.filter((d) => d.room && d.couldNotCheck.some((c) => /^Devices:/.test(c))).map((d) => d.room!.id);
+  const partly = partlyIds.length;
+  // A device cause already found (a model or firmware group, or one device kind failing in several rooms; never computer
+  // load, whatever device its text names) could also involve the unread rooms outside it, and another could be missed
+  // (Codex 11/27 and 11/30, Sonnet 11/30).
+  const LOAD = /\bcpu\b|memory|overload/i;
+  const devicePatterns = patterns.filter((p) => p.kind === "same-model" || p.kind === "same-firmware" || (p.kind === "same-problem" && !/^Room computer load /.test(p.title) && !p.evidence.some((e) => LOAD.test(e))));
+  const outside = partlyIds.filter((id) => !devicePatterns.some((p) => p.roomIds.includes(id))).length;
   const them = partly === 1 ? "it" : "them";
-  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${deviceCause ? `the device cause above could also involve ${them}, and another shared device cause involving ${them} would not show here` : `a shared device cause involving ${them} would not show here`}.` : "";
+  const alsoWho = outside === partly ? them : `${outside} of them`;
+  const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${devicePatterns.length && outside ? `the device cause above could also involve ${alsoWho}, and ` : ""}${devicePatterns.length ? "another" : "a"} shared device cause involving ${them} would not show here.` : "";
   // Offline rooms with no known place cannot be grouped into an outage (Codex review, 11/27), so two or more never
   // read as "each problem looks local".
   // One placeless offline room beside another offline room could be on its floor, so it counts too (Codex, 11/30).
   const offlineRead = diagnoses.filter((d) => d.room && d.findings.some((f) => f.subject === "Room computer offline"));
   const placeless = offlineRead.filter((d) => !d.room!.placeKey).length;
-  const placelessNote = placeless && offlineRead.length > 1 ? ` ${placeless === 1 ? "1 offline room has" : `${placeless} offline rooms have`} no known location, so a shared outage involving ${placeless === 1 ? "it" : "them"} would not show here.` : "";
+  const placelessNote = placeless && offlineRead.length > 1 ? ` ${placeless === 1 ? "1 offline room has" : `${placeless} offline rooms have`} no known floor or location code, so a shared outage involving ${placeless === 1 ? "it" : "them"} would not show here.` : "";
   const allClear = rooms.length > 0 && problems.length === 0 && couldNotCheck.length === 0;
   const devicesClear = !allClear && rooms.length > 0 && problems.length === 0 && alertsUnread.length > 0 && couldNotCheck.length === 1 && rooms.every((r) => UP_STATUS.test(str(r.status)));
   const lines: string[] = [];
