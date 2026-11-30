@@ -653,7 +653,10 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // healthy at the very last check (Codex review, 11/30).
     const triedLast = unhappy(was) || detailWas.issues.length > 0 || Object.keys(detailWas.down).length > 0 || (!!detailWas.triedAt && Date.parse(detailWas.triedAt) > Date.parse(detailWas.at));
     // Any older reading counts, not only an hour or more (Codex review, 11/30): it was tried and not read.
-    if (triedLast && Date.parse(detailWas.at) < Date.parse(before.list.at))
+    const staleDetail = triedLast && Date.parse(detailWas.at) < Date.parse(before.list.at);
+    // With an older reading, "new" is since that reading, not since the last check (Codex review, 11/30).
+    const sinceWhen = staleDetail ? `since its last device reading, ${ago(detailWas.at, now)}` : "since the last check";
+    if (staleDetail)
       notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
     detailWas = carryUnnamed(lined.was, detailNow);
@@ -673,7 +676,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     for (const [d, s] of Object.entries(detailNow.down)) {
       if (lined.skip.has(d)) continue;
       if (lined.newcomer.has(d)) {
-        add(nm, "worse", `${d}: ${s} (new in the room's device list since the last check).`);
+        add(nm, "worse", `${d}: ${s} (new in the room's device list ${sinceWhen}).`);
         continue;
       }
       if (lined.fresh.has(d)) {
@@ -682,7 +685,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       }
       const prev = detailWas.down[d];
       // A device the last check never listed was not online then; it is new (Codex review, 11/24 and 11/27).
-      if (prev === undefined) add(nm, "worse", detailWas.seen && !detailWas.seen.includes(d) ? `${d}: ${s} (new in the room's device list since the last check).` : `${d}: ${s} (was online).`);
+      if (prev === undefined) add(nm, "worse", detailWas.seen && !detailWas.seen.includes(d) ? `${d}: ${s} (new in the room's device list ${sinceWhen}).` : `${d}: ${s} (was online).`);
       else if (prev.toLowerCase() !== s.toLowerCase()) add(nm, "changed", `${d}: now ${s} (was ${prev}).`);
     }
     // Back online only when the device is still listed; one that is gone from the list was never seen recover.

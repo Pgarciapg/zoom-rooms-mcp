@@ -1195,3 +1195,21 @@ test("review: an older reading after a failed follow-up read is flagged even if 
   assert.match(r.content[0]!.text, /Ceiling Mic \(Microphone\): Offline/, r.content[0]!.text);
   assert.match(r.content[0]!.text, /Lobby: issues and devices compared with their last successful reading, from 1 hour ago/, r.content[0]!.text);
 });
+
+// Codex review of cf51636 (11/30, changes.ts:685): a device new since an older reading is not "new since the last check".
+test("review: a device first seen after a failed read is new since the last device reading, not the last check", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.failDetail.add("r2");
+  await call(c);
+  t += 1_800_000;
+  state.failDetail.delete("r2");
+  state.devices = { r2: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Offline" }, { name: "Wall Panel", device_type: "Controller", status: "Offline" }] };
+  const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /Wall Panel \(Controller\): Offline \(new in the room's device list since its last device reading, 1 hour ago\)/, r.content[0]!.text);
+  assert.doesNotMatch(r.content[0]!.text, /Wall Panel[^\n]*since the last check/, r.content[0]!.text);
+});
