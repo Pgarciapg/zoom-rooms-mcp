@@ -655,7 +655,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // Any older reading counts, not only an hour or more (Codex review, 11/30): it was tried and not read.
     const staleDetail = triedLast && Date.parse(detailWas.at) < Date.parse(before.list.at);
     // With an older reading, "new" is since that reading, not since the last check (Codex review, 11/30).
-    const sinceWhen = staleDetail ? `since its last device reading, ${ago(detailWas.at, now)}` : "since the last check";
+    // Any older device reading, even one simply not needed at the last check, dates "new" by that reading (Codex, 11/30).
+    const sinceWhen = Date.parse(detailWas.at) < Date.parse(before.list.at) ? `since its last device reading, ${ago(detailWas.at, now)}` : "since the last check";
     if (staleDetail)
       notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);

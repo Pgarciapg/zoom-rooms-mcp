@@ -1213,3 +1213,25 @@ test("review: a device first seen after a failed read is new since the last devi
   assert.match(r.content[0]!.text, /Wall Panel \(Controller\): Offline \(new in the room's device list since its last device reading, 1 hour ago\)/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /Wall Panel[^\n]*since the last check/, r.content[0]!.text);
 });
+
+test("review: a device new after a healthy check that skipped details is dated by the last device reading", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Warning" }];
+  state.issues = { r1: [] };
+  state.devices = { r1: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
+  await call(c);
+  t += 3_600_000;
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Healthy" }];
+  await call(c);
+  t += 3_600_000;
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Healthy" }];
+  await call(c);
+  t += 3_600_000;
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Warning" }];
+  state.devices = { r1: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }, { name: "Wall Panel", device_type: "Controller", status: "Offline" }] };
+  const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /Wall Panel \(Controller\): Offline \(new in the room's device list since its last device reading, /, r.content[0]!.text);
+});
