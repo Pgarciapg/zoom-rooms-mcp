@@ -602,7 +602,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // First seen in a partial list after a full one: this full read confirms it is new (Codex review, 11/27).
     // Reported like any new room, with no comparison against the partial reading (Sonnet review, 11/27).
     if (before.list.unconfirmed && reading.fullList && previous.fullListAt) {
-      add(nm, unhappy(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}).`);
+      // Says when the partial list showed it, so it is never read as new only since the last check (Codex, 11/30).
+      add(nm, unhappy(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}); seen in a partial room list ${ago(before.list.at, now)}, confirmed by this full one.`);
       for (const k of reading.details.get(id)?.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were read as one`);
       continue;
     }

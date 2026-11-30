@@ -909,7 +909,7 @@ test("review: a room first seen in a partial list after a full one is reported n
   await call(c);
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
-  assert.match(text, /Room Nine:\n- \[changed\] New room in the account \(Available, Healthy\)\./, text);
+  assert.match(text, /Room Nine:\n- \[changed\] New room in the account \(Available, Healthy\); seen in a partial room list [^\n]+ ago, confirmed by this full one\./, text);
   assert.equal(store.load()!.rooms.r9!.list.unconfirmed, undefined);
   assert.doesNotMatch((await call(c)).content[0]!.text, /Room Nine/);
 });
@@ -940,7 +940,7 @@ test("review: an unconfirmed room that also changed gets one 'New room' line", a
   state.rooms[2] = { id: "r9", name: "Room Nine", status: "Offline", health: "Critical" };
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
-  assert.match(text, /Room Nine:\n- \[worse\] New room in the account \(Offline, Critical\)\.\n\n/, text);
+  assert.match(text, /Room Nine:\n- \[worse\] New room in the account \(Offline, Critical\); seen in a partial room list [^\n]+ ago, confirmed by this full one\.\n\n/, text);
   assert.doesNotMatch(text, /Went offline|Renamed from|Health worse/, text);
 });
 
