@@ -1139,3 +1139,23 @@ test("review: an ordinary day-to-day comparison adds no older-reading note", asy
   const r = await call(c);
   assert.doesNotMatch(r.content[0]!.text, /last successful reading/, r.content[0]!.text);
 });
+
+test("review: a healthy room whose details were simply not needed gets no older-reading note when it turns unhappy", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Warning" }];
+  state.issues = { r1: [] };
+  state.devices = {};
+  await call(c);
+  for (let i = 0; i < 3; i++) {
+    t += 86_400_000;
+    state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Healthy" }];
+    await call(c);
+  }
+  t += 86_400_000;
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Warning" }];
+  state.issues = { r1: [{ issue: "Camera disconnected" }] };
+  const r = await call(c);
+  assert.doesNotMatch(r.content[0]!.text, /last successful reading/, r.content[0]!.text);
+});

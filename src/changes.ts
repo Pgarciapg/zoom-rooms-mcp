@@ -644,7 +644,10 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     }
     // Issues and devices last read well before the last check (later reads failed): the comparison says which reading
     // it used, so a change is never dated to a check that did not read them (Codex review, 11/30).
-    if (Date.parse(before.list.at) - Date.parse(detailWas.at) >= 3_600_000)
+    // Only when the last check did try to read them (the room was unhappy, or had something open): a healthy room's
+    // details are never read, so their age alone means nothing (Sonnet review, 11/30).
+    const triedLast = unhappy(was) || detailWas.issues.length > 0 || Object.keys(detailWas.down).length > 0;
+    if (triedLast && Date.parse(before.list.at) - Date.parse(detailWas.at) >= 3_600_000)
       notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; later checks could not read them, so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
     detailWas = carryUnnamed(lined.was, detailNow);
