@@ -1134,6 +1134,7 @@ test("review: a comparison with an older device reading says which reading it us
   state.devices = { r2: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
   const r = await call(c);
   assert.match(r.content[0]!.text, /Room Two: issues and devices compared with their last successful reading, from 1 hour ago/, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /Ceiling Mic \(Microphone\): back online/, r.content[0]!.text);
 });
 
 test("review: an ordinary day-to-day comparison adds no older-reading note", async () => {
@@ -1167,7 +1168,7 @@ test("review: a healthy room whose details were simply not needed gets no older-
   state.issues = { r1: [{ issue: "Camera disconnected" }] };
   const r = await call(c);
   assert.ok(!r.isError, r.content[0]!.text);
-  assert.match(r.content[0]!.text, /New issue: Camera disconnected|Health worse/, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /New issue: Camera disconnected/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /last successful reading/, r.content[0]!.text);
 });
 
