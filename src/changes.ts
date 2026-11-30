@@ -647,8 +647,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // Only when the last check did try to read them (the room was unhappy, or had something open): a healthy room's
     // details are never read, so their age alone means nothing (Sonnet review, 11/30).
     const triedLast = unhappy(was) || detailWas.issues.length > 0 || Object.keys(detailWas.down).length > 0;
-    if (triedLast && Date.parse(before.list.at) - Date.parse(detailWas.at) >= 3_600_000)
-      notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; later checks could not read them, so a change may be older than the last check`);
+    // Any older reading counts, not only an hour or more (Codex review, 11/30): it was tried and not read.
+    if (triedLast && Date.parse(detailWas.at) < Date.parse(before.list.at))
+      notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
     detailWas = carryUnnamed(lined.was, detailNow);
     for (const k of lined.split) notCompared.push(`${nm}: ${k.replace(/\)$/, "")}) could not be matched to this check's devices with that name (Zoom device ids changed or were added), so they were not compared this time; they are told apart by id from now on`);

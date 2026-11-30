@@ -1137,6 +1137,8 @@ test("review: an ordinary day-to-day comparison adds no older-reading note", asy
   t += 86_400_000;
   state.devices = { r2: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
   const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /changed/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /last successful reading/, r.content[0]!.text);
 });
 
@@ -1157,5 +1159,7 @@ test("review: a healthy room whose details were simply not needed gets no older-
   state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Warning" }];
   state.issues = { r1: [{ issue: "Camera disconnected" }] };
   const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /changed/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /last successful reading/, r.content[0]!.text);
 });
