@@ -476,6 +476,8 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
   // Two rooms with one name get Zoom's room id in their notes, as in the rest of the report (Codex review, 11/30).
   const twins = new Map<string, number>();
   for (const f of rooms.values()) twins.set(f.name.toLowerCase(), (twins.get(f.name.toLowerCase()) ?? 0) + 1);
+  // Counted like the report's own labels: a room removed since the last check still shares its name (Sonnet, 11/30).
+  if (fullList && previous) for (const [id, r] of Object.entries(previous.rooms)) if (!rooms.has(id)) twins.set(r.list.name.toLowerCase(), (twins.get(r.list.name.toLowerCase()) ?? 0) + 1);
   const noteName = (id: string, f: RoomListFacts) => ((twins.get(f.name.toLowerCase()) ?? 0) > 1 && f.name !== id ? `${f.name} (Zoom room ${id})` : f.name);
   const skippedDetail = wanted.slice(DETAIL_LIMIT).map(([id, f]) => noteName(id, f));
   // A few rooms at a time, inside one time budget, so a slow Zoom still gets an answer back before the MCP client's

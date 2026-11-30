@@ -1066,3 +1066,16 @@ test("review: a saved literal Unknown status with none given now still gives a r
   assert.ok(!r.isError, r.content[0]!.text);
   assert.match(r.content[0]!.text, /^(No changes|Nothing changed)/, r.content[0]!.text);
 });
+
+test("review: a removed same-named room still makes the read-failure note carry the id", async () => {
+  const { state, client } = fakeAccount();
+  state.rooms = [{ id: "l1", name: "Lobby", status: "Available", health: "Warning" }, { id: "l2", name: "Lobby", status: "Available", health: "Warning" }];
+  state.issues = { l1: [{ issue: "Camera disconnected" }], l2: [] };
+  state.devices = {};
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.rooms = [state.rooms[0]];
+  state.failDetail.add("l1");
+  const r = await call(c);
+  assert.match(r.content[0]!.text, /Lobby \(Zoom room l1\): issues and devices could not be read/, r.content[0]!.text);
+});
