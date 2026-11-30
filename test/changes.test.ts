@@ -105,7 +105,10 @@ test("a room whose detail could not be read is not compared, and its last readin
   assert.doesNotMatch(r.content[0]!.text, /Issue closed|back online/);
   assert.match(r.content[0]!.text, /Room Two: issues and devices could not be read \(timeout\)/);
   assert.match(r.structuredContent.summary, /^No changes in what could be compared/);
-  assert.deepEqual(store.load()!.rooms.r2!.detail, kept);
+  // Kept as it was, plus the marker that this check needed it and could not read it (11/30).
+  const { triedAt, ...keptNow } = store.load()!.rooms.r2!.detail as any;
+  assert.deepEqual(keptNow, kept);
+  assert.ok(triedAt, "the failed read is marked");
 });
 
 test("a partial room list never calls rooms added or removed, and keeps missing rooms for later", async () => {
@@ -480,7 +483,11 @@ test("review: when Zoom is too slow for the time budget, the check answers in ti
   const out = compare(reading, snap, NOW);
   for (const id of unread) assert.ok(out.notCompared.some((n) => n.startsWith(`${reading.rooms.get(id)!.name}: issues and devices not read; Zoom was slow`)), id);
   const next = nextSnapshot(reading, snap, "acct", NOW);
-  for (const id of unread) assert.deepEqual(next.rooms[id]!.detail, snap.rooms[id]!.detail, `${id} lost its last reading`);
+  for (const id of unread) {
+    const { triedAt, ...keptNow } = next.rooms[id]!.detail as any;
+    assert.deepEqual(keptNow, snap.rooms[id]!.detail, `${id} lost its last reading`);
+    assert.ok(triedAt, `${id}: the unread check is marked`);
+  }
 });
 
 // Codex review of b4974a8 (MEDIUMs, 11/25).
@@ -1162,4 +1169,28 @@ test("review: a healthy room whose details were simply not needed gets no older-
   assert.ok(!r.isError, r.content[0]!.text);
   assert.match(r.content[0]!.text, /New issue: Camera disconnected|Health worse/, r.content[0]!.text);
   assert.doesNotMatch(r.content[0]!.text, /last successful reading/, r.content[0]!.text);
+});
+
+// Codex review of 55aad9e (11/30, changes.ts:649): Warning, then Healthy with the follow-up read failing, then Warning:
+// the comparison used the older reading and says so.
+test("review: an older reading after a failed follow-up read is flagged even if the room looked healthy last time", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Warning" }];
+  state.issues = { r1: [] };
+  state.devices = { r1: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Healthy" }];
+  state.failDetail.add("r1");
+  await call(c);
+  t += 1_800_000;
+  state.failDetail.delete("r1");
+  state.rooms = [{ id: "r1", name: "Lobby", status: "Available", health: "Warning" }];
+  state.devices = { r1: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Offline" }] };
+  const r = await call(c);
+  assert.ok(!r.isError, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /Ceiling Mic \(Microphone\): Offline/, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /Lobby: issues and devices compared with their last successful reading, from 1 hour ago/, r.content[0]!.text);
 });

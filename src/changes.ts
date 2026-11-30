@@ -44,6 +44,8 @@ export interface RoomDetailFacts {
   issuesRead?: boolean;
   /** When the saved issues were last actually read, if earlier than `at` (kept because Zoom gave no issues list since). */
   issuesAt?: string;
+  /** When a check last needed these details and could not read them (failed, out of time, past the limit); 11/30. */
+  triedAt?: string;
   /** Zoom's device id for each device key that has one (saved since 2026-11-27), so a renamed key still finds its device. */
   ids?: Record<string, string>;
   /** Keys that stand for more than one device: same name and type, and Zoom gave no device id to tell them apart. */
@@ -85,6 +87,7 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.seen === undefined || (Array.isArray(r.detail.seen) && r.detail.seen.every(isStr))) &&
     (r.detail.issuesRead === undefined || typeof r.detail.issuesRead === "boolean") &&
     (r.detail.issuesAt === undefined || isTime(r.detail.issuesAt)) &&
+    (r.detail.triedAt === undefined || isTime(r.detail.triedAt)) &&
     (r.detail.ids === undefined || (isObj(r.detail.ids) && Object.values(r.detail.ids).every(isStr))) &&
     (r.detail.shared === undefined || (Array.isArray(r.detail.shared) && r.detail.shared.every(isStr)))));
 export const isSnapshot = (x: unknown): x is Snapshot =>
@@ -646,7 +649,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // it used, so a change is never dated to a check that did not read them (Codex review, 11/30).
     // Only when the last check did try to read them (the room was unhappy, or had something open): a healthy room's
     // details are never read, so their age alone means nothing (Sonnet review, 11/30).
-    const triedLast = unhappy(was) || detailWas.issues.length > 0 || Object.keys(detailWas.down).length > 0;
+    // A saved marker says a later check needed these details and could not read them, even if the room looked
+    // healthy at the very last check (Codex review, 11/30).
+    const triedLast = unhappy(was) || detailWas.issues.length > 0 || Object.keys(detailWas.down).length > 0 || (!!detailWas.triedAt && Date.parse(detailWas.triedAt) > Date.parse(detailWas.at));
     // Any older reading counts, not only an hour or more (Codex review, 11/30): it was tried and not read.
     if (triedLast && Date.parse(detailWas.at) < Date.parse(before.list.at))
       notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
@@ -751,7 +756,7 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     rooms[id] = {
       list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
       // Only what was actually read is saved; a part not read keeps its last reading (or stays unknown).
-      ...(detail ? { detail: { ...keepIssues(detail, before?.detail), at } } : before?.detail ? { detail: structuredClone(before.detail) } : {}),
+      ...(detail ? { detail: { ...keepIssues(detail, before?.detail), at } } : before?.detail ? { detail: { ...structuredClone(before.detail), ...(reading.detailNoted?.has(id) ? { triedAt: at } : {}) } } : {}),
     };
   }
   return {
