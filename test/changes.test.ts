@@ -1112,3 +1112,30 @@ test("review: a first detail reading for one of two Lobbies names it by id", asy
   assert.ok(!r.isError, r.content[0]!.text);
   assert.match(r.content[0]!.text, /Lobby \(Zoom room l1\): its issues and devices were not read last time, so this is their first reading/, r.content[0]!.text);
 });
+
+// Codex review (11/30, changes.ts:311): Sunday's device reading, Monday's read failed, Tuesday compares with Sunday.
+test("review: a comparison with an older device reading says which reading it used", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 86_400_000;
+  state.failDetail.add("r2");
+  await call(c);
+  t += 86_400_000;
+  state.failDetail.delete("r2");
+  state.devices = { r2: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
+  const r = await call(c);
+  assert.match(r.content[0]!.text, /Room Two: issues and devices compared with their last successful reading, from 2 days ago/, r.content[0]!.text);
+});
+
+test("review: an ordinary day-to-day comparison adds no older-reading note", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 86_400_000;
+  state.devices = { r2: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
+  const r = await call(c);
+  assert.doesNotMatch(r.content[0]!.text, /last successful reading/, r.content[0]!.text);
+});

@@ -642,6 +642,10 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       for (const k of detailNow.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were compared as one`);
       continue;
     }
+    // Issues and devices last read well before the last check (later reads failed): the comparison says which reading
+    // it used, so a change is never dated to a check that did not read them (Codex review, 11/30).
+    if (Date.parse(before.list.at) - Date.parse(detailWas.at) >= 3_600_000)
+      notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; later checks could not read them, so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
     detailWas = carryUnnamed(lined.was, detailNow);
     for (const k of lined.split) notCompared.push(`${nm}: ${k.replace(/\)$/, "")}) could not be matched to this check's devices with that name (Zoom device ids changed or were added), so they were not compared this time; they are told apart by id from now on`);
