@@ -341,9 +341,9 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   // Problem rooms read but whose devices could not be (Codex review, 11/24): a shared device cause could hide there, so
   // the summary never calls each problem local without saying so.
   const partly = diagnoses.filter((d) => d.room && d.couldNotCheck.some((c) => /^Devices:/.test(c))).length;
-  // With a shared cause already found, the note says another could be missed, never that none would show (Codex, 11/27).
-  // Only a model or firmware group is a device cause (high CPU is not), and then the unread rooms could share it too.
-  const deviceCause = patterns.some((p) => p.kind === "same-model" || p.kind === "same-firmware");
+  // A device cause already found (a model or firmware group, or one device kind failing in several rooms; never high
+  // CPU) could also involve the unread rooms, and another could be missed (Codex 11/27 and 11/30, Sonnet 11/30).
+  const deviceCause = patterns.some((p) => p.kind === "same-model" || p.kind === "same-firmware" || (p.kind === "same-problem" && !/^Room computer load /.test(p.title)));
   const them = partly === 1 ? "it" : "them";
   const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so ${deviceCause ? `the device cause above could also involve ${them}, and another shared device cause involving ${them} would not show here` : `a shared device cause involving ${them} would not show here`}.` : "";
   // Offline rooms with no known place cannot be grouped into an outage (Codex review, 11/27), so two or more never

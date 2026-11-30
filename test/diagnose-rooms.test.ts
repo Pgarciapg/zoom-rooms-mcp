@@ -338,7 +338,7 @@ test("an outage pattern plus unreadable devices says a shared device cause, not 
 
 // Codex review of cb62648 (11/30).
 test("high CPU in two rooms plus unreadable devices is not called a device cause", async () => {
-  const cpu = { issues: [{ issue: "Controller high CPU (92%)", severity: "warning" }] };
+  const cpu = { issues: [{ issue: "High CPU (92%)", severity: "warning" }] };
   const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
   const d = await diagnoseRooms(account(rows, { a: detail("a", cpu), b: detail("b", cpu), c: detail("c") }, { a: ok, b: ok }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: ok }; } }), NOW);
   assert.ok(d.patterns.length > 0 && d.patterns.every((p) => p.kind === "same-problem"), d.summary);
@@ -351,4 +351,13 @@ test("one placeless offline room beside one placed offline room is not called lo
   const d = await diagnoseRooms(account(rows, { b: detail("b", { location: floor4 }) }, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
   assert.match(d.summary, /1 offline room has no known location, so a shared outage involving it would not show here/);
+});
+
+// Sonnet review of da44dfd (11/30): cameras of different models failing in two rooms are a device cause too.
+test("a camera problem group across models plus unreadable devices says the cause could involve them", async () => {
+  const cam = (name: string) => [{ name, device_type: "Camera", status: "Offline", firmware: name === "Poly Studio" ? "4.2" : "1.0" }];
+  const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning"), row("c", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b"), c: detail("c") }, { a: cam("Logitech Rally"), b: cam("Poly Studio") }, { getRoomDevices: async (id) => { if (id === "c") throw new Error("Zoom API 500"); return { devices: id === "a" ? cam("Logitech Rally") : cam("Poly Studio") }; } }), NOW);
+  assert.deepEqual(d.patterns.map((p) => p.kind), ["same-problem"], d.summary);
+  assert.match(d.summary, /the device cause above could also involve it/);
 });
