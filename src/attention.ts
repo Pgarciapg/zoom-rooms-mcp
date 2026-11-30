@@ -241,7 +241,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
 
   const counts = { critical: problems.filter((p) => p.level === "critical").length, warning: problems.filter((p) => p.level === "warning").length };
   const hidden = problems.length - detailed.length;
-  const notReadInDetail = problems.slice(limit).map((p) => str(p.r.name) || str(p.r.id));
+  const notReadInDetail = problems.slice(limit).map((p) => str(p.r.name) || rowId(p.r));
   const allClear = problems.length === 0 && couldNotCheck.length === 0;
   const devicesClear = !allClear && rooms.length > 0 && problems.length === 0 && alertsUnread > 0 && couldNotCheck.length === 1 && rooms.every((r) => UP_STATUS.test(str(r.status)));
   const lines: string[] = [];
