@@ -22,7 +22,8 @@ export const freeRoomsIn = (rooms: unknown[], self: Set<string>, locations: Set<
   const seen = new Set<string>();
   return rooms
     .filter(isObj)
-    .filter((r) => !!(str(r.id) || str(r.room_id)) && !self.has(str(r.id)) && !self.has(str(r.room_id)))
+    // A blank id is never "self": a named room with no Zoom id must not hide every room with a blank room_id (Codex, 11/27).
+    .filter((r) => !!(str(r.id) || str(r.room_id)) && !(str(r.id) && self.has(str(r.id))) && !(str(r.room_id) && self.has(str(r.room_id))))
     .filter((r) => locations.has(str(r.location_id)) && isFreeNow(r))
     .map((r) => {
       const id = str(r.id) || str(r.room_id);

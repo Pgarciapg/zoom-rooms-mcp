@@ -369,3 +369,10 @@ test("review: twin Nooks shown by code say why", async () => {
   const r = await findFreeRoom({ ...fake([nook("F2"), nook("F3")]), listLocations: async () => { throw new Error("Zoom API 403"); } }, {});
   assert.ok(r.couldNotCheck.length >= 3, JSON.stringify(r.couldNotCheck));
 });
+
+// Codex review (11/27, free-room.ts:139): near an id-less Nook, a free Board Room with an id but no room_id is listed.
+test("review: near an id-less room, a free room with no room_id is still found", async () => {
+  const rows = [{ name: "Nook", status: "Available", health: "Healthy", location_id: "L4" }, room("b", "Board Room", "L4")];
+  const r = await findFreeRoom(fake(rows), { near: "Nook" });
+  assert.deepEqual(r.rooms.map((x: any) => x.id), ["b"], r.summary);
+});
