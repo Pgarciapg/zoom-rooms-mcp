@@ -590,12 +590,13 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const statusRead = gone.includes("status") ? `; status last read ${ago(was.statusAt ?? before.list.at, now)}` : "";
     if (gone.length) notCompared.push(`${now_.name}: Zoom gave no ${gone.join(" or ")} this time, so ${gone.length === 1 ? "it was" : "they were"} not compared${statusRead}`);
     // A status change after a gap says when the old status was last read, not only the last check (Codex, 11/30).
-    const lastRead = was.statusAt ? ` (status last read ${ago(was.statusAt, now)})` : "";
+    // Attached to the old status it dates: "was Offline, last read 1 day ago" (Sonnet review, 11/30).
+    const lastRead = was.statusAt ? `, last read ${ago(was.statusAt, now)}` : "";
     if (now_.status === "unknown" && !unk(was.status)) {
       // nothing to compare
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
-    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status})${lastRead}.`);
-    else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline); not counted as back online.`);
+    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead}).`);
+    else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline${lastRead}); not counted as back online.`);
     const hw = healthRank(was.health);
     const hn = healthRank(now_.health);
     if (now_.health === "unknown" && !unk(was.health)) {

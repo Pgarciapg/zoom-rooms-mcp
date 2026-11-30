@@ -1003,7 +1003,7 @@ test("review: a carried-over status keeps when it was read, apart from the check
   t += 60_000;
   state.rooms[0] = { ...state.rooms[0], status: "Available" };
   const back = await call(c);
-  assert.match(back.content[0]!.text, /Back online \(now Available\) \(status last read 1 day ago\)/, back.content[0]!.text);
+  assert.match(back.content[0]!.text, /Back online \(now Available; was Offline, last read 1 day ago\)\./, back.content[0]!.text);
 });
 
 test("review: a saved literal Unknown status is never given a last-read age", async () => {
