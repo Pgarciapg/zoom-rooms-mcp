@@ -291,3 +291,17 @@ test("review: a healthy room whose issues come back null is not an all-clear", a
   assert.ok(d.couldNotCheck.some((c: string) => /^Open issues: Zoom gave an empty value/.test(c)), JSON.stringify(d.couldNotCheck));
   assert.notEqual(d.allClear, true);
 });
+
+// Followup src/diagnose.ts:244: "unavailable" is a failure, not an update notice, so one outage is one finding.
+for (const text of ["Logitech Rally unavailable", "Logitech Rally is not available", "Logitech Rally became unavailable"]) {
+  test(`review: "${text}" joins the disconnected camera as one finding`, async () => {
+    const d = await diagnoseRoom(fake(room({ health: "Critical", issues: [{ issue: text, severity: "critical" }] }), [{ name: "Logitech Rally", device_type: "Camera", status: "Disconnected" }]), "r1", NOW);
+    assert.equal(d.findings.length, 1, JSON.stringify(d.findings));
+    assert.match(d.findings[0]!.detail, new RegExp(`Open issue: ${text}`));
+  });
+}
+
+test("review: an update notice saying a new version is available still stays its own finding", async () => {
+  const d = await diagnoseRoom(fake(room({ health: "Critical", issues: [{ issue: "Logitech Rally new version available", severity: "warning" }] }), [{ name: "Logitech Rally", device_type: "Camera", status: "Disconnected" }]), "r1", NOW);
+  assert.ok(d.findings.some((f) => f.subject === "Logitech Rally new version available"), JSON.stringify(d.findings.map((f) => f.subject)));
+});

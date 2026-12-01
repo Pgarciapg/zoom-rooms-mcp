@@ -82,7 +82,8 @@ export const UP_STATUS = /^(available|online|in ?meeting|idle|connected)$/i;
 /** Words that say something has stopped working. An issue joins a failing device only when it says one of these. */
 /** An alert that is a notice about a device, not a fault: an update, a firmware version, a reminder. */
 const NOTICE = /update|firmware|upgrade|available|version|reminder/i;
-export const FAILURE = /offline|disconnect|not detected|no signal|not responding|unreachable|down\b|fail|error|lost/i;
+// "unavailable" and "not available" are failures, not the "available" of an update notice (followup diagnose.ts:244, 12/1).
+export const FAILURE = /offline|disconnect|not detected|no signal|not responding|unreachable|unavailable|not available|down\b|fail|error|lost/i;
 const RESOLVED = /^(resolved|closed|cleared|fixed)$/i;
 
 /** Device kinds an issue text can name, keyed by the words that name them. */
