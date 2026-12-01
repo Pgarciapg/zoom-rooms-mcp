@@ -54,7 +54,7 @@ export interface RoomDetailFacts {
 export interface RoomSnapshot {
   /** `unconfirmed`: first seen in a partial list after a full one, so the next full read still reports it added. */
   /** statusAt: when a status carried over (Zoom gave none since) was last actually read (11/30). */
-  list: RoomListFacts & { at: string; unconfirmed?: boolean; statusAt?: string };
+  list: RoomListFacts & { at: string; unconfirmed?: boolean; statusAt?: string; healthAt?: string };
   detail?: RoomDetailFacts & { at: string };
 }
 export interface Snapshot {
@@ -83,7 +83,7 @@ const isStr = (v: unknown): v is string => typeof v === "string";
 const isTime = (v: unknown) => isStr(v) && !Number.isNaN(Date.parse(v));
 const validRoom = (r: unknown): boolean =>
   isObj(r) && isObj(r.list) && isStr(r.list.name) && isStr(r.list.status) && isStr(r.list.health) && isTime(r.list.at) && (r.list.unconfirmed === undefined || typeof r.list.unconfirmed === "boolean") &&
-  (r.list.statusAt === undefined || isTime(r.list.statusAt)) &&
+  (r.list.statusAt === undefined || isTime(r.list.statusAt)) && (r.list.healthAt === undefined || isTime(r.list.healthAt)) &&
   (r.detail === undefined || (isObj(r.detail) && isTime(r.detail.at) && Array.isArray(r.detail.issues) && r.detail.issues.every(isStr) &&
     isObj(r.detail.down) && Object.values(r.detail.down).every(isStr) &&
     (r.detail.seen === undefined || (Array.isArray(r.detail.seen) && r.detail.seen.every(isStr))) &&
@@ -207,8 +207,8 @@ const prevRoom = (s: Snapshot | null | undefined, id: string): RoomSnapshot | un
 const UP_STATUS = /^(available|online|in ?meeting|idle|connected)$/i;
 const issueKey = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
 const HEALTH_RANK: Record<string, number> = { healthy: 0, warning: 1, critical: 2 };
-/** A confirmed new room's problem: Offline, Warning, Critical or a health Zoom names but this tool does not know. */
-const confirmedProblem = (f: RoomListFacts) => /^offline$/i.test(f.status) || (!/^unknown$/i.test(f.health) && !/^healthy$/i.test(f.health));
+/** A new room's problem: Offline, Warning, Critical or a health Zoom names but this tool does not know. */
+const newRoomProblem = (f: RoomListFacts) => /^offline$/i.test(f.status) || (!/^unknown$/i.test(f.health) && !/^healthy$/i.test(f.health));
 const unhappy = (f: RoomListFacts) => /^offline$/i.test(f.status) || /^(warning|critical)$/i.test(f.health) || !(f.health.toLowerCase() in HEALTH_RANK);
 
 export interface Reading {
@@ -603,7 +603,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const before = prevRoom(previous, id);
     const nm = labelFor(id, now_.name);
     if (!before) {
-      if (previous.fullListAt && reading.fullList) add(nm, unhappy(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}).`);
+      // The same problem rule as a confirmed new room: a health Zoom left out is not "worse" (Codex review of c091b1d).
+      if (previous.fullListAt && reading.fullList) add(nm, newRoomProblem(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}).`);
       else notCompared.push(`${nm}: not in the last check's room list, and ${previous.fullListAt ? "this check's list" : "that list"} was not read in full, so it may not be new`);
       for (const k of reading.details.get(id)?.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were read as one`);
       continue;
@@ -617,11 +618,15 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       const was0 = before.list;
       const thenParts = [
         !/^unknown$/i.test(now_.status) && !/^unknown$/i.test(was0.status) && was0.status.toLowerCase() !== now_.status.toLowerCase() ? `${was0.status}${was0.statusAt ? ` (status last read ${ago(was0.statusAt, now)})` : ""}` : "",
-        !/^unknown$/i.test(now_.health) && !/^unknown$/i.test(was0.health) && was0.health.toLowerCase() !== now_.health.toLowerCase() ? was0.health : "",
+        !/^unknown$/i.test(now_.health) && !/^unknown$/i.test(was0.health) && was0.health.toLowerCase() !== now_.health.toLowerCase() ? `${was0.health}${was0.healthAt ? ` (health last read ${ago(was0.healthAt, now)})` : ""}` : "",
       ].filter(Boolean);
+      // A field this full list left out is said plainly, with what the partial list read (Codex review of c091b1d).
+      for (const [k, v, vAt] of [["status", was0.status, was0.statusAt], ["health", was0.health, was0.healthAt]] as const) {
+        if (/^unknown$/i.test(k === "status" ? now_.status : now_.health) && !/^unknown$/i.test(v)) notCompared.push(`${nm}: Zoom gave no ${k} in this full list, so it was not compared with the partial list's ${v} (read ${ago(vAt ?? was0.at, now)})`);
+      }
       const then = thenParts.length ? `, then ${thenParts.join(", ")};` : ",";
       // A health Zoom left out is not a problem by itself here; the headline says the same (Sonnet review of a2031cb).
-      add(nm, confirmedProblem(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}); seen in a partial room list ${ago(before.list.at, now)}${then} confirmed by this full one.`);
+      add(nm, newRoomProblem(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}); seen in a partial room list ${ago(before.list.at, now)}${then} confirmed by this full one.`);
       confirmedNew.set(changes[changes.length - 1]!, now_);
       for (const k of reading.details.get(id)?.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were read as one`);
       continue;
@@ -748,8 +753,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // A new room confirmed while offline or unhealthy still shows in the headline (Sonnet review of dcb6be3).
   // Offline, Warning or Critical is a problem; a health Zoom left out is said as such, not called one (Codex, 12/1).
   const confirmedFacts = [...confirmedNew.values()];
-  const confirmedBad = confirmedFacts.filter(confirmedProblem).length;
-  const confirmedNoHealth = confirmedFacts.filter((f) => !confirmedProblem(f) && /^unknown$/i.test(f.health)).length;
+  const confirmedBad = confirmedFacts.filter(newRoomProblem).length;
+  // Every room Zoom gave no health for, Offline ones too (Codex review of c091b1d).
+  const confirmedNoHealth = confirmedFacts.filter((f) => /^unknown$/i.test(f.health)).length;
   const confirmed = confirmedNew.size
     ? `${confirmedNew.size} new room${confirmedNew.size === 1 ? "" : "s"} confirmed by this full room list (seen earlier in a partial one)${confirmedBad ? `, ${confirmedBad} with a problem` : ""}${confirmedNoHealth ? `, ${confirmedNoHealth} with no health from Zoom` : ""}`
     : "";
@@ -797,8 +803,10 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     // A carried-over status says when it was last read, in its own field, so the check time itself stays current
     // (Codex and Sonnet, 11/30).
     const statusAt = before && f.status === "unknown" && !/^unknown$/i.test(before.list.status) ? before.list.statusAt ?? before.list.at : undefined;
+    // The same for a carried-over health (Codex review of c091b1d).
+    const healthAt = before && f.health === "unknown" && !/^unknown$/i.test(before.list.health) ? before.list.healthAt ?? before.list.at : undefined;
     rooms[id] = {
-      list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
+      list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(healthAt ? { healthAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
       // Only what was actually read is saved; a part not read keeps its last reading (or stays unknown).
       ...(detail ? { detail: { ...keepIssues(detail, before?.detail), at } } : before?.detail ? { detail: { ...structuredClone(before.detail), ...(reading.detailNoted?.has(id) ? { triedAt: at } : {}) } } : {}),
     };
