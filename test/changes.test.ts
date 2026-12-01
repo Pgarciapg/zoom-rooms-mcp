@@ -1587,3 +1587,19 @@ test("review: a new Available room with no health, first seen in a full list, is
   const text = (await call(c)).content[0]!.text;
   assert.match(text, /Room Nine:\n- \[changed\] New room in the account \(Available, unknown\)\./, text);
 });
+
+// Codex review of 804b85f (changes.ts:656): a health change after a gap says when the old health was read.
+test("review: a health change after Zoom left health out says when the old health was last read", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  state.rooms[0] = { ...state.rooms[0]!, health: "Critical" };
+  await call(c);
+  t += 2 * 3_600_000;
+  state.rooms[0] = { id: state.rooms[0]!.id, name: state.rooms[0]!.name, status: state.rooms[0]!.status } as any;
+  await call(c);
+  t += 600_000;
+  state.rooms[0] = { ...state.rooms[0]!, health: "Healthy" };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Health better: Healthy \(was Critical, last read 2 hours ago\)\./, text);
+});

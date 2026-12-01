@@ -649,13 +649,15 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
     else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead}).`);
     else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline${lastRead}); not counted as back online.`);
+    // A health change after a gap says when the old health was last read, like status (Codex review of 804b85f).
+    const healthLastRead = was.healthAt ? `, last read ${ago(was.healthAt, now)}` : "";
     const hw = healthRank(was.health);
     const hn = healthRank(now_.health);
     if (now_.health === "unknown" && !unk(was.health)) {
       // not given this time: said above
-    } else if (hw !== undefined && hn !== undefined && hn !== hw) add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}).`);
+    } else if (hw !== undefined && hn !== undefined && hn !== hw) add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}${healthLastRead}).`);
     // A saved "Unknown" and today's "unknown" are the same non-reading (Codex review, 11/30).
-    else if ((hw === undefined) !== (hn === undefined) || (hw === undefined && was.health !== now_.health && !(unk(was.health) && unk(now_.health)))) add(nm, "changed", `Health now reads "${now_.health}" (was "${was.health}").`);
+    else if ((hw === undefined) !== (hn === undefined) || (hw === undefined && was.health !== now_.health && !(unk(was.health) && unk(now_.health)))) add(nm, "changed", `Health now reads "${now_.health}" (was "${was.health}"${healthLastRead}).`);
 
     const detailNow = reading.details.get(id);
     let detailWas = before.detail;
