@@ -402,4 +402,6 @@ test("review: a room id listed twice, once Offline, is never offered as free", a
     { id: "c", name: "C", status: "Available", health: "Healthy", location_id: "L" },
   ];
   assert.deepEqual(freeRoomsIn(rows, new Set(), new Set(["L"])).map((r) => r.id), ["b"]);
+  // Codex review of 1da0f37 (test 404): the same holds with the free rows first.
+  assert.deepEqual(freeRoomsIn([...rows].reverse(), new Set(), new Set(["L"])).map((r) => r.id), ["b"]);
 });

@@ -420,5 +420,9 @@ test("review: labels that collide again after the location code still differ", a
 test("review: a named room listed twice, once Offline, is not said to be free itself", async () => {
   const rows = [room("n", "Nook", "L4", "Offline", "Critical"), room("n", "Nook", "L4"), room("h", "Huddle", "L4")];
   const a = await findFreeRoom(fake(rows), { near: "Nook" });
-  assert.doesNotMatch(a.summary, /Nook itself is free/, a.summary);
+  assert.doesNotMatch(a.summary, /Nook itself is free|No room called/, a.summary);
+  // Codex review of 1da0f37 (test 423): the named room is found, and the free room nearby is still offered.
+  assert.equal(a.near?.id, "n", JSON.stringify(a));
+  assert.equal(a.near?.free, false, JSON.stringify(a.near));
+  assert.deepEqual(a.rooms.map((r) => r.id), ["h"], JSON.stringify(a.rooms));
 });
