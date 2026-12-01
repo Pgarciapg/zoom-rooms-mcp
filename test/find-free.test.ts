@@ -425,4 +425,8 @@ test("review: a named room listed twice, once Offline, is not said to be free it
   assert.equal(a.near?.id, "n", JSON.stringify(a));
   assert.equal(a.near?.free, false, JSON.stringify(a.near));
   assert.deepEqual(a.rooms.map((r) => r.id), ["h"], JSON.stringify(a.rooms));
+  // Codex review of 33413d4: the same with the Available row first.
+  const b = await findFreeRoom(fake([rows[1], rows[0], rows[2]]), { near: "Nook" });
+  assert.equal(b.near?.free, false, JSON.stringify(b.near));
+  assert.deepEqual(b.rooms.map((r) => r.id), ["h"], JSON.stringify(b.rooms));
 });
