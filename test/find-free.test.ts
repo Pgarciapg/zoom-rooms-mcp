@@ -415,3 +415,10 @@ test("review: labels that collide again after the location code still differ", a
   assert.equal(notes.length, 4, JSON.stringify(notes));
   assert.equal(new Set(notes).size, 4, JSON.stringify(notes));
 });
+
+// Sonnet review of b7c0ab8: the named room listed twice, Offline then Available, is not called free.
+test("review: a named room listed twice, once Offline, is not said to be free itself", async () => {
+  const rows = [room("n", "Nook", "L4", "Offline", "Critical"), room("n", "Nook", "L4"), room("h", "Huddle", "L4")];
+  const a = await findFreeRoom(fake(rows), { near: "Nook" });
+  assert.doesNotMatch(a.summary, /Nook itself is free/, a.summary);
+});

@@ -121,7 +121,8 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     nearRow = r;
     near = { id: idOf(r), name: cleanName(str(r.name)) || cleanName(idOf(r)), location: str(r.location_id) };
     // The named room itself is never listed as "nearby", but when it is free and healthy that is the first thing to say.
-    nearFree = isFreeNow(r);
+    // Free only if every row Zoom gave for this room says so, whatever their order (Sonnet review of b7c0ab8).
+    nearFree = isFreeNow(r) && !(idOf(r) && rooms.some((x) => x !== r && idOf(x) === idOf(r) && !isFreeNow(x)));
     nearNoHealth = str(r.health) ? "" : " (Zoom gives no health)";
     // A room with no Zoom location has no "same location": say so rather than guess a floor. Its own seats are still
     // looked up for a meeting size, and the calendar reminder still applies to it (Codex review, 11/25).
