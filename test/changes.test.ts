@@ -940,7 +940,7 @@ test("review: an unconfirmed room that also changed gets one 'New room' line", a
   state.rooms[2] = { id: "r9", name: "Room Nine", status: "Offline", health: "Critical" };
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
-  assert.match(text, /Room Nine:\n- \[worse\] New room in the account \(Offline, Critical\); seen in a partial room list [^\n]+ ago, confirmed by this full one\.\n\n/, text);
+  assert.match(text, /Room Nine:\n- \[worse\] New room in the account \(Offline, Critical\); seen in a partial room list [^\n]+ ago, then Available, Healthy; confirmed by this full one\.\n\n/, text);
   assert.doesNotMatch(text, /Went offline|Renamed from|Health worse/, text);
 });
 
@@ -1436,4 +1436,53 @@ test("review: a confirmed new Lobby never hides an outage in a room named 'Lobby
   state.rooms[1] = { ...state.rooms[1]!, status: "Offline", health: "Critical" };
   const r = await call(c);
   assert.match(r.structuredContent.summary, /^1 room changed, 1 for the worse since the last check \(30 minutes ago\); 1 new room confirmed by this full room list \(seen earlier in a partial one\)\.$/, r.structuredContent.summary);
+});
+
+// Codex review of 4bdec48 (changes.ts:609): a confirmed new room that went offline since the partial list says so.
+test("review: a confirmed new room that went offline since the partial list says what it read then", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Available", health: "Healthy" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  state.rooms[state.rooms.length - 1] = { id: "r9", name: "Room Nine", status: "Offline", health: "Critical" };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /- \[worse\] New room in the account \(Offline, Critical\); seen in a partial room list 30 minutes ago, then Available, Healthy; confirmed by this full one\./, text);
+});
+
+test("review: a confirmed new room that reads the same as in the partial list repeats nothing", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Available", health: "Healthy" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /seen in a partial room list 30 minutes ago, confirmed by this full one\./, text);
+});
+
+// Codex review of 4bdec48 (changes.ts:733): unknown health is not called a problem in the headline.
+test("review: a confirmed new Available room with no health from Zoom is not counted as a problem", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Available" } as any];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  const r = await call(c);
+  assert.doesNotMatch(r.structuredContent.summary, /with a problem/, r.structuredContent.summary);
+  assert.match(r.structuredContent.summary, /^1 new room confirmed by this full room list \(seen earlier in a partial one\), 1 with no health from Zoom;/, r.structuredContent.summary);
 });
