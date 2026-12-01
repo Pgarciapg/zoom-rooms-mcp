@@ -305,3 +305,14 @@ test("review: an update notice saying a new version is available still stays its
   const d = await diagnoseRoom(fake(room({ health: "Critical", issues: [{ issue: "Logitech Rally new version available", severity: "warning" }] }), [{ name: "Logitech Rally", device_type: "Camera", status: "Disconnected" }]), "r1", NOW);
   assert.ok(d.findings.some((f) => f.subject === "Logitech Rally new version available"), JSON.stringify(d.findings.map((f) => f.subject)));
 });
+
+// Sonnet review of cc7a6b8: an update notice that says "not available" stays its own finding.
+for (const text of ["Logitech Rally firmware not available for this model", "Logitech Rally firmware update unavailable"]) {
+  test(`review: "${text}" stays its own finding, not the camera's outage`, async () => {
+    const d = await diagnoseRoom(fake(room({ health: "Critical", issues: [{ issue: text, severity: "warning" }] }), [{ name: "Logitech Rally", device_type: "Camera", status: "Disconnected" }]), "r1", NOW);
+    const dev = d.findings.find((f) => f.subject.startsWith("Logitech Rally (Camera)"));
+    assert.ok(dev, JSON.stringify(d.findings));
+    assert.doesNotMatch(dev!.detail, /not available|unavailable/, dev!.detail);
+    assert.ok(d.findings.some((f) => f.subject === text), JSON.stringify(d.findings.map((f) => f.subject)));
+  });
+}

@@ -82,8 +82,12 @@ export const UP_STATUS = /^(available|online|in ?meeting|idle|connected)$/i;
 /** Words that say something has stopped working. An issue joins a failing device only when it says one of these. */
 /** An alert that is a notice about a device, not a fault: an update, a firmware version, a reminder. */
 const NOTICE = /update|firmware|upgrade|available|version|reminder/i;
-// "unavailable" and "not available" are failures, not the "available" of an update notice (followup diagnose.ts:244, 12/1).
-export const FAILURE = /offline|disconnect|not detected|no signal|not responding|unreachable|unavailable|not available|down\b|fail|error|lost/i;
+const FAILURE_WORDS = /offline|disconnect|not detected|no signal|not responding|unreachable|down\b|fail|error|lost/i;
+// "Unavailable" or "not available" is a failure ("Logitech Rally unavailable"), unless the alert is about an update
+// ("firmware not available for this model"; followup diagnose.ts:244 and Sonnet review of cc7a6b8, 12/1).
+const UNAVAILABLE = /unavailable|not available/i;
+const UPDATE_WORDS = /update|firmware|upgrade|version|install/i;
+export const FAILURE = { test: (text: string) => FAILURE_WORDS.test(text) || (UNAVAILABLE.test(text) && !UPDATE_WORDS.test(text)) };
 const RESOLVED = /^(resolved|closed|cleared|fixed)$/i;
 
 /** Device kinds an issue text can name, keyed by the words that name them. */
