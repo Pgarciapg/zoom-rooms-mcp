@@ -1686,4 +1686,26 @@ test("review: an old status or health Zoom never gave is not dated as a reading"
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
   assert.doesNotMatch(text, /was unknown, last read|was "unknown", last read/, text);
+  // Codex review of 7b37405 (test 1688): both transitions are still reported, just undated.
+  assert.match(text, /Room One:\n- \[worse\] Went offline \(was unknown\)\.\n- \[changed\] Health now reads "Healthy" \(was "unknown"\)\./, text);
+});
+
+// Codex review of 7b37405 (changes.ts:640): even a 30-second gap is dated and noted.
+test("review: a room skipped by a partial list 30 seconds after its reading is still dated", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 30_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  t += 600_000;
+  state.rooms = all;
+  state.rooms[0] = { ...state.rooms[0]!, status: "Offline" };
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Went offline \(was Available, last read 10 minutes ago\)\./, text);
+  assert.match(text, /1 room was compared with an older reading, from 10 minutes ago \(missing from a partial room list in between\): Room One/, text);
 });
