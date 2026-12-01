@@ -1644,5 +1644,44 @@ test("review: the older-reading note names the oldest room first", async () => {
   state.rooms = all;
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
-  assert.match(text, /2 rooms were compared with an older reading, from 3 days ago \(missing from a partial room list in between\): Room Two, Room One/, text);
+  assert.match(text, /2 rooms were compared with an older reading, the oldest from 3 days ago \(missing from a partial room list in between\): Room Two \(3 days ago\), Room One \(4 hours ago\)/, text);
+});
+
+// Codex review of 1a1be42 (changes.ts:639): a gap shorter than an hour is still dated on the room's line.
+test("review: a room missing from a partial list 20 minutes earlier dates its old health", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 20 * 60_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  t += 5 * 60_000;
+  state.rooms = all;
+  state.rooms[0] = { ...state.rooms[0]!, health: "Critical" };
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Health worse: Critical \(was Healthy, last read 25 minutes ago\)\./, text);
+});
+
+// Codex review of 1a1be42 (changes.ts:650, 657): an old "unknown" was never read, so it gets no "last read" time.
+test("review: an old status or health Zoom never gave is not dated as a reading", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  state.rooms[0] = { id: "r1", name: "Room One" };
+  await call(c);
+  t += 2 * 3_600_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  t += 600_000;
+  state.rooms = all;
+  state.rooms[0] = { id: "r1", name: "Room One", status: "Offline", health: "Healthy" };
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /was unknown, last read|was "unknown", last read/, text);
 });
