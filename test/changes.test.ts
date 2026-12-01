@@ -1486,3 +1486,56 @@ test("review: a confirmed new Available room with no health from Zoom is not cou
   assert.doesNotMatch(r.structuredContent.summary, /with a problem/, r.structuredContent.summary);
   assert.match(r.structuredContent.summary, /^1 new room confirmed by this full room list \(seen earlier in a partial one\), 1 with no health from Zoom;/, r.structuredContent.summary);
 });
+
+// Sonnet review of a2031cb.
+test("review: a confirmed new room with an unfamiliar health is a problem; one with no health is not tagged worse", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Available", health: "Degraded" }, { id: "r8", name: "Room Eight", status: "Available" } as any];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  const r = await call(c);
+  assert.match(r.structuredContent.summary, /^2 new rooms confirmed by this full room list \(seen earlier in a partial one\), 1 with a problem, 1 with no health from Zoom;/, r.structuredContent.summary);
+  assert.match(r.content[0]!.text, /Room Eight:\n- \[changed\] New room in the account \(Available, unknown\)/, r.content[0]!.text);
+  assert.match(r.content[0]!.text, /Room Nine:\n- \[worse\] New room in the account \(Available, Degraded\)/, r.content[0]!.text);
+});
+
+test("review: a confirmed new room whose status Zoom left out this time is not shown as changed from the partial list", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Offline", health: "Critical" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  state.rooms[state.rooms.length - 1] = { id: "r9", name: "Room Nine", health: "Critical" } as any;
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /then Offline/, text);
+});
+
+test("review: a confirmed new room's carried-over status says when it was really read", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Offline", health: "Healthy" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 2 * 3_600_000;
+  state.rooms[state.rooms.length - 1] = { id: "r9", name: "Room Nine", health: "Healthy" } as any;
+  await call(c);
+  t += 600_000;
+  state.nextToken = "";
+  state.rooms[state.rooms.length - 1] = { id: "r9", name: "Room Nine", status: "Available", health: "Healthy" };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /seen in a partial room list 10 minutes ago, then Offline \(status last read 2 hours ago\); confirmed by this full one\./, text);
+});
