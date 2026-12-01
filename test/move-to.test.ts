@@ -390,3 +390,16 @@ test("review: get_rooms_needing_attention also finds rooms nearby by the profile
   const a = await roomsNeedingAttention(client, 15, NOW);
   assert.deepEqual((a.rooms[0] as any).moveTo.map((r: any) => r.name), ["Room 402"]);
 });
+
+// Followup src/client.ts:65: a room listed twice is offered as free only when every row says it is free.
+test("review: a room id listed twice, once Offline, is never offered as free", async () => {
+  const { freeRoomsIn } = await import("../src/move-to.ts");
+  const rows = [
+    { id: "a", name: "A", status: "Offline", health: "Critical", location_id: "L" },
+    { id: "b", name: "B", status: "Available", health: "Healthy", location_id: "L" },
+    { id: "a", name: "A", status: "Available", health: "Healthy", location_id: "L" },
+    { room_id: "c", name: "C", status: "In Meeting", health: "Healthy", location_id: "L" },
+    { id: "c", name: "C", status: "Available", health: "Healthy", location_id: "L" },
+  ];
+  assert.deepEqual(freeRoomsIn(rows, new Set(), new Set(["L"])).map((r) => r.id), ["b"]);
+});

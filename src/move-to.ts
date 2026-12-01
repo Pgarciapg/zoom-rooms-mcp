@@ -20,8 +20,13 @@ export const isFreeNow = (r: Record<string, unknown>) => /^available$/i.test(str
 /** Free, healthy rooms in the given location codes, not the room itself, deduped by id, sorted by name. */
 export const freeRoomsIn = (rooms: unknown[], self: Set<string>, locations: Set<string>): { id: string; name: string }[] => {
   const seen = new Set<string>();
+  // A room Zoom lists twice (a list that shifted while paging) is free only if every row says so, like the worse-row
+  // rule in the attention and batch tools; a stale free row never offers a busy or offline room (followup client.ts:65).
+  const busy = new Set<string>();
+  for (const r of rooms.filter(isObj)) for (const k of [str(r.id), str(r.room_id)]) if (k && !isFreeNow(r)) busy.add(k);
   return rooms
     .filter(isObj)
+    .filter((r) => !(str(r.id) && busy.has(str(r.id))) && !(str(r.room_id) && busy.has(str(r.room_id))))
     // A blank id is never "self": a named room with no Zoom id must not hide every room with a blank room_id (Codex, 11/27).
     .filter((r) => !!(str(r.id) || str(r.room_id)) && !(str(r.id) && self.has(str(r.id))) && !(str(r.room_id) && self.has(str(r.room_id))))
     .filter((r) => locations.has(str(r.location_id)) && isFreeNow(r))
