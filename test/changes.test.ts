@@ -1664,6 +1664,8 @@ test("review: a room missing from a partial list 20 minutes earlier dates its ol
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
   assert.match(text, /Health worse: Critical \(was Healthy, last read 25 minutes ago\)\./, text);
+  // Sonnet review of e6c61b3: the note agrees with the room's line.
+  assert.match(text, /1 room was compared with an older reading, from 25 minutes ago \(missing from a partial room list in between\): Room One/, text);
 });
 
 // Codex review of 1a1be42 (changes.ts:650, 657): an old "unknown" was never read, so it gets no "last read" time.
