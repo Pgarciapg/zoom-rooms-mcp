@@ -1624,3 +1624,25 @@ test("review: a room missing from a partial list in between dates its old health
   assert.match(text, /Health better: Healthy \(was Critical, last read 2 hours ago\)\./, text);
   assert.match(text, /1 room was compared with an older reading, from 2 hours ago \(missing from a partial room list in between\): Room One/, text);
 });
+
+// Sonnet review of ba4377b: the oldest room is named first, matching "from X ago".
+test("review: the older-reading note names the oldest room first", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  state.rooms = [...state.rooms, { id: "r3", name: "Room Three", status: "Available", health: "Healthy" }];
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  const all = state.rooms;
+  t += 3 * 86_400_000;
+  state.rooms = [all[0], all[2]];
+  state.nextToken = "more";
+  await call(c);
+  t += 2 * 3_600_000;
+  state.rooms = [all[2]];
+  await call(c);
+  t += 2 * 3_600_000;
+  state.rooms = all;
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /2 rooms were compared with an older reading, from 3 days ago \(missing from a partial room list in between\): Room Two, Room One/, text);
+});

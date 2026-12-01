@@ -751,8 +751,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // With nothing compared (only new rooms), the last check still dates the report (Codex review, 11/30).
   const since = !Number.isNaN(savedCheckAt) ? new Date(savedCheckAt).toISOString() : !newestCompared ? (lastCheckAt > 0 ? new Date(lastCheckAt).toISOString() : null) : lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
-  // Names the rooms, so the note is never only account-wide (Codex review of 9851731).
-  const olderNames = since ? timeRooms.filter(([t]) => Date.parse(since) - Date.parse(t) >= 3_600_000).map(([, n]) => n) : [];
+  // Names the rooms, oldest reading first so the names match "from X ago" (Codex 9851731, Sonnet ba4377b).
+  const olderNames = since ? timeRooms.filter(([t]) => Date.parse(since) - Date.parse(t) >= 3_600_000).sort((a, b) => Date.parse(a[0]) - Date.parse(b[0])).map(([, n]) => n) : [];
   if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between): ${olderNames.slice(0, 5).join(", ")}${olderNames.length > 5 ? ` and ${olderNames.length - 5} more` : ""}`);
   const compared = changes.filter((c) => !confirmedNew.has(c));
   const roomsChanged = new Set(compared.map((c) => c.room)).size;
