@@ -753,16 +753,19 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const newestCompared = times.length ? times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
   // With nothing compared (only new rooms), the last check still dates the report (Codex review, 11/30).
   const since = !Number.isNaN(savedCheckAt) ? new Date(savedCheckAt).toISOString() : !newestCompared ? (lastCheckAt > 0 ? new Date(lastCheckAt).toISOString() : null) : lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
-  const older = since ? times.filter((t) => Date.parse(since) !== Date.parse(t)) : [];
-  // Names the rooms, oldest reading first so the names match "from X ago" (Codex 9851731, Sonnet ba4377b).
-  // Each named room with its own age when more than one (Codex review of 1a1be42).
-  const olderRooms = since ? timeRooms.filter(([t]) => Date.parse(since) !== Date.parse(t)).sort((a, b) => Date.parse(a[0]) - Date.parse(b[0])) : [];
-  const olderNames = olderRooms.map(([t, n]) => (olderRooms.length > 1 ? `${n} (${ago(t, now)})` : n));
-  const namesText = `${olderNames.slice(0, 5).join(", ")}${olderNames.length > 5 ? ` and ${olderNames.length - 5} more` : ""}`;
-  const plural = `${older.length} room${older.length === 1 ? " was" : "s were"}`;
-  // A reading saved later than now (the clock moved back) is not called older (Sonnet review of b89c4bf).
-  if (older.length && Date.parse(older[0]!) - now > 60_000) notCompared.push(`${plural} compared with a reading from another check, saved at a time later than now; this computer's clock may have changed (missing from a partial room list in between): ${namesText}`);
-  else if (older.length) notCompared.push(`${plural} compared with an older reading, ${older.length > 1 ? "the oldest " : ""}from ${ago(older[0]!, now)} (missing from a partial room list in between): ${namesText}`);
+  // Rooms not read in the last check (missing from a partial room list in between), named with their reading's age,
+  // oldest first (Codex 9851731, 1a1be42; Sonnet ba4377b). A reading saved later than now (the clock moved back) is
+  // never called older: those rooms get their own clock note (Sonnet b89c4bf; Codex 7c7a26c).
+  const skipped = since ? timeRooms.filter(([t]) => Date.parse(since) !== Date.parse(t)).sort((a, b) => Date.parse(a[0]) - Date.parse(b[0])) : [];
+  const listNames = (rs: [string, string][], withAge: boolean) => {
+    const names = rs.map(([t, n]) => (withAge && rs.length > 1 ? `${n} (${ago(t, now)})` : n));
+    return `${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}`;
+  };
+  const roomsWere = (n: number) => `${n} room${n === 1 ? " was" : "s were"}`;
+  const past = skipped.filter(([t]) => Date.parse(t) <= now);
+  const future = skipped.filter(([t]) => Date.parse(t) > now);
+  if (past.length) notCompared.push(`${roomsWere(past.length)} compared with an older reading, ${past.length > 1 ? "the oldest " : ""}from ${ago(past[0]![0], now)} (missing from a partial room list in between): ${listNames(past, true)}`);
+  if (future.length) notCompared.push(`${roomsWere(future.length)} compared with a reading from another check, saved at a time later than now; this computer's clock may have changed (missing from a partial room list in between): ${listNames(future, false)}`);
   const compared = changes.filter((c) => !confirmedNew.has(c));
   const roomsChanged = new Set(compared.map((c) => c.room)).size;
   const roomsWorse = new Set(compared.filter((c) => c.direction === "worse").map((c) => c.room)).size;
