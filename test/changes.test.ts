@@ -1709,3 +1709,23 @@ test("review: a room skipped by a partial list 30 seconds after its reading is s
   assert.match(text, /Went offline \(was Available, last read 10 minutes ago\)\./, text);
   assert.match(text, /1 room was compared with an older reading, from 10 minutes ago \(missing from a partial room list in between\): Room One/, text);
 });
+
+// Codex review of 396e4ed (changes.ts:640): after the clock moved back, a skipped room is still flagged.
+test("review: a room skipped by a partial list after the clock moved back is still flagged as an older reading", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t -= 5 * 60_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  t += 20 * 60_000;
+  state.rooms = all;
+  state.rooms[0] = { ...state.rooms[0]!, status: "Offline" };
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Went offline \(was Available, last read 15 minutes ago\)\./, text);
+  assert.match(text, /compared with an older reading[^\n]*: Room One/, text);
+});
