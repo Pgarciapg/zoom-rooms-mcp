@@ -1603,3 +1603,24 @@ test("review: a health change after Zoom left health out says when the old healt
   const text = (await call(c)).content[0]!.text;
   assert.match(text, /Health better: Healthy \(was Critical, last read 2 hours ago\)\./, text);
 });
+
+// Codex review of 9851731 (changes.ts:653): a room back from a partial-list gap says how old its compared reading is.
+test("review: a room missing from a partial list in between dates its old health and is named in the note", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  state.rooms[0] = { ...state.rooms[0]!, health: "Critical" };
+  await call(c);
+  t += 2 * 3_600_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  t += 600_000;
+  state.rooms = all;
+  state.rooms[0] = { ...state.rooms[0]!, health: "Healthy" };
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Health better: Healthy \(was Critical, last read 2 hours ago\)\./, text);
+  assert.match(text, /1 room was compared with an older reading, from 2 hours ago \(missing from a partial room list in between\): Room One/, text);
+});

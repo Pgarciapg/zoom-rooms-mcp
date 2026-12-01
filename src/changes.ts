@@ -589,6 +589,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   for (const [id, before] of Object.entries(previous.rooms)) if (!reading.rooms.has(id)) count(before.list.name);
   const labelFor = (id: string, name: string) => ((nameCount.get(name.toLowerCase()) ?? 0) > 1 && name !== id ? `${name} (Zoom room ${id})` : name);
   const times: string[] = [];
+  const timeRooms: [string, string][] = [];
   // Rooms whose only line is a confirmation of a new room: counted apart, not as changed since the last check (Codex, 12/1).
   const confirmedNew = new Map<Change, RoomListFacts>();
   // When the last check ran: the newest list time saved (11/30).
@@ -633,6 +634,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     }
     // Confirmed by this full read with no full list saved before it: nothing to call it new against, so just compared.
     times.push(before.list.at);
+    timeRooms.push([before.list.at, nm]);
+    // A reading older than the last check (missing from a partial list in between) dates the old values too (Codex, 12/1).
+    const staleAt = lastCheckAt - Date.parse(before.list.at) >= 3_600_000 ? before.list.at : undefined;
     const was = before.list;
     if (was.name !== now_.name) add(nm, "changed", `Renamed from "${was.name}".`);
     // Not given this time: not compared (and the last reading is kept), never "now reads unknown" (Codex review, 11/30).
@@ -643,14 +647,14 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (gone.length) notCompared.push(`${nm}: Zoom gave no ${gone.join(" or ")} this time, so ${gone.length === 1 ? "it was" : "they were"} not compared${statusRead}`);
     // A status change after a gap says when the old status was last read, not only the last check (Codex, 11/30).
     // Attached to the old status it dates: "was Offline, last read 1 day ago" (Sonnet review, 11/30).
-    const lastRead = was.statusAt ? `, last read ${ago(was.statusAt, now)}` : "";
+    const lastRead = (was.statusAt ?? staleAt) ? `, last read ${ago((was.statusAt ?? staleAt)!, now)}` : "";
     if (now_.status === "unknown" && !unk(was.status)) {
       // nothing to compare
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
     else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead}).`);
     else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline${lastRead}); not counted as back online.`);
     // A health change after a gap says when the old health was last read, like status (Codex review of 804b85f).
-    const healthLastRead = was.healthAt ? `, last read ${ago(was.healthAt, now)}` : "";
+    const healthLastRead = (was.healthAt ?? staleAt) ? `, last read ${ago((was.healthAt ?? staleAt)!, now)}` : "";
     const hw = healthRank(was.health);
     const hn = healthRank(now_.health);
     if (now_.health === "unknown" && !unk(was.health)) {
@@ -747,7 +751,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // With nothing compared (only new rooms), the last check still dates the report (Codex review, 11/30).
   const since = !Number.isNaN(savedCheckAt) ? new Date(savedCheckAt).toISOString() : !newestCompared ? (lastCheckAt > 0 ? new Date(lastCheckAt).toISOString() : null) : lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
-  if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between)`);
+  // Names the rooms, so the note is never only account-wide (Codex review of 9851731).
+  const olderNames = since ? timeRooms.filter(([t]) => Date.parse(since) - Date.parse(t) >= 3_600_000).map(([, n]) => n) : [];
+  if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between): ${olderNames.slice(0, 5).join(", ")}${olderNames.length > 5 ? ` and ${olderNames.length - 5} more` : ""}`);
   const compared = changes.filter((c) => !confirmedNew.has(c));
   const roomsChanged = new Set(compared.map((c) => c.room)).size;
   const roomsWorse = new Set(compared.filter((c) => c.direction === "worse").map((c) => c.room)).size;
