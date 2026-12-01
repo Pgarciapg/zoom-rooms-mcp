@@ -316,3 +316,25 @@ for (const text of ["Logitech Rally firmware not available for this model", "Log
     assert.ok(d.findings.some((f) => f.subject === text), JSON.stringify(d.findings.map((f) => f.subject)));
   });
 }
+
+// Codex review of 711a855: what is unavailable decides it, not other words in the alert.
+test('review: "Logitech Rally unavailable after firmware update" joins the camera outage', async () => {
+  const text = "Logitech Rally unavailable after firmware update";
+  const d = await diagnoseRoom(fake(room({ health: "Critical", issues: [{ issue: text, severity: "critical" }] }), [{ name: "Logitech Rally", device_type: "Camera", status: "Disconnected" }]), "r1", NOW);
+  assert.equal(d.findings.length, 1, JSON.stringify(d.findings));
+  assert.match(d.findings[0]!.detail, /Open issue: Logitech Rally unavailable after firmware update/);
+});
+
+test('review: "Camera usage report unavailable" is not given as the camera outage', async () => {
+  const text = "Camera usage report unavailable";
+  const d = await diagnoseRoom(fake(room({ health: "Warning", issues: [{ issue: text, severity: "critical" }] }), [{ name: "Logitech Rally", device_type: "Camera", status: "Disconnected" }]), "r1", NOW);
+  const dev = d.findings.find((f) => f.subject.startsWith("Logitech Rally (Camera)"));
+  assert.ok(dev, JSON.stringify(d.findings));
+  assert.doesNotMatch(dev!.detail, /usage report/, dev!.detail);
+  assert.notEqual(dev!.level, "critical");
+});
+
+test('review: a device named with "Log" in it (Logitech) is still a device when unavailable', async () => {
+  const d = await diagnoseRoom(fake(room({ health: "Critical", issues: [{ issue: "Logitech Tap unavailable", severity: "critical" }] }), [{ name: "Logitech Tap", device_type: "Controller", status: "Offline" }]), "r1", NOW);
+  assert.equal(d.findings.length, 1, JSON.stringify(d.findings));
+});

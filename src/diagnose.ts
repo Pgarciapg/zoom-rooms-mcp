@@ -85,9 +85,18 @@ const NOTICE = /update|firmware|upgrade|available|version|reminder/i;
 const FAILURE_WORDS = /offline|disconnect|not detected|no signal|not responding|unreachable|down\b|fail|error|lost/i;
 // "Unavailable" or "not available" is a failure ("Logitech Rally unavailable"), unless the alert is about an update
 // ("firmware not available for this model"; followup diagnose.ts:244 and Sonnet review of cc7a6b8, 12/1).
-const UNAVAILABLE = /unavailable|not available/i;
-const UPDATE_WORDS = /update|firmware|upgrade|version|install/i;
-export const FAILURE = { test: (text: string) => FAILURE_WORDS.test(text) || (UNAVAILABLE.test(text) && !UPDATE_WORDS.test(text)) };
+// What is unavailable is the two words before it: "Logitech Rally unavailable after firmware update" is the camera,
+// "Camera usage report unavailable" is a report (Codex review of 711a855).
+const UNAVAILABLE = /\b(?:is\s+|became\s+|now\s+)?(?:unavailable|not available)\b/i;
+// Whole words only: "Logitech" is not "log".
+const NOT_A_DEVICE = /\b(?:updates?|firmware|upgrades?|versions?|install(?:ation)?|reports?|usage|data|logs?|licen[cs]es?|features?|services?|subscriptions?)\b/i;
+const unavailableDevice = (text: string) => {
+  const m = UNAVAILABLE.exec(text);
+  if (!m) return false;
+  const before = text.slice(0, m.index).trim().split(/\s+/).slice(-2).join(" ");
+  return before !== "" && !NOT_A_DEVICE.test(before);
+};
+export const FAILURE = { test: (text: string) => FAILURE_WORDS.test(text) || unavailableDevice(text) };
 const RESOLVED = /^(resolved|closed|cleared|fixed)$/i;
 
 /** Device kinds an issue text can name, keyed by the words that name them. */
