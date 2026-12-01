@@ -588,10 +588,15 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const labelFor = (id: string, name: string) => ((nameCount.get(name.toLowerCase()) ?? 0) > 1 && name !== id ? `${name} (Zoom room ${id})` : name);
   const times: string[] = [];
   // Rooms whose only line is a confirmation of a new room: counted apart, not as changed since the last check (Codex, 12/1).
-  const confirmedNew = new Set<string>();
+  const confirmedNew = new Set<Change>();
   // When the last check ran: the newest list time saved (11/30).
   // A held empty read (waiting for its confirming read) was a check too (Codex review, 11/30).
-  const lastCheckAt = Math.max(0, ...[...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)), previous.emptyListAt ? Date.parse(previous.emptyListAt) : NaN, previous.checkedAt ? Date.parse(previous.checkedAt) : NaN].filter((n) => !Number.isNaN(n)));
+  // The saved checkedAt is the last check whenever it exists, even if the clock moved back since (Codex review, 12/1).
+  // Older files fall back to the newest time saved, including a full list that held no rooms (Codex review, 12/1).
+  const savedCheckAt = previous.checkedAt ? Date.parse(previous.checkedAt) : NaN;
+  const lastCheckAt = !Number.isNaN(savedCheckAt)
+    ? savedCheckAt
+    : Math.max(0, ...[...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)), previous.emptyListAt ? Date.parse(previous.emptyListAt) : NaN, previous.fullListAt ? Date.parse(previous.fullListAt) : NaN].filter((n) => !Number.isNaN(n)));
   for (const [id, now_] of reading.rooms) {
     const before = prevRoom(previous, id);
     const nm = labelFor(id, now_.name);
@@ -606,7 +611,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (before.list.unconfirmed && reading.fullList && previous.fullListAt) {
       // Says when the partial list showed it, so it is never read as new only since the last check (Codex, 11/30).
       add(nm, unhappy(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}); seen in a partial room list ${ago(before.list.at, now)}, confirmed by this full one.`);
-      confirmedNew.add(nm);
+      confirmedNew.add(changes[changes.length - 1]!);
       for (const k of reading.details.get(id)?.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were read as one`);
       continue;
     }
@@ -722,15 +727,15 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // The last check overall, not only the rooms compared this time (a partial list in between; Codex review, 11/30).
   const newestCompared = times.length ? times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a)) : null;
   // With nothing compared (only new rooms), the last check still dates the report (Codex review, 11/30).
-  const since = !newestCompared ? (lastCheckAt > 0 ? new Date(lastCheckAt).toISOString() : null) : lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
+  const since = !Number.isNaN(savedCheckAt) ? new Date(savedCheckAt).toISOString() : !newestCompared ? (lastCheckAt > 0 ? new Date(lastCheckAt).toISOString() : null) : lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
   if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between)`);
-  const compared = changes.filter((c) => !confirmedNew.has(c.room));
+  const compared = changes.filter((c) => !confirmedNew.has(c));
   const roomsChanged = new Set(compared.map((c) => c.room)).size;
   const roomsWorse = new Set(compared.filter((c) => c.direction === "worse").map((c) => c.room)).size;
   const when = since ? ` since the last check (${ago(since, now)})` : "";
   // A new room confirmed while offline or unhealthy still shows in the headline (Sonnet review of dcb6be3).
-  const confirmedBad = new Set(changes.filter((c) => confirmedNew.has(c.room) && c.direction === "worse").map((c) => c.room)).size;
+  const confirmedBad = [...confirmedNew].filter((c) => c.direction === "worse").length;
   const confirmed = confirmedNew.size
     ? `${confirmedNew.size} new room${confirmedNew.size === 1 ? "" : "s"} confirmed by this full room list (seen earlier in a partial one)${confirmedBad ? `, ${confirmedBad} with a problem` : ""}`
     : "";

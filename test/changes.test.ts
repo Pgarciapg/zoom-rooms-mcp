@@ -1389,3 +1389,51 @@ test("review: a confirmed new room that is offline is named as a problem in the 
   const r = await call(c);
   assert.match(r.structuredContent.summary, /^1 new room confirmed by this full room list \(seen earlier in a partial one\), 1 with a problem;/, r.structuredContent.summary);
 });
+
+// Codex review of d260601 (changes.ts:592): a saved zero-room check from before 11/30 still dates the next report.
+test("review: upgrading from a saved zero-room check with no checkedAt still says when the last check ran", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore({ version: 1, account: "acct", fullListAt: new Date(NOW - 3 * 3_600_000).toISOString(), rooms: {} } as any);
+  state.rooms = [{ id: "r9", name: "Room Nine", status: "Available", health: "Healthy" }];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /^1 room changed since the last check \(3 hours ago\)\./, text);
+});
+
+// Codex review of 12c3aca (changes.ts:592): the saved checkedAt is the last check, even after the clock moved back.
+test("review: after the clock moved back, the report dates from the saved check, not an older room's reading", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const store = new MemorySnapshotStore();
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t -= 2 * 3_600_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  assert.equal(store.load()!.checkedAt, new Date(t).toISOString());
+  t += 600_000;
+  state.rooms = all;
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /since the last check \(10 minutes ago\)/, text);
+});
+
+// Codex review of 4bdec48 (changes.ts:728): a room literally named like another's label still counts as changed.
+test("review: a confirmed new Lobby never hides an outage in a room named 'Lobby (Zoom room a)'", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  state.rooms = [{ id: "l2", name: "Lobby", status: "Available", health: "Healthy" }, { id: "x", name: "Lobby (Zoom room a)", status: "Available", health: "Healthy" }];
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "a", name: "Lobby", status: "Available", health: "Healthy" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  state.rooms[1] = { ...state.rooms[1]!, status: "Offline", health: "Critical" };
+  const r = await call(c);
+  assert.match(r.structuredContent.summary, /^1 room changed, 1 for the worse since the last check \(30 minutes ago\); 1 new room confirmed by this full room list \(seen earlier in a partial one\)\.$/, r.structuredContent.summary);
+});
