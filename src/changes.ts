@@ -758,7 +758,11 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // Each named room with its own age when more than one (Codex review of 1a1be42).
   const olderRooms = since ? timeRooms.filter(([t]) => Date.parse(since) !== Date.parse(t)).sort((a, b) => Date.parse(a[0]) - Date.parse(b[0])) : [];
   const olderNames = olderRooms.map(([t, n]) => (olderRooms.length > 1 ? `${n} (${ago(t, now)})` : n));
-  if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, ${older.length > 1 ? "the oldest " : ""}from ${ago(older[0]!, now)} (missing from a partial room list in between): ${olderNames.slice(0, 5).join(", ")}${olderNames.length > 5 ? ` and ${olderNames.length - 5} more` : ""}`);
+  const namesText = `${olderNames.slice(0, 5).join(", ")}${olderNames.length > 5 ? ` and ${olderNames.length - 5} more` : ""}`;
+  const plural = `${older.length} room${older.length === 1 ? " was" : "s were"}`;
+  // A reading saved later than now (the clock moved back) is not called older (Sonnet review of b89c4bf).
+  if (older.length && Date.parse(older[0]!) - now > 60_000) notCompared.push(`${plural} compared with a reading from another check, saved at a time later than now; this computer's clock may have changed (missing from a partial room list in between): ${namesText}`);
+  else if (older.length) notCompared.push(`${plural} compared with an older reading, ${older.length > 1 ? "the oldest " : ""}from ${ago(older[0]!, now)} (missing from a partial room list in between): ${namesText}`);
   const compared = changes.filter((c) => !confirmedNew.has(c));
   const roomsChanged = new Set(compared.map((c) => c.room)).size;
   const roomsWorse = new Set(compared.filter((c) => c.direction === "worse").map((c) => c.room)).size;

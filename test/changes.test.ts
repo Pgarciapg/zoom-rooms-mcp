@@ -1729,3 +1729,22 @@ test("review: a room skipped by a partial list after the clock moved back is sti
   assert.match(text, /Went offline \(was Available, last read 15 minutes ago\)\./, text);
   assert.match(text, /compared with an older reading[^\n]*: Room One/, text);
 });
+
+// Sonnet review of b89c4bf: a skipped room saved later than now is not called "older" and the note reads cleanly.
+test("review: a skipped room whose reading is later than now gets a clock note, not 'from at a time'", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t -= 5 * 60_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  t += 3 * 60_000;
+  state.rooms = all;
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /from at a time/, text);
+  assert.match(text, /1 room was compared with a reading from another check, saved at a time later than now; this computer's clock may have changed \(missing from a partial room list in between\): Room One/, text);
+});
