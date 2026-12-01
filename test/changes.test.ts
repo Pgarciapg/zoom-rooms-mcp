@@ -1750,7 +1750,7 @@ test("review: a skipped room whose reading is later than now gets a clock note, 
 });
 
 // Codex review of 7c7a26c (changes.ts:764, 765): past and future readings are split; any future one gets the clock note.
-test("review: skipped rooms with a past and a future reading get separate notes", async () => {
+test("review: two skipped rooms both saved later than now share one clock note and no older-reading note", async () => {
   const { state, client } = fakeAccount();
   let t = NOW;
   state.rooms = [...state.rooms, { id: "r3", name: "Room Three", status: "Available", health: "Healthy" }];
@@ -1807,4 +1807,23 @@ test("review: one past and one future skipped room are each named in their own n
   const text = (await call(c)).content[0]!.text;
   assert.match(text, /1 room was compared with an older reading, from 10 minutes ago \(missing from a partial room list in between\): Room One/, text);
   assert.match(text, /1 room was compared with a reading from another check, saved at a time later than now[^\n]*: Room Two/, text);
+});
+
+// Codex review of ec0d7b6 (changes.ts:766): the room's own line uses the same clock wording as the note.
+test("review: a skipped room saved 30 seconds in the future says so on its own line too", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t -= 30_000;
+  const all = state.rooms;
+  state.rooms = all.slice(1);
+  state.nextToken = "more";
+  await call(c);
+  state.rooms = all;
+  state.rooms[0] = { ...state.rooms[0]!, status: "Offline" };
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /last read less than a minute ago/, text);
+  assert.match(text, /Went offline \(was Available, saved at a time later than now, so this computer's clock may have changed\)\./, text);
 });

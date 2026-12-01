@@ -551,6 +551,8 @@ const ago = (iso: string, now: number) => {
   const mins = Math.floor(ms / 60_000);
   return mins >= 1 ? `${mins} minute${mins === 1 ? "" : "s"} ago` : "less than a minute ago";
 };
+/** "last read 2 hours ago", or, for a time later than now, the same clock wording as the skipped-rooms note (Codex, 12/1). */
+const readAgo = (iso: string, now: number) => (Date.parse(iso) > now ? "saved at a time later than now, so this computer's clock may have changed" : `last read ${ago(iso, now)}`);
 const isOffline = (s: string) => /^offline$/i.test(s);
 const healthRank = (h: string) => HEALTH_RANK[h.toLowerCase()];
 
@@ -650,14 +652,14 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // A status change after a gap says when the old status was last read, not only the last check (Codex, 11/30).
     // Attached to the old status it dates: "was Offline, last read 1 day ago" (Sonnet review, 11/30).
     // An old "unknown" was never read, so it is never dated as a reading (Codex review of 1a1be42).
-    const lastRead = !/^unknown$/i.test(was.status) && (was.statusAt ?? staleAt) ? `, last read ${ago((was.statusAt ?? staleAt)!, now)}` : "";
+    const lastRead = !/^unknown$/i.test(was.status) && (was.statusAt ?? staleAt) ? `, ${readAgo((was.statusAt ?? staleAt)!, now)}` : "";
     if (now_.status === "unknown" && !unk(was.status)) {
       // nothing to compare
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
     else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead}).`);
     else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline${lastRead}); not counted as back online.`);
     // A health change after a gap says when the old health was last read, like status (Codex review of 804b85f).
-    const healthLastRead = !/^unknown$/i.test(was.health) && (was.healthAt ?? staleAt) ? `, last read ${ago((was.healthAt ?? staleAt)!, now)}` : "";
+    const healthLastRead = !/^unknown$/i.test(was.health) && (was.healthAt ?? staleAt) ? `, ${readAgo((was.healthAt ?? staleAt)!, now)}` : "";
     const hw = healthRank(was.health);
     const hn = healthRank(now_.health);
     if (now_.health === "unknown" && !unk(was.health)) {
