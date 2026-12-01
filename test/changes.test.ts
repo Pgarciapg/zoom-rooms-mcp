@@ -1827,3 +1827,15 @@ test("review: a skipped room saved 30 seconds in the future says so on its own l
   assert.doesNotMatch(text, /last read less than a minute ago/, text);
   assert.match(text, /Went offline \(was Available, saved at a time later than now, so this computer's clock may have changed\)\./, text);
 });
+
+// Sonnet review of 2caa6e8: every place that dates a reading later than now reads cleanly.
+test("review: a reading later than now is never phrased 'from at a time' or with a semicolon inside parentheses", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t -= 2 * 3_600_000;
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /from at a|\([^)]*;[^)]*\)/, text);
+  assert.match(text, /since the last check \(at a later time by this computer's clock, which may have changed\)/, text);
+});

@@ -543,7 +543,8 @@ export interface ChangeReport {
 
 const ago = (iso: string, now: number) => {
   const ms = now - Date.parse(iso);
-  if (ms < -60_000) return "at a time later than now; this computer's clock may have changed";
+  // Any time later than now, phrased to fit after "read", "since" or a comma (Sonnet review of 2caa6e8).
+  if (ms < 0) return "at a later time by this computer's clock, which may have changed";
   const days = Math.floor(ms / 86_400_000);
   if (days >= 1) return `${days} day${days === 1 ? "" : "s"} ago`;
   const hours = Math.floor(ms / 3_600_000);
@@ -700,7 +701,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // Against the last check overall: a room missing from a partial list keeps an older list time too (Codex, 11/30).
     const sinceWhen = Date.parse(detailWas.at) < Math.max(Date.parse(before.list.at), lastCheckAt) ? `since its last device reading, ${ago(detailWas.at, now)}` : "since the last check";
     if (staleDetail)
-      notCompared.push(`${nm}: issues and devices compared with their last successful reading, from ${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
+      notCompared.push(`${nm}: issues and devices compared with their last successful reading, ${Date.parse(detailWas.at) > now ? "" : "from "}${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
     detailWas = carryUnnamed(lined.was, detailNow);
     for (const k of lined.split) notCompared.push(`${nm}: ${k.replace(/\)$/, "")}) could not be matched to this check's devices with that name (Zoom device ids changed or were added), so they were not compared this time; they are told apart by id from now on`);
