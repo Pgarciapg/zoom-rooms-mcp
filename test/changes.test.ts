@@ -1323,3 +1323,53 @@ test("review: a check where only new rooms were listed still says when the last 
   assert.ok(!r.isError, r.content[0]!.text);
   assert.match(r.content[0]!.text, /since the last check \(1 hour ago\)/, r.content[0]!.text);
 });
+
+// Codex review of 12c3aca (changes.ts:729): a confirmation alone is not counted as a room that changed.
+test("review: a new room confirmed with the same status is not counted as changed since the last check", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Available", health: "Healthy" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /room changed|rooms changed/, text);
+  assert.match(text, /^1 new room confirmed by this full room list \(seen earlier in a partial one\); nothing else changed since the last check \(30 minutes ago\)\./, text);
+  assert.match(text, /Room Nine:\n- \[changed\] New room in the account/, text);
+});
+
+test("review: a confirmed new room next to a real change is counted apart from it", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Offline", health: "Critical" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  state.rooms[0] = { ...state.rooms[0], status: "Offline", health: "Critical" };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /^1 room changed, 1 for the worse since the last check \(30 minutes ago\); 1 new room confirmed by this full room list \(seen earlier in a partial one\)\./, text);
+});
+
+// Codex review of 12c3aca (test 912): the "seen in a partial list" age is the real one, not any "ago".
+test("review: a confirmed new room says how long ago the partial list showed it", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 600_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Available", health: "Healthy" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 2 * 3_600_000;
+  state.nextToken = "";
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /seen in a partial room list 2 hours ago, confirmed by this full one\./, text);
+});

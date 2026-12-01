@@ -587,6 +587,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   for (const [id, before] of Object.entries(previous.rooms)) if (!reading.rooms.has(id)) count(before.list.name);
   const labelFor = (id: string, name: string) => ((nameCount.get(name.toLowerCase()) ?? 0) > 1 && name !== id ? `${name} (Zoom room ${id})` : name);
   const times: string[] = [];
+  // Rooms whose only line is a confirmation of a new room: counted apart, not as changed since the last check (Codex, 12/1).
+  const confirmedNew = new Set<string>();
   // When the last check ran: the newest list time saved (11/30).
   // A held empty read (waiting for its confirming read) was a check too (Codex review, 11/30).
   const lastCheckAt = Math.max(0, ...[...Object.values(previous.rooms).map((r) => Date.parse(r.list.at)), previous.emptyListAt ? Date.parse(previous.emptyListAt) : NaN, previous.checkedAt ? Date.parse(previous.checkedAt) : NaN].filter((n) => !Number.isNaN(n)));
@@ -604,6 +606,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     if (before.list.unconfirmed && reading.fullList && previous.fullListAt) {
       // Says when the partial list showed it, so it is never read as new only since the last check (Codex, 11/30).
       add(nm, unhappy(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}); seen in a partial room list ${ago(before.list.at, now)}, confirmed by this full one.`);
+      confirmedNew.add(nm);
       for (const k of reading.details.get(id)?.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were read as one`);
       continue;
     }
@@ -722,14 +725,20 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const since = !newestCompared ? (lastCheckAt > 0 ? new Date(lastCheckAt).toISOString() : null) : lastCheckAt > Date.parse(newestCompared) ? new Date(lastCheckAt).toISOString() : newestCompared;
   const older = since ? times.filter((t) => Date.parse(since) - Date.parse(t) >= 3_600_000) : [];
   if (older.length) notCompared.push(`${older.length} room${older.length === 1 ? " was" : "s were"} compared with an older reading, from ${ago(older[0]!, now)} (missing from a partial room list in between)`);
-  const roomsChanged = new Set(changes.map((c) => c.room)).size;
-  const roomsWorse = new Set(changes.filter((c) => c.direction === "worse").map((c) => c.room)).size;
+  const compared = changes.filter((c) => !confirmedNew.has(c.room));
+  const roomsChanged = new Set(compared.map((c) => c.room)).size;
+  const roomsWorse = new Set(compared.filter((c) => c.direction === "worse").map((c) => c.room)).size;
   const when = since ? ` since the last check (${ago(since, now)})` : "";
+  const confirmed = confirmedNew.size
+    ? `${confirmedNew.size} new room${confirmedNew.size === 1 ? "" : "s"} confirmed by this full room list (seen earlier in a partial one)`
+    : "";
   const summary = roomsChanged
-    ? `${roomsChanged} room${roomsChanged === 1 ? "" : "s"} changed${roomsWorse ? `, ${roomsWorse} for the worse` : ""}${when}.`
-    : notCompared.length
-      ? `No changes in what could be compared${when}.`
-      : `Nothing changed${when}.`;
+    ? `${roomsChanged} room${roomsChanged === 1 ? "" : "s"} changed${roomsWorse ? `, ${roomsWorse} for the worse` : ""}${when}${confirmed ? `; ${confirmed}` : ""}.`
+    : confirmed
+      ? `${confirmed}; ${notCompared.length ? `no other changes in what could be compared${when}` : `nothing else changed${when}`}.`
+      : notCompared.length
+        ? `No changes in what could be compared${when}.`
+        : `Nothing changed${when}.`;
   const lines = [summary];
   const byRoom = new Map<string, Change[]>();
   for (const c of changes) byRoom.set(c.room, [...(byRoom.get(c.room) ?? []), c]);
