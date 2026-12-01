@@ -338,3 +338,10 @@ test('review: a device named with "Log" in it (Logitech) is still a device when 
   const d = await diagnoseRoom(fake(room({ health: "Critical", issues: [{ issue: "Logitech Tap unavailable", severity: "critical" }] }), [{ name: "Logitech Tap", device_type: "Controller", status: "Offline" }]), "r1", NOW);
   assert.equal(d.findings.length, 1, JSON.stringify(d.findings));
 });
+
+// Sonnet review of 49cee21.
+test("review: FAILURE reads bare statuses, every 'unavailable', and stops at punctuation", async () => {
+  const { FAILURE } = await import("../src/diagnose.ts");
+  for (const yes of ["Unavailable", "Not available", "Report unavailable; Rally unavailable", "Firmware update: camera unavailable", "Rally is unavailable"]) assert.ok(FAILURE.test(yes), yes);
+  for (const no of ["Available", "Camera usage report unavailable", "Logitech Rally firmware not available for this model", "Update available"]) assert.ok(!FAILURE.test(no), no);
+});
