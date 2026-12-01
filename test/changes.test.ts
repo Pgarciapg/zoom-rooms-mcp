@@ -1355,7 +1355,7 @@ test("review: a confirmed new room next to a real change is counted apart from i
   state.nextToken = "";
   state.rooms[0] = { ...state.rooms[0], status: "Offline", health: "Critical" };
   const text = (await call(c)).content[0]!.text;
-  assert.match(text, /^1 room changed, 1 for the worse since the last check \(30 minutes ago\); 1 new room confirmed by this full room list \(seen earlier in a partial one\)\./, text);
+  assert.match(text, /^1 room changed, 1 for the worse since the last check \(30 minutes ago\); 1 new room confirmed by this full room list \(seen earlier in a partial one\), 1 with a problem\./, text);
 });
 
 // Codex review of 12c3aca (test 912): the "seen in a partial list" age is the real one, not any "ago".
@@ -1372,4 +1372,20 @@ test("review: a confirmed new room says how long ago the partial list showed it"
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
   assert.match(text, /seen in a partial room list 2 hours ago, confirmed by this full one\./, text);
+});
+
+// Sonnet review of dcb6be3: a confirmed new room in trouble still shows in the headline.
+test("review: a confirmed new room that is offline is named as a problem in the summary", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 1_800_000;
+  state.rooms = [...state.rooms, { id: "r9", name: "Room Nine", status: "Offline", health: "Critical" }];
+  state.nextToken = "more";
+  await call(c);
+  t += 1_800_000;
+  state.nextToken = "";
+  const r = await call(c);
+  assert.match(r.structuredContent.summary, /^1 new room confirmed by this full room list \(seen earlier in a partial one\), 1 with a problem;/, r.structuredContent.summary);
 });

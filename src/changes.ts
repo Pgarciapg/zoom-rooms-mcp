@@ -729,8 +729,10 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const roomsChanged = new Set(compared.map((c) => c.room)).size;
   const roomsWorse = new Set(compared.filter((c) => c.direction === "worse").map((c) => c.room)).size;
   const when = since ? ` since the last check (${ago(since, now)})` : "";
+  // A new room confirmed while offline or unhealthy still shows in the headline (Sonnet review of dcb6be3).
+  const confirmedBad = new Set(changes.filter((c) => confirmedNew.has(c.room) && c.direction === "worse").map((c) => c.room)).size;
   const confirmed = confirmedNew.size
-    ? `${confirmedNew.size} new room${confirmedNew.size === 1 ? "" : "s"} confirmed by this full room list (seen earlier in a partial one)`
+    ? `${confirmedNew.size} new room${confirmedNew.size === 1 ? "" : "s"} confirmed by this full room list (seen earlier in a partial one)${confirmedBad ? `, ${confirmedBad} with a problem` : ""}`
     : "";
   const summary = roomsChanged
     ? `${roomsChanged} room${roomsChanged === 1 ? "" : "s"} changed${roomsWorse ? `, ${roomsWorse} for the worse` : ""}${when}${confirmed ? `; ${confirmed}` : ""}.`
