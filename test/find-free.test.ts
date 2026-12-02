@@ -430,4 +430,21 @@ test("review: a named room listed twice, once Offline, is not said to be free it
   assert.equal(b.near?.free, false, JSON.stringify(b.near));
   assert.doesNotMatch(b.summary, /Nook itself is free|No room called/, b.summary);
   assert.deepEqual(b.rooms.map((r) => r.id), ["h"], JSON.stringify(b.rooms));
+  // Codex review of 31eb1bb (test 431): the answer still offers Huddle in its text, never an empty summary.
+  for (const x of [a, b]) assert.match(x.summary, /Huddle/, x.summary);
+});
+
+// Follow-up free-room.ts:178 (12/2): a nameless id-less room is never promised as "named below".
+test("an only free room with no name and no Zoom id is not said to be named below", async () => {
+  const rooms = [room("b", "Board Room", "L4", "In Meeting"), { status: "Available", health: "Healthy", location_id: "L4" }];
+  const r = await findFreeRoom(fake(rooms), {});
+  assert.doesNotMatch(r.summary, /named below/, r.summary);
+  assert.match(r.summary, /1 room without a Zoom id looks free \(it has no name either; see below\); check it in Zoom\./, r.summary);
+  assert.match(r.summary, /- A room with no name and no Zoom id looks free/, r.summary);
+});
+
+test("named and nameless id-less free rooms: the named ones are named below, the rest are counted", async () => {
+  const rooms = [room("b", "Board Room", "L4", "In Meeting"), { name: "Nook", status: "Available", health: "Healthy", location_id: "L4" }, { status: "Available", health: "Healthy", location_id: "L4" }];
+  const r = await findFreeRoom(fake(rooms), {});
+  assert.match(r.summary, /2 rooms without a Zoom id look free \(1 named below, 1 with no name\); check them in Zoom\./, r.summary);
 });

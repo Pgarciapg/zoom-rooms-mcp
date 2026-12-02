@@ -188,7 +188,9 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   if (!free.length) {
     // The named room itself free is still a room to check the calendar of (Codex review, 11/25).
     // An id-less free room is said in the first line too, never only under "could not check" (Codex review, 11/27).
-    const idlessWords = idless.length ? ` ${idless.length === 1 ? "1 room without a Zoom id looks" : `${idless.length} rooms without a Zoom id look`} free (named below); check ${idless.length === 1 ? "it" : "them"} in Zoom.` : "";
+    // A room with no name is never promised as "named below" (follow-up of free-room.ts:178, 12/2).
+    const unnamed = nameless === idless.length ? (idless.length === 1 ? "it has no name either; see below" : "they have no names either; see below") : nameless ? `${idless.length - nameless} named below, ${nameless} with no name` : "named below";
+    const idlessWords = idless.length ? ` ${idless.length === 1 ? "1 room without a Zoom id looks" : `${idless.length} rooms without a Zoom id look`} free (${unnamed}); check ${idless.length === 1 ? "it" : "them"} in Zoom.` : "";
     // "Named below" is in the text too, not only in the structured result (Codex review, 11/30).
     const below = couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : "";
     const summary = `${itself}No ${itself ? "other " : ""}room${idless.length ? " with a Zoom id" : ""} is free and healthy${where} right now in Zoom's room list.${idlessWords}${readGaps ? " Not everything could be read, so this may be incomplete." : ""}${itself ? `\n\n${CALENDAR}` : ""}${below}`;
