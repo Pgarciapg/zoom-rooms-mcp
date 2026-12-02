@@ -142,7 +142,7 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   try {
     detail = await detailRead;
     // An answer with no profile in it is a gap too: issues and location went unread (Codex review of e602f38).
-    if (!isObj(detail)) couldNotCheck.push("Room details: Zoom answered with no room profile, so open issues and the room's location could not be read.");
+    if (!isObj(detail)) couldNotCheck.push("Room details: Zoom answered with no room profile, so its open issues could not be read (status, health and location come from the room list where it has them).");
   } catch (error) {
     couldNotCheck.push(`Room details: ${msg(error)}`);
   }
