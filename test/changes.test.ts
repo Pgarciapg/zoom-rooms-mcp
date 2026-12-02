@@ -554,6 +554,32 @@ test("a first reading lists offline devices before issues and never claims issue
   const pt = (await call(p)).content[0]!.text;
   assert.match(pt, /Room Two: its devices were not read last time, so this is their first reading; open now: Ceiling Mic \(Microphone\): Offline/, pt);
   assert.doesNotMatch(pt, /its issues and devices were not read last time/, pt);
+  // Six offline devices are all listed, with the issues counted after them (Codex review of adc74bd).
+  const six = Array.from({ length: 6 }, (_, i) => ({ name: `Mic ${i + 1}`, device_type: "Microphone", status: "Offline" }));
+  const s6 = structuredClone(store.load()!);
+  delete s6.rooms.r2!.detail;
+  state.devices = { r2: six };
+  const c6 = await connect(client, { snapshots: new MemorySnapshotStore(s6), source: "zoom", account: "acct", now: () => t + 120_000 });
+  const t6 = (await call(c6)).content[0]!.text;
+  for (let i = 1; i <= 6; i++) assert.match(t6, new RegExp(`Mic ${i} \\(Microphone\\): Offline`), t6);
+  assert.match(t6, /Mic 6 \(Microphone\): Offline; and 5 more issues/, t6);
+});
+
+// Codex review of adc74bd: a first reading with everything online and no issues list still says issues were not read.
+test("a first reading with all devices online and no issues list says issues were not read", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  const plain = { ...client, getRoom: async (id: string) => ({ id }) };
+  const c = await connect(plain, { snapshots: store, source: "zoom", account: "acct", now: () => t });
+  state.failDetail.add("r2");
+  await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t }).then(call);
+  t += 3_600_000;
+  state.failDetail.delete("r2");
+  state.devices = { r2: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Open issues for Room Two: Zoom's room profile gives no issues list/, text);
+  assert.doesNotMatch(text, /nothing else changed|No changes since/i, text);
 });
 
 test("a room never tried before still reports what is open as new after a healthy check", async () => {

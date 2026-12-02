@@ -680,6 +680,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       continue;
     }
     if (!detailWas) {
+      // No issues list on a first reading: said on the issues line, so "nothing changed" never hides it (Codex, adc74bd).
+      if (detailNow.issuesRead === false) issuesUnread.push(nm);
       // First detailed reading of this room: what is open is new only if the room looked healthy last time.
       // A read that was needed and failed before (the room looked healthy at the last check since) means what is open
       // now was never checked, not new (follow-up of changes.ts:759, 12/2).
