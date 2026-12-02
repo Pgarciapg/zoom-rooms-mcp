@@ -462,6 +462,11 @@ test("an offline room with an empty profile or no issues list is not called loca
   const empty = await diagnoseRooms(account([a], {}, { a: ok }, { getRoom: async () => null as any }), NOW);
   assert.match(empty.summary, /A: Room details: Zoom answered with no room profile, so its open issues could not be read/, empty.summary);
   assert.doesNotMatch(empty.summary, /location could not be read/, empty.summary);
+  assert.match(empty.summary, /location come from the room list where it has them/, empty.summary);
+  // Codex review of f028eab: with a null profile, a location on the list row still groups two outages.
+  const two = [{ ...a, location_id: "floor-4" }, { id: "b", name: "B", status: "Offline", health: "Critical", location_id: "floor-4" }];
+  const grouped = await diagnoseRooms(account(two, {}, { a: ok, b: ok }, { getRoom: async () => null as any }), NOW);
+  assert.equal(grouped.patterns[0]?.kind, "location-offline", grouped.summary);
   assert.doesNotMatch(empty.summary, /each problem looks local/, empty.summary);
   const noIssues = await diagnoseRooms(account([a], {}, { a: ok }, { getRoom: async (id: string) => ({ id, name: "A" }) }), NOW);
   assert.match(noIssues.summary, /A: Open issues: the room detail has no issues list/, noIssues.summary);
