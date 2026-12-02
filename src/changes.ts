@@ -760,7 +760,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       }
       if (lined.fresh.has(d)) {
         // Dated by the device reading it is compared with, never a check that did not read devices (follow-ups, 12/2).
-        add(nm, "worse", `${d}: ${s} (${sinceWhen === "since the last check" ? "at the last check" : `at its last device reading, ${ago(detailWas.at, now)},`} this name read as one device, online; Zoom now lists more than one).`);
+        // A name saved as several devices with no ids is said as such, never as one device (Codex review of c9fa814).
+        const wasShared = (detailWas.shared ?? []).some((k) => k.endsWith(")") && d.startsWith(`${k.slice(0, -1)}, Zoom device `));
+        add(nm, "worse", `${d}: ${s} (${sinceWhen === "since the last check" ? "at the last check" : `at its last device reading, ${ago(detailWas.at, now)},`} this name read as ${wasShared ? "more than one device with no Zoom ids, all online" : "one device, online"}; Zoom now lists more than one${wasShared ? " with ids" : ""}).`);
         continue;
       }
       const prev = detailWas.down[d];

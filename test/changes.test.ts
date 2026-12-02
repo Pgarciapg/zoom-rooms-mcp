@@ -843,6 +843,18 @@ test("a same-named device that splits after a failed read is dated by the last d
   assert.doesNotMatch(text, /at the last check this name read as one device/, text);
 });
 
+// Codex review of c9fa814: two id-less same-named devices saved as one key are not called one device later.
+test("two same-named devices once read with no ids are not called one device when ids appear", async () => {
+  const { state, client } = fakeAccount();
+  state.devices.r2 = [panel(undefined, "Online"), panel(undefined, "Online")];
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.devices.r2 = [panel("p1", "Online"), panel("p2", "Offline")];
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Panel \(Controller, Zoom device p2\): Offline \(at the last check this name read as more than one device with no Zoom ids, all online; Zoom now lists more than one with ids\)/, text);
+  assert.doesNotMatch(text, /read as one device/, text);
+});
+
 test("review: a down device under an old key, now two online same-named devices, is not called back online", async () => {
   const { state, client } = fakeAccount();
   state.devices.r2 = [panel(undefined, "Offline")];
