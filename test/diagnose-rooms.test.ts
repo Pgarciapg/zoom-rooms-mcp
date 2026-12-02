@@ -428,3 +428,19 @@ test("an unread room with no health keeps the summary from calling each problem 
   assert.match(d.summary, /not read \(past the limit/, d.summary);
   assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
 });
+
+// Codex review of 9a60238: a failed probe of a room with no health, and a partial room list, each keep "looks local" off.
+test("a failed probe or a partial room list keeps the summary from calling each problem local", async () => {
+  const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "q", name: "Q", status: "Available" }];
+  const failQ = { getRoom: async (id: string) => { if (id === "q") throw new Error("Zoom API 500"); return detail(id); } };
+  const d = await diagnoseRooms(account(rows, { a: detail("a") }, { a: ok, q: ok }, failQ), NOW);
+  assert.match(d.summary, /Q: Zoom gives no health and/, d.summary);
+  assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
+  const one = [rows[0]];
+  const paged = await diagnoseRooms(account(one, { a: detail("a") }, { a: ok }, { listRooms: async () => ({ rooms: one, next_page_token: "more" }) }), NOW);
+  assert.match(paged.summary, /Zoom has more pages of rooms than were read/, paged.summary);
+  assert.doesNotMatch(paged.summary, /each problem looks local/, paged.summary);
+  // The same lone room on a complete list still reads as local.
+  const whole = await diagnoseRooms(account(one, { a: detail("a") }, { a: ok }), NOW);
+  assert.match(whole.summary, /each problem looks local/, whole.summary);
+});

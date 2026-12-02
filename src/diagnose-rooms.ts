@@ -217,12 +217,15 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
 export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), limit = ROOMS_DETAIL_LIMIT): Promise<RoomsDiagnosis> => {
   const couldNotCheck: string[] = [];
   let rooms: any[];
+  // More pages than were read: rooms on them could share a cause, so "looks local" is never said (Codex, 9a60238).
+  let listPartial = false;
   try {
     const all = (await client.listRooms()) as any;
     const raw = Array.isArray(all) ? all : arr(all?.rooms);
     rooms = raw.filter((r) => r !== null && typeof r === "object" && !Array.isArray(r));
     if (rooms.length < raw.length) couldNotCheck.push(`Room list: ${plural(raw.length - rooms.length, "entry", "entries")} could not be read.`);
-    if (listIsPartial(all)) couldNotCheck.push("Room list: Zoom has more pages of rooms than were read.");
+    listPartial = listIsPartial(all);
+    if (listPartial) couldNotCheck.push("Room list: Zoom has more pages of rooms than were read.");
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return { summary: `Could not read the room list, so the rooms could not be diagnosed: ${reason}. This is not an all-clear.`, view: "rooms-diagnosis", total: 0, needAttention: 0, patterns: [], rooms: [], notDiagnosed: [], couldNotCheck: [`Room list: ${reason}`], allClear: false, devicesClear: false, placeNote: null };
@@ -367,7 +370,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
           ? `${plural(patterns.length, "shared cause")} found ${among}; start with: ${patterns[0]!.title}.`
           // Rooms past the limit or unread could share a cause with the rest, so "looks local" is never said (follow-up, 12/2).
           // Rooms with no health that went unread (past the limit or a failed probe) could share it too (Codex, 0ce4755).
-          : partly || placelessNote || unseen || unprobed > 0 || probeFailed.length > 0
+          : partly || placelessNote || unseen || unprobed > 0 || probeFailed.length > 0 || listPartial
             ? `No shared cause found ${among} in what could be read, so work down the list.`
             : `No shared cause ${among}: each problem looks local, so work down the list.`
       }${caveat}${partlyNote}${placelessNote}`,
