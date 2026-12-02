@@ -573,7 +573,8 @@ test("issues read now after a reading with no issues list say the last reading l
   await call(await connect({ ...client, getRoom: async (id: string) => ({ id }) }, { snapshots: store, source: "zoom", account: "acct", now: () => t }));
   t += 3_600_000;
   const text = (await call(await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t }))).content[0]!.text;
-  assert.match(text, /Open issues for Room Two: read this time, but the last reading had no issues list, so there was nothing to compare them with; they are compared from the next check/, text);
+  assert.match(text, /Open issues for Room Two \(open now: Microphone offline\): read this time, but the last reading had no issues list, so there was nothing to compare them with/, text);
+  assert.doesNotMatch(text, /compared from the next check/, text);
   assert.doesNotMatch(text, /gives no issues list/, text);
 });
 
