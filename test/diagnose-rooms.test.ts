@@ -155,6 +155,11 @@ test("review: rooms past the limit or unread are named in the no-shared-cause li
   // Three rooms down on one floor, two past the limit: never "each problem looks local" (follow-up, 12/2).
   assert.match(d.summary, /No shared cause found among the 1 room diagnosed in what could be read, so work down the list\. 2 problem rooms could not be included \(2 past the limit\), so a shared cause involving them would not show here\./, d.summary);
   assert.doesNotMatch(d.summary, /looks local/, d.summary);
+  // Codex review of 0ce4755: a room whose details could not be read, within the limit, does the same.
+  const unread = await diagnoseRooms(account(rows, details, { a: ok, b: ok, c: ok }, { getRoom: async (id) => { if (id !== "a") throw new Error("Zoom API 500"); return details.a; } }), NOW);
+  assert.match(unread.summary, /- B: Room details: Zoom API 500/, unread.summary);
+  assert.match(unread.summary, /2 offline rooms have no full location/, unread.summary);
+  assert.doesNotMatch(unread.summary, /looks local/, unread.summary);
 });
 
 test("review: a room listed twice counts once", async () => {
@@ -414,4 +419,12 @@ test("problem rooms past the limit keep the summary from calling each problem lo
   // With every problem room diagnosed, a lone placeless outage still reads as local.
   const all = await diagnoseRooms(account(rows.slice(0, 1), details, { a: ok }), NOW, 1);
   assert.match(all.summary, /each problem looks local/, all.summary);
+});
+
+// Codex review of 0ce4755: a room with no health left unread past the limit keeps "looks local" from being said.
+test("an unread room with no health keeps the summary from calling each problem local", async () => {
+  const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, { id: "q", name: "Q", status: "Available" }];
+  const d = await diagnoseRooms(account(rows, { a: detail("a"), q: detail("q") }, { a: ok, q: ok }), NOW, 1);
+  assert.match(d.summary, /not read \(past the limit/, d.summary);
+  assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
 });
