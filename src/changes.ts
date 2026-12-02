@@ -705,7 +705,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const issuesCompared = detailWas.issuesRead !== false && detailNow.issuesRead !== false;
     const issuesOld = issuesCompared && detailWas.issuesAt && Date.parse(detailWas.issuesAt) !== Date.parse(detailWas.at) ? detailWas.issuesAt : undefined;
     if (staleDetail)
-      notCompared.push(`${nm}: ${issuesOld ? "devices" : "issues and devices"} compared with their last successful reading, ${Date.parse(detailWas.at) > now ? "" : "from "}${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
+      notCompared.push(`${nm}: ${issuesOld || !issuesCompared ? "devices" : "issues and devices"} compared with their last successful reading, ${Date.parse(detailWas.at) > now ? "" : "from "}${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
     detailWas = carryUnnamed(lined.was, detailNow);
     for (const k of lined.split) notCompared.push(`${nm}: ${k.replace(/\)$/, "")}) could not be matched to this check's devices with that name (Zoom device ids changed or were added), so they were not compared this time; they are told apart by id from now on`);

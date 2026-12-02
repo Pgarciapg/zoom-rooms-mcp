@@ -460,6 +460,28 @@ test("after a failed read, devices and issues are each dated by their own last r
   assert.match(text, /Room Two: issues compared with their last reading, from 3 hours ago/, text);
 });
 
+// Codex review of 2deaa54: issues not read this time are never said to be compared in the failed-read note.
+test("after a failed read, a check with no issues list says only devices were compared", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  const clock = { now: () => t };
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", ...clock });
+  const plain = await connect({ ...client, getRoom: async (id) => ({ id }) }, { snapshots: store, source: "zoom", account: "acct", ...clock });
+  await call(c); // issues and devices read
+  t += 3_600_000;
+  await call(plain); // devices only
+  t += 3_600_000;
+  state.failDetail.add("r2");
+  await call(c); // detail read fails
+  t += 3_600_000;
+  state.failDetail.delete("r2");
+  const text = (await call(plain)).content[0]!.text; // devices only again
+  assert.match(text, /Room Two: devices compared with their last successful reading, from 2 hours ago/, text);
+  assert.doesNotMatch(text, /issues and devices compared/, text);
+  assert.match(text, /Open issues for Room Two: Zoom's room profile gives no issues list/, text);
+});
+
 test("with no issue change, an old issues reading adds no issues note", async () => {
   const { client } = fakeAccount();
   const store = new MemorySnapshotStore();
