@@ -825,6 +825,24 @@ test("review: a second same-named device that arrives down is reported, even whe
   assert.match(text, /\[worse\] Panel \(Controller, Zoom device p2\): Offline \(at the last check this name read as one device, online/, text);
 });
 
+// Follow-ups changes.ts:683/684/687 (12/2): the single-device reading is dated by when devices were last read.
+test("a same-named device that splits after a failed read is dated by the last device reading", async () => {
+  const { state, client } = fakeAccount();
+  let t = NOW;
+  state.devices.r2 = [panel(undefined, "Online")];
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct", now: () => t });
+  await call(c); // 0h: one Panel, online
+  t += 3_600_000;
+  state.failDetail.add("r2");
+  await call(c); // 1h: detail read fails
+  t += 3_600_000;
+  state.failDetail.delete("r2");
+  state.devices.r2 = [panel("p1", "Online"), panel("p2", "Offline")];
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Panel \(Controller, Zoom device p2\): Offline \(at its last device reading, 2 hours ago, this name read as one device, online/, text);
+  assert.doesNotMatch(text, /at the last check this name read as one device/, text);
+});
+
 test("review: a down device under an old key, now two online same-named devices, is not called back online", async () => {
   const { state, client } = fakeAccount();
   state.devices.r2 = [panel(undefined, "Offline")];

@@ -759,7 +759,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
         continue;
       }
       if (lined.fresh.has(d)) {
-        add(nm, "worse", `${d}: ${s} (at the last check this name read as one device, online; Zoom now lists more than one).`);
+        // Dated by the device reading it is compared with, never a check that did not read devices (follow-ups, 12/2).
+        add(nm, "worse", `${d}: ${s} (${sinceWhen === "since the last check" ? "at the last check" : `at its last device reading, ${ago(detailWas.at, now)},`} this name read as one device, online; Zoom now lists more than one).`);
         continue;
       }
       const prev = detailWas.down[d];
