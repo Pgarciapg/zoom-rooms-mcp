@@ -365,7 +365,8 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
       `${head} ${
         patterns.length
           ? `${plural(patterns.length, "shared cause")} found ${among}; start with: ${patterns[0]!.title}.`
-          : partly || placelessNote
+          // Rooms past the limit or unread could share a cause with the rest, so "looks local" is never said (follow-up, 12/2).
+          : partly || placelessNote || unseen
             ? `No shared cause found ${among} in what could be read, so work down the list.`
             : `No shared cause ${among}: each problem looks local, so work down the list.`
       }${caveat}${partlyNote}${placelessNote}`,

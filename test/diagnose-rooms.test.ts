@@ -152,7 +152,9 @@ test("review: rooms past the limit or unread are named in the no-shared-cause li
   const rows = ["a", "b", "c"].map((id) => row(id, "Offline", "Critical"));
   const details = { a: off("a", floor4), b: off("b", floor4), c: off("c", floor4) };
   const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok, c: ok }), NOW, 1);
-  assert.match(d.summary, /No shared cause among the 1 room diagnosed: .* 2 problem rooms could not be included \(2 past the limit\), so a shared cause involving them would not show here\./);
+  // Three rooms down on one floor, two past the limit: never "each problem looks local" (follow-up, 12/2).
+  assert.match(d.summary, /No shared cause found among the 1 room diagnosed in what could be read, so work down the list\. 2 problem rooms could not be included \(2 past the limit\), so a shared cause involving them would not show here\./, d.summary);
+  assert.doesNotMatch(d.summary, /looks local/, d.summary);
 });
 
 test("review: a room listed twice counts once", async () => {
@@ -399,4 +401,17 @@ test("a malformed object id never crashes diagnose_rooms", async () => {
   const rows = [{ id: { toString: null }, name: "Odd", status: "Available", health: "Healthy" }, row("b", "Offline", "Critical")];
   const d = await diagnoseRooms(account(rows, { b: detail("b") }, { b: ok }), NOW);
   assert.equal(d.needAttention, 1, d.summary);
+});
+
+// Follow-up diagnose-rooms.ts:354 (12/2): with problem rooms past the limit or unread, "looks local" is never said.
+test("problem rooms past the limit keep the summary from calling each problem local", async () => {
+  const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, ...Array.from({ length: 3 }, (_, i) => ({ id: `o${i}`, name: `O${i}`, status: "Offline", health: "Critical" }))];
+  const details = Object.fromEntries(rows.map((r, i) => [r.id, detail(r.id, i ? { location: { building: "HQ", floor: `${i}F` } } : {})]));
+  const d = await diagnoseRooms(account(rows, details, { a: ok }), NOW, 1);
+  assert.doesNotMatch(d.summary, /each problem looks local/, d.summary);
+  assert.match(d.summary, /No shared cause found among the 1 room diagnosed in what could be read, so work down the list\./, d.summary);
+  assert.match(d.summary, /3 problem rooms could not be included \(3 past the limit\)/, d.summary);
+  // With every problem room diagnosed, a lone placeless outage still reads as local.
+  const all = await diagnoseRooms(account(rows.slice(0, 1), details, { a: ok }), NOW, 1);
+  assert.match(all.summary, /each problem looks local/, all.summary);
 });
