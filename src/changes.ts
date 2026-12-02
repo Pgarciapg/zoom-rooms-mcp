@@ -776,7 +776,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   }
   const order: Record<Direction, number> = { worse: 0, changed: 1, better: 2 };
   changes.sort((a, b) => order[a.direction] - order[b.direction]);
-  if (issuesUnread.length) notCompared.push(`Open issues for ${issuesUnread.length === 1 ? issuesUnread[0] : `${issuesUnread.length} rooms`}: Zoom's room profile gives no issues list, so only status, health and devices were compared`);
+  if (issuesUnread.length) notCompared.push(`Open issues for ${issuesUnread.length === 1 ? issuesUnread[0] : `${issuesUnread.length} rooms`}: Zoom's room profile gives no issues list, so open issues were not compared`);
   // "Since the last check" is the latest reading; rooms kept from an older check (a partial list) say how old theirs is.
   times.sort();
   // The newest reading compared, whatever the room order (a carried-over status keeps an older time; Codex, 11/30).

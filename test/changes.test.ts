@@ -221,7 +221,7 @@ test("review: an unreadable or missing issues list is unknown, never 'Issue clos
     assert.doesNotMatch(r.content[0]!.text, /Issue closed/, variant);
     // Since 11/25 a profile with no issues list (Zoom's documented shape) still has its devices compared.
     if (variant === "odd-issue") assert.match(r.content[0]!.text, /Room Two: issues and devices could not be read/, variant);
-    else assert.match(r.content[0]!.text, /Open issues for Room Two: Zoom's room profile gives no issues list, so only status, health and devices were compared/, variant);
+    else assert.match(r.content[0]!.text, /Open issues for Room Two: Zoom's room profile gives no issues list, so open issues were not compared/, variant);
   }
 });
 
@@ -579,7 +579,8 @@ test("a first reading with all devices online and no issues list says issues wer
   state.devices = { r2: [{ name: "Ceiling Mic", device_type: "Microphone", status: "Online" }] };
   const text = (await call(c)).content[0]!.text;
   assert.match(text, /Open issues for Room Two: Zoom's room profile gives no issues list/, text);
-  assert.doesNotMatch(text, /nothing else changed|No changes since/i, text);
+  assert.doesNotMatch(text, /nothing else changed|No changes since|Nothing changed since/i, text);
+  assert.doesNotMatch(text, /Room Two: .*devices compared/, text);
 });
 
 test("a room never tried before still reports what is open as new after a healthy check", async () => {
