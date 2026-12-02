@@ -515,11 +515,15 @@ test("a room whose details were never read is not said to have new problems afte
   state.rooms[1] = { ...state.rooms[1], health: "Warning" };
   const text = (await call(c)).content[0]!.text;
   assert.doesNotMatch(text, /the room was healthy at the last check/, text);
-  assert.match(text, /Room Two: its issues and devices were never read before \(a check needed them and did not read them, 2 hours ago: a read failed or the room was past the detail limit\), so this is their first reading/, text);
+  assert.match(text, /Room Two: its issues and devices were never read before \(a check needed them and did not read them, 2 hours ago: a read failed, Zoom was too slow, or the room was past the detail limit\), so this is their first reading; open now: issue "Microphone offline"; Ceiling Mic \(Microphone\): Offline/, text);
   assert.equal(store.load()!.rooms.r2!.list.detailTriedAt, undefined, "cleared once read");
-  // The marker survives a save and load through the file store's shape check.
+  // The marker survives a save and load through the file store, and a bad one is refused (Codex review of a34da03).
   const { isSnapshot } = await import("../src/changes.ts");
   const snap = structuredClone(store.load()!);
+  snap.rooms.r2!.list.detailTriedAt = new Date(NOW).toISOString();
+  const file = new FileSnapshotStore(join(mkdtempSync(join(tmpdir(), "zoom-tried-")), "s.json"));
+  file.save(snap);
+  assert.equal(file.load()!.rooms.r2!.list.detailTriedAt, new Date(NOW).toISOString());
   snap.rooms.r2!.list.detailTriedAt = "not a time";
   assert.equal(isSnapshot(snap), false);
 });
