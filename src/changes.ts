@@ -688,9 +688,15 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
         for (const [d, s] of Object.entries(detailNow.down)) add(nm, "worse", `${d}: ${s} (the room was healthy at the last check).`);
       } else if (detailNow.issues.length || Object.keys(detailNow.down).length) {
         // What is open now is said, so a first reading never hides an offline device (Codex review of a34da03).
-        const openNow = [...detailNow.issues.map((i) => `issue "${i}"`), ...Object.entries(detailNow.down).map(([d, st]) => `${d}: ${st}`)];
-        const openText = `; open now: ${openNow.slice(0, 5).join("; ")}${openNow.length > 5 ? `; and ${openNow.length - 5} more` : ""}`;
-        notCompared.push(`${was.detailTriedAt && !unhappy(was) ? `${nm}: its issues and devices were never read before (a check needed them and did not read them, ${ago(was.detailTriedAt, now)}: a read failed, Zoom was too slow, or the room was past the detail limit), so this is their first reading` : `${nm}: its issues and devices were not read last time, so this is their first reading`}${openText}`);
+        // Devices first, every one of them: an offline device is never cut to "1 more" behind issues (Codex, caf5437).
+        const downNow = Object.entries(detailNow.down).map(([d, st]) => `${d}: ${st}`);
+        const issuesNow = detailNow.issues.map((i) => `issue "${i}"`);
+        const issueRoom = Math.max(0, 5 - downNow.length);
+        const openNow = [...downNow, ...issuesNow.slice(0, issueRoom)];
+        const openText = `; open now: ${openNow.join("; ")}${issuesNow.length > issueRoom ? `; and ${issuesNow.length - issueRoom} more issue${issuesNow.length - issueRoom === 1 ? "" : "s"}` : ""}`;
+        // With no issues list from Zoom, only devices were read (Codex review of caf5437).
+        const what = detailNow.issuesRead === false ? "devices" : "issues and devices";
+        notCompared.push(`${was.detailTriedAt && !unhappy(was) ? `${nm}: its ${what} were never read before (a check needed them and did not read them, ${ago(was.detailTriedAt, now)}: a read failed, Zoom was too slow, or the room was past the detail limit), so this is their first reading` : `${nm}: its ${what} were not read last time, so this is their first reading`}${openText}`);
       }
       // Grouped devices are said on their first reading too (Codex review, 11/27).
       for (const k of detailNow.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were compared as one`);
