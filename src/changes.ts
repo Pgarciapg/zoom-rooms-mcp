@@ -714,8 +714,12 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     else {
       const wasKeys = new Set(detailWas.issues.map(issueKey));
       const nowKeys = new Set(detailNow.issues.map(issueKey));
-      for (const i of detailNow.issues) if (!wasKeys.has(issueKey(i))) add(nm, "worse", `New issue: ${i}.`);
-      for (const i of detailWas.issues) if (!nowKeys.has(issueKey(i))) add(nm, "better", `Issue closed: ${i}.`);
+      // Issues kept from an older reading (later profiles had no issues list) date a change by that reading, never by
+      // the last check (follow-up of changes.ts:759, 12/2). ago() words a time later than now as a clock note.
+      const issuesOld = detailWas.issuesAt && Date.parse(detailWas.issuesAt) !== Date.parse(detailWas.at) ? detailWas.issuesAt : undefined;
+      const lastIssues = (open: boolean) => (issuesOld ? ` (${open ? "still" : "not"} open when issues were last read, ${ago(issuesOld, now)})` : "");
+      for (const i of detailNow.issues) if (!wasKeys.has(issueKey(i))) add(nm, "worse", `New issue: ${i}${lastIssues(false)}.`);
+      for (const i of detailWas.issues) if (!nowKeys.has(issueKey(i))) add(nm, "better", `Issue closed: ${i}${lastIssues(true)}.`);
     }
     for (const [d, s] of Object.entries(detailNow.down)) {
       if (lined.skip.has(d)) continue;

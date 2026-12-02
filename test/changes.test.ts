@@ -410,6 +410,43 @@ test("an open issue survives a check whose profile has no issues list, and its c
   assert.match(text, /Issue closed: Microphone offline/, text);
 });
 
+// Follow-up of changes.ts:759 (12/2): issues kept from an older reading date a closure or a new issue by that reading.
+test("an issue closed after checks with no issues list is dated by the reading that last saw its issues", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  const clock = { now: () => t };
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", ...clock });
+  await call(c); // Room Two: "Microphone offline" open
+  t += 3_600_000;
+  const plain: ZoomRoomsClient = { ...client, getRoom: async (id) => ({ id }) };
+  await call(await connect(plain, { snapshots: store, source: "zoom", account: "acct", ...clock }));
+  t += 3_600_000;
+  state.issues = { r2: [{ issue: "Camera offline" }] };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Issue closed: Microphone offline \(still open when issues were last read, 2 hours ago\)/, text);
+  assert.match(text, /New issue: Camera offline \(not open when issues were last read, 2 hours ago\)/, text);
+  // The next check read issues itself, so it dates nothing.
+  t += 3_600_000;
+  state.issues = { r2: [] };
+  const after = (await call(c)).content[0]!.text;
+  assert.match(after, /Issue closed: Camera offline\./, after);
+  assert.doesNotMatch(after, /issues were last read/, after);
+});
+
+test("issues read in the last check are compared without an age", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += 3_600_000;
+  state.issues = { r2: [] };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Issue closed: Microphone offline\./, text);
+  assert.doesNotMatch(text, /issues were last read/, text);
+});
+
 test("the file store's save lock: a fresh lock blocks, a stale one is taken over", async () => {
   const { mkdtempSync, writeFileSync: write, utimesSync, existsSync: exists } = await import("node:fs");
   const { tmpdir } = await import("node:os");
