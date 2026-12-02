@@ -447,4 +447,8 @@ test("named and nameless id-less free rooms: the named ones are named below, the
   const rooms = [room("b", "Board Room", "L4", "In Meeting"), { name: "Nook", status: "Available", health: "Healthy", location_id: "L4" }, { status: "Available", health: "Healthy", location_id: "L4" }];
   const r = await findFreeRoom(fake(rooms), {});
   assert.match(r.summary, /2 rooms without a Zoom id look free \(1 named below, 1 with no name\); check them in Zoom\./, r.summary);
+  // Codex review of 3cf7bac: what the headline promises is below it, the named room and the unnamed one.
+  const below = r.summary.split("\n\nCould not check:\n")[1] ?? "";
+  assert.match(below, /^- Nook: looks free but has no Zoom id/m, r.summary);
+  assert.match(below, /^- A room with no name and no Zoom id looks free/m, r.summary);
 });
