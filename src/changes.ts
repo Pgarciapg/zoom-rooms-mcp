@@ -687,7 +687,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
         for (const i of detailNow.issues) add(nm, "worse", `New issue: ${i} (the room was healthy at the last check).`);
         for (const [d, s] of Object.entries(detailNow.down)) add(nm, "worse", `${d}: ${s} (the room was healthy at the last check).`);
       } else if (detailNow.issues.length || Object.keys(detailNow.down).length)
-        notCompared.push(was.detailTriedAt && !unhappy(was) ? `${nm}: its issues and devices were never read before (a check ${ago(was.detailTriedAt, now)} could not read them), so this is their first reading` : `${nm}: its issues and devices were not read last time, so this is their first reading`);
+        notCompared.push(was.detailTriedAt && !unhappy(was) ? `${nm}: its issues and devices were never read before (a check needed them and did not read them, ${ago(was.detailTriedAt, now)}: a read failed or the room was past the detail limit), so this is their first reading` : `${nm}: its issues and devices were not read last time, so this is their first reading`);
       // Grouped devices are said on their first reading too (Codex review, 11/27).
       for (const k of detailNow.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were compared as one`);
       continue;
