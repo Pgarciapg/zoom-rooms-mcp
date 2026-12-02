@@ -565,6 +565,18 @@ test("a first reading lists offline devices before issues and never claims issue
   assert.match(t6, /Mic 6 \(Microphone\): Offline; and 5 more issues/, t6);
 });
 
+// Codex review of 851a461: issues read now but not at the last reading are not blamed on this check's profile.
+test("issues read now after a reading with no issues list say the last reading lacked them", async () => {
+  const { client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  await call(await connect({ ...client, getRoom: async (id: string) => ({ id }) }, { snapshots: store, source: "zoom", account: "acct", now: () => t }));
+  t += 3_600_000;
+  const text = (await call(await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t }))).content[0]!.text;
+  assert.match(text, /Open issues for Room Two: read this time, but the last reading had no issues list, so there was nothing to compare them with; they are compared from the next check/, text);
+  assert.doesNotMatch(text, /gives no issues list/, text);
+});
+
 // Codex review of adc74bd: a first reading with everything online and no issues list still says issues were not read.
 test("a first reading with all devices online and no issues list says issues were not read", async () => {
   const { state, client } = fakeAccount();
