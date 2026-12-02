@@ -54,7 +54,9 @@ export interface RoomDetailFacts {
 export interface RoomSnapshot {
   /** `unconfirmed`: first seen in a partial list after a full one, so the next full read still reports it added. */
   /** statusAt: when a status carried over (Zoom gave none since) was last actually read (11/30). */
-  list: RoomListFacts & { at: string; unconfirmed?: boolean; statusAt?: string; healthAt?: string };
+  /** detailTriedAt: a check needed this room's issues and devices before any were ever read, and could not read them
+   * (failed, out of time, past the limit); kept until a read succeeds, so a first reading is never called new (12/2). */
+  list: RoomListFacts & { at: string; unconfirmed?: boolean; statusAt?: string; healthAt?: string; detailTriedAt?: string };
   detail?: RoomDetailFacts & { at: string };
 }
 export interface Snapshot {
@@ -83,7 +85,7 @@ const isStr = (v: unknown): v is string => typeof v === "string";
 const isTime = (v: unknown) => isStr(v) && !Number.isNaN(Date.parse(v));
 const validRoom = (r: unknown): boolean =>
   isObj(r) && isObj(r.list) && isStr(r.list.name) && isStr(r.list.status) && isStr(r.list.health) && isTime(r.list.at) && (r.list.unconfirmed === undefined || typeof r.list.unconfirmed === "boolean") &&
-  (r.list.statusAt === undefined || isTime(r.list.statusAt)) && (r.list.healthAt === undefined || isTime(r.list.healthAt)) &&
+  (r.list.statusAt === undefined || isTime(r.list.statusAt)) && (r.list.healthAt === undefined || isTime(r.list.healthAt)) && (r.list.detailTriedAt === undefined || isTime(r.list.detailTriedAt)) &&
   (r.detail === undefined || (isObj(r.detail) && isTime(r.detail.at) && Array.isArray(r.detail.issues) && r.detail.issues.every(isStr) &&
     isObj(r.detail.down) && Object.values(r.detail.down).every(isStr) &&
     (r.detail.seen === undefined || (Array.isArray(r.detail.seen) && r.detail.seen.every(isStr))) &&
@@ -679,10 +681,13 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     }
     if (!detailWas) {
       // First detailed reading of this room: what is open is new only if the room looked healthy last time.
-      if (!unhappy(was)) {
+      // A read that was needed and failed before (the room looked healthy at the last check since) means what is open
+      // now was never checked, not new (follow-up of changes.ts:759, 12/2).
+      if (!unhappy(was) && !was.detailTriedAt) {
         for (const i of detailNow.issues) add(nm, "worse", `New issue: ${i} (the room was healthy at the last check).`);
         for (const [d, s] of Object.entries(detailNow.down)) add(nm, "worse", `${d}: ${s} (the room was healthy at the last check).`);
-      } else if (detailNow.issues.length || Object.keys(detailNow.down).length) notCompared.push(`${nm}: its issues and devices were not read last time, so this is their first reading`);
+      } else if (detailNow.issues.length || Object.keys(detailNow.down).length)
+        notCompared.push(was.detailTriedAt && !unhappy(was) ? `${nm}: its issues and devices were never read before (a check ${ago(was.detailTriedAt, now)} could not read them), so this is their first reading` : `${nm}: its issues and devices were not read last time, so this is their first reading`);
       // Grouped devices are said on their first reading too (Codex review, 11/27).
       for (const k of detailNow.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were compared as one`);
       continue;
@@ -839,8 +844,10 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     const statusAt = before && f.status === "unknown" && !/^unknown$/i.test(before.list.status) ? before.list.statusAt ?? before.list.at : undefined;
     // The same for a carried-over health (Codex review of c091b1d).
     const healthAt = before && f.health === "unknown" && !/^unknown$/i.test(before.list.health) ? before.list.healthAt ?? before.list.at : undefined;
+    // No details ever read: a needed read that failed is remembered (the first one) until a read succeeds (12/2).
+    const detailTriedAt = detail || before?.detail ? undefined : before?.list.detailTriedAt ?? (reading.detailNoted?.has(id) ? at : undefined);
     rooms[id] = {
-      list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(healthAt ? { healthAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
+      list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(healthAt ? { healthAt } : {}), ...(detailTriedAt ? { detailTriedAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
       // Only what was actually read is saved; a part not read keeps its last reading (or stays unknown).
       ...(detail ? { detail: { ...keepIssues(detail, before?.detail), at } } : before?.detail ? { detail: { ...structuredClone(before.detail), ...(reading.detailNoted?.has(id) ? { triedAt: at } : {}) } } : {}),
     };

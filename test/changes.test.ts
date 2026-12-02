@@ -497,6 +497,47 @@ test("with no issue change, an old issues reading adds no issues note", async ()
   assert.doesNotMatch(text, /issues compared with their last reading/, text);
 });
 
+// Follow-up of changes.ts:759 (12/2): a first device read that failed, then a healthy check, is not a baseline.
+test("a room whose details were never read is not said to have new problems after a healthy check", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t });
+  state.failDetail.add("r2");
+  await call(c); // Room Two is Warning; its details fail
+  assert.equal(store.load()!.rooms.r2!.list.detailTriedAt, new Date(t).toISOString());
+  t += 3_600_000;
+  state.rooms[1] = { ...state.rooms[1], health: "Healthy" };
+  await call(c); // healthy: details not needed
+  assert.equal(store.load()!.rooms.r2!.list.detailTriedAt, new Date(NOW).toISOString(), "the first failure is kept");
+  t += 3_600_000;
+  state.failDetail.delete("r2");
+  state.rooms[1] = { ...state.rooms[1], health: "Warning" };
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /the room was healthy at the last check/, text);
+  assert.match(text, /Room Two: its issues and devices were never read before \(a check 2 hours ago could not read them\), so this is their first reading/, text);
+  assert.equal(store.load()!.rooms.r2!.list.detailTriedAt, undefined, "cleared once read");
+  // The marker survives a save and load through the file store's shape check.
+  const { isSnapshot } = await import("../src/changes.ts");
+  const snap = structuredClone(store.load()!);
+  snap.rooms.r2!.list.detailTriedAt = "not a time";
+  assert.equal(isSnapshot(snap), false);
+});
+
+test("a room never tried before still reports what is open as new after a healthy check", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  state.rooms[1] = { ...state.rooms[1], health: "Healthy" };
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  assert.equal(store.load()!.rooms.r2!.list.detailTriedAt, undefined);
+  t += 3_600_000;
+  state.rooms[1] = { ...state.rooms[1], health: "Warning" };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /New issue: Microphone offline \(the room was healthy at the last check\)/, text);
+});
+
 test("issues read in the last check are compared without an age", async () => {
   const { state, client } = fakeAccount();
   const store = new MemorySnapshotStore();
