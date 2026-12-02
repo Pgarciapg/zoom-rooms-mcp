@@ -700,8 +700,12 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // Any older device reading, even one simply not needed at the last check, dates "new" by that reading (Codex, 11/30).
     // Against the last check overall: a room missing from a partial list keeps an older list time too (Codex, 11/30).
     const sinceWhen = Date.parse(detailWas.at) < Math.max(Date.parse(before.list.at), lastCheckAt) ? `since its last device reading, ${ago(detailWas.at, now)}` : "since the last check";
+    // Issues kept from an older reading (later profiles had no issues list) are dated by that reading, never by the
+    // last check or the devices' reading (follow-up of changes.ts:759; Codex review of 0c9bae4, 12/2).
+    const issuesCompared = detailWas.issuesRead !== false && detailNow.issuesRead !== false;
+    const issuesOld = issuesCompared && detailWas.issuesAt && Date.parse(detailWas.issuesAt) !== Date.parse(detailWas.at) ? detailWas.issuesAt : undefined;
     if (staleDetail)
-      notCompared.push(`${nm}: issues and devices compared with their last successful reading, ${Date.parse(detailWas.at) > now ? "" : "from "}${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
+      notCompared.push(`${nm}: ${issuesOld ? "devices" : "issues and devices"} compared with their last successful reading, ${Date.parse(detailWas.at) > now ? "" : "from "}${ago(detailWas.at, now)}; a later check did not read them (a read failed or the room was past the detail limit), so a change may be older than the last check`);
     const lined = carryIds(detailWas, detailNow);
     detailWas = carryUnnamed(lined.was, detailNow);
     for (const k of lined.split) notCompared.push(`${nm}: ${k.replace(/\)$/, "")}) could not be matched to this check's devices with that name (Zoom device ids changed or were added), so they were not compared this time; they are told apart by id from now on`);
@@ -714,12 +718,15 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     else {
       const wasKeys = new Set(detailWas.issues.map(issueKey));
       const nowKeys = new Set(detailNow.issues.map(issueKey));
-      // Issues kept from an older reading (later profiles had no issues list) date a change by that reading, never by
-      // the last check (follow-up of changes.ts:759, 12/2). ago() words a time later than now as a clock note.
-      const issuesOld = detailWas.issuesAt && Date.parse(detailWas.issuesAt) !== Date.parse(detailWas.at) ? detailWas.issuesAt : undefined;
+      // ago() words a time later than now as a clock note.
       const lastIssues = (open: boolean) => (issuesOld ? ` (${open ? "still" : "not"} open when issues were last read, ${ago(issuesOld, now)})` : "");
-      for (const i of detailNow.issues) if (!wasKeys.has(issueKey(i))) add(nm, "worse", `New issue: ${i}${lastIssues(false)}.`);
-      for (const i of detailWas.issues) if (!nowKeys.has(issueKey(i))) add(nm, "better", `Issue closed: ${i}${lastIssues(true)}.`);
+      const opened = detailNow.issues.filter((i) => !wasKeys.has(issueKey(i)));
+      const closed = detailWas.issues.filter((i) => !nowKeys.has(issueKey(i)));
+      for (const i of opened) add(nm, "worse", `New issue: ${i}${lastIssues(false)}.`);
+      for (const i of closed) add(nm, "better", `Issue closed: ${i}${lastIssues(true)}.`);
+      // The headline dates changes by the last check, so an issue change from an older reading says so (Codex, 12/2).
+      if (issuesOld && (opened.length || closed.length))
+        notCompared.push(`${nm}: issues compared with their last reading, ${Date.parse(issuesOld) > now ? "" : "from "}${ago(issuesOld, now)} (Zoom gave no issues list in between), so an issue change may be older than the last check`);
     }
     for (const [d, s] of Object.entries(detailNow.down)) {
       if (lined.skip.has(d)) continue;

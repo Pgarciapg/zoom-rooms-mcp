@@ -426,12 +426,53 @@ test("an issue closed after checks with no issues list is dated by the reading t
   const text = (await call(c)).content[0]!.text;
   assert.match(text, /Issue closed: Microphone offline \(still open when issues were last read, 2 hours ago\)/, text);
   assert.match(text, /New issue: Camera offline \(not open when issues were last read, 2 hours ago\)/, text);
+  // The headline says "since the last check", so the issue reading's age is said under Not compared (Codex, 12/2).
+  assert.match(text, /Room Two: issues compared with their last reading, from 2 hours ago \(Zoom gave no issues list in between\), so an issue change may be older than the last check/, text);
   // The next check read issues itself, so it dates nothing.
   t += 3_600_000;
   state.issues = { r2: [] };
   const after = (await call(c)).content[0]!.text;
   assert.match(after, /Issue closed: Camera offline\./, after);
   assert.doesNotMatch(after, /issues were last read/, after);
+});
+
+// Codex review of 0c9bae4: the failed-read note and the closure line must not give the issues two different ages.
+test("after a failed read, devices and issues are each dated by their own last reading", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  const clock = { now: () => t };
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", ...clock });
+  await call(c); // 0h: issues and devices read
+  t += 3_600_000;
+  const plain: ZoomRoomsClient = { ...client, getRoom: async (id) => ({ id }) };
+  await call(await connect(plain, { snapshots: store, source: "zoom", account: "acct", ...clock })); // 1h: devices only
+  t += 3_600_000;
+  state.failDetail.add("r2");
+  await call(c); // 2h: detail read fails
+  t += 3_600_000;
+  state.failDetail.delete("r2");
+  state.issues = { r2: [] };
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /Room Two: devices compared with their last successful reading, from 2 hours ago/, text);
+  assert.doesNotMatch(text, /issues and devices compared with their last successful reading/, text);
+  assert.match(text, /Issue closed: Microphone offline \(still open when issues were last read, 3 hours ago\)/, text);
+  assert.match(text, /Room Two: issues compared with their last reading, from 3 hours ago/, text);
+});
+
+test("with no issue change, an old issues reading adds no issues note", async () => {
+  const { client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  const clock = { now: () => t };
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", ...clock });
+  await call(c);
+  t += 3_600_000;
+  const plain: ZoomRoomsClient = { ...client, getRoom: async (id) => ({ id }) };
+  await call(await connect(plain, { snapshots: store, source: "zoom", account: "acct", ...clock }));
+  t += 3_600_000;
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /issues compared with their last reading/, text);
 });
 
 test("issues read in the last check are compared without an age", async () => {
