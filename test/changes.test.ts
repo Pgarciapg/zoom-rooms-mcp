@@ -576,6 +576,15 @@ test("issues read now after a reading with no issues list say the last reading l
   assert.match(text, /Open issues for Room Two \(open now: Microphone offline\): read this time, but the last reading had no issues list, so there was nothing to compare them with/, text);
   assert.doesNotMatch(text, /compared from the next check/, text);
   assert.doesNotMatch(text, /gives no issues list/, text);
+  // Rooms with nothing open share one line (Sonnet review of 0632c22).
+  const { state: st2, client: cl2 } = fakeAccount();
+  st2.issues = {};
+  st2.rooms.push({ id: "r3", name: "Room Three", status: "Available", health: "Warning" });
+  const s2 = new MemorySnapshotStore();
+  await call(await connect({ ...cl2, getRoom: async (id: string) => ({ id }) }, { snapshots: s2, source: "zoom", account: "acct", now: () => t }));
+  const t2 = (await call(await connect(cl2, { snapshots: s2, source: "zoom", account: "acct", now: () => t + 60_000 }))).content[0]!.text;
+  assert.match(t2, /Open issues for 2 rooms: none open now, but the last reading had no issues list/, t2);
+  assert.doesNotMatch(t2, /Open issues for Room (Two|Three)/, t2);
 });
 
 // Codex review of adc74bd: a first reading with everything online and no issues list still says issues were not read.

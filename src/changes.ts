@@ -564,6 +564,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const issuesUnread: string[] = [];
   // Issues read now but not at the last reading: nothing to compare them with yet (Codex review of 851a461).
   const issuesUnreadBefore: string[] = [];
+  const issuesNoneBefore: string[] = [];
   const notCompared = [...reading.couldNotCheck, ...reading.skippedDetail.map((n) => `${n}: past the ${DETAIL_LIMIT}-room detail limit, so its issues and devices were not compared`)];
   if (!previous) {
     // Same-named rooms carry their id here too (Codex review, 11/30).
@@ -735,7 +736,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // One line for all such rooms, not one per room per check (Sonnet review, 11/25): on a live account it is all of them.
     if (detailNow.issuesRead === false) issuesUnread.push(nm);
     // Named with what is open, so a first issues list never hides an open issue (Codex review of 207254c).
-    else if (detailWas.issuesRead === false) issuesUnreadBefore.push(`${nm}${detailNow.issues.length ? ` (open now: ${detailNow.issues.slice(0, 5).join("; ")}${detailNow.issues.length > 5 ? `; and ${detailNow.issues.length - 5} more` : ""})` : " (none open now)"}`);
+    else if (detailWas.issuesRead === false && detailNow.issues.length) issuesUnreadBefore.push(`${nm} (open now: ${detailNow.issues.slice(0, 5).join("; ")}${detailNow.issues.length > 5 ? `; and ${detailNow.issues.length - 5} more` : ""})`);
+    // Rooms with nothing open are one line together, never one each (Sonnet review of 0632c22).
+    else if (detailWas.issuesRead === false) issuesNoneBefore.push(nm);
     else {
       const wasKeys = new Set(detailWas.issues.map(issueKey));
       const nowKeys = new Set(detailNow.issues.map(issueKey));
@@ -784,6 +787,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   // One line per room, each with what is open; no promise about the next check, which a call that does not save
   // would break (Codex review of 207254c).
   for (const r of issuesUnreadBefore) notCompared.push(`Open issues for ${r}: read this time, but the last reading had no issues list, so there was nothing to compare them with`);
+  if (issuesNoneBefore.length) notCompared.push(`Open issues for ${issuesNoneBefore.length === 1 ? issuesNoneBefore[0] : `${issuesNoneBefore.length} rooms`}: none open now, but the last reading had no issues list, so any that closed since could not be told`);
   // "Since the last check" is the latest reading; rooms kept from an older check (a partial list) say how old theirs is.
   times.sort();
   // The newest reading compared, whatever the room order (a carried-over status keeps an older time; Codex, 11/30).
