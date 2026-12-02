@@ -328,7 +328,8 @@ test("two offline rooms with no known location are not called local", async () =
 
 test("one offline room with no known location still reads as local", async () => {
   const rows = [{ id: "a", name: "A", status: "Offline", health: "Critical" }, row("b", "Available", "Warning")];
-  const d = await diagnoseRooms(account(rows, { b: detail("b") }, { a: ok, b: ok }), NOW);
+  // A's profile is read and has no location; a failed read would rightly keep "looks local" off (Codex, b47518f).
+  const d = await diagnoseRooms(account(rows, { a: detail("a"), b: detail("b") }, { a: ok, b: ok }), NOW);
   assert.doesNotMatch(d.summary, /no known location/, d.summary);
   assert.match(d.summary, /each problem looks local/, d.summary);
 });
@@ -443,4 +444,14 @@ test("a failed probe or a partial room list keeps the summary from calling each 
   // The same lone room on a complete list still reads as local.
   const whole = await diagnoseRooms(account(one, { a: detail("a") }, { a: ok }), NOW);
   assert.match(whole.summary, /each problem looks local/, whole.summary);
+});
+
+// Codex review of b47518f: a null list entry, a Pending room with no health, or unread alerts keep "looks local" off.
+test("anything not read keeps the summary from calling each problem local", async () => {
+  const a = { id: "a", name: "A", status: "Offline", health: "Critical" };
+  const nul = await diagnoseRooms(account([a], { a: detail("a") }, { a: ok }, { listRooms: async () => ({ rooms: [a, null] }) }), NOW);
+  assert.match(nul.summary, /1 entry could not be read/, nul.summary);
+  assert.doesNotMatch(nul.summary, /each problem looks local/, nul.summary);
+  const pending = await diagnoseRooms(account([a, { id: "p", name: "P", status: "Pending" }], { a: detail("a"), p: detail("p") }, { a: ok, p: ok }), NOW);
+  assert.doesNotMatch(pending.summary, /each problem looks local/, pending.summary);
 });
