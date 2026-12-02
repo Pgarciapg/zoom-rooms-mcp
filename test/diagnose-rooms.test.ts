@@ -455,3 +455,14 @@ test("anything not read keeps the summary from calling each problem local", asyn
   const pending = await diagnoseRooms(account([a, { id: "p", name: "P", status: "Pending" }], { a: detail("a"), p: detail("p") }, { a: ok, p: ok }), NOW);
   assert.doesNotMatch(pending.summary, /each problem looks local/, pending.summary);
 });
+
+// Codex review of e602f38: an empty profile, or one with no issues list, keeps "looks local" off and says why.
+test("an offline room with an empty profile or no issues list is not called local", async () => {
+  const a = { id: "a", name: "A", status: "Offline", health: "Critical" };
+  const empty = await diagnoseRooms(account([a], {}, { a: ok }, { getRoom: async () => null as any }), NOW);
+  assert.match(empty.summary, /A: Room details: Zoom answered with no room profile/, empty.summary);
+  assert.doesNotMatch(empty.summary, /each problem looks local/, empty.summary);
+  const noIssues = await diagnoseRooms(account([a], {}, { a: ok }, { getRoom: async (id: string) => ({ id, name: "A" }) }), NOW);
+  assert.match(noIssues.summary, /A: Open issues: the room detail has no issues list/, noIssues.summary);
+  assert.doesNotMatch(noIssues.summary, /each problem looks local/, noIssues.summary);
+});
