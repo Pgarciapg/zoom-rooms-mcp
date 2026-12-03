@@ -165,7 +165,7 @@ test("a partial list never says \"No problems\" on a place line", async () => {
 test("one room listed in two places is counted once and said", async () => {
   const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Offline"), room("a", "Huddle A", "f2")]));
   assert.equal(a.places.reduce((n, p) => n + p.rooms, 0), 1);
-  assert.ok(a.couldNotCheck.some((c) => c === "Huddle A (Zoom room a): Zoom lists it in 2 places (Building 1, 1st Floor; location f2); it is counted once, under Building 1, 1st Floor."), a.couldNotCheck.join(" | "));
+  assert.ok(a.couldNotCheck.some((c) => c === "Huddle A (Zoom room a): Zoom lists it in 2 places (Building 1, 1st Floor; Building 1, 2nd Floor); it is counted once, under Building 1, 1st Floor."), a.couldNotCheck.join(" | "));
 });
 
 test("long place names are never cut, so two places never read as one", async () => {
@@ -236,4 +236,11 @@ test("worst-first counts each room once: offline+warning room does not outrank o
   const tree = { locations: [{ id: "A", name: "Alpha", type: "floor", parent_location_id: "" }, { id: "B", name: "Beta", type: "floor", parent_location_id: "" }] };
   const a = await locationSummary(fake([room("a1", "A1", "A", "Offline", "Warning"), room("b1", "B1", "B", "Offline"), room("b2", "B2", "B", "Available", "Warning")], { locations: tree }));
   assert.equal(a.places[0]!.name, "Beta");
+});
+
+// Sonnet review of 78e71b7 (12/3).
+test("a room in two places: its problem line names the other place, by name even when that place has no rooms left", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Offline"), room("a", "Huddle A", "f2", "Available", "Critical")]));
+  assert.match(a.summary, /Problems: Huddle A \(offline, critical; Zoom also lists it in Building 1, 2nd Floor\)\./);
+  assert.ok(a.couldNotCheck.some((x) => /Zoom lists it in 2 places \(Building 1, 1st Floor; Building 1, 2nd Floor\)/.test(x)), a.couldNotCheck.join(" | "));
 });

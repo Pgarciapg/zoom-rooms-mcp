@@ -114,8 +114,9 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
       codeRank.set(key, next.code ? rowRank(next) : -1);
       return void rooms.set(key, next);
     }
-    // Two rows for one room in two different places: counted once, in the place of its worse row (so a floor never takes
-    // a failure its own row did not report), and both places are said and never read "No problems" (Codex, 12/3).
+    // Two rows for one room in two different places: counted once, in the place of its worse row, with the room's worst
+    // status and health from any row. Its problem line names the other places, both places are said, and neither reads
+    // "No problems" (Codex and Sonnet reviews, 12/3).
     if (seen.code && next.code && next.code !== seen.code) (moved.get(key) ?? moved.set(key, new Set([seen.code])).get(key)!).add(next.code);
     // A row with no location never moves a room off the floor another row gives it.
     if (!seen.code || (next.code && rowRank(next) > codeRank.get(key)!)) {
@@ -130,6 +131,10 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
   });
 
   const namer = new PlaceNamer(client);
+  // Every place a room is listed in is named from Zoom's location list, even one left with no rooms (Sonnet, 12/3).
+  const placeLabel = new Map<string, string>();
+  for (const codes of moved.values()) for (const c of codes) if (!placeLabel.has(c)) placeLabel.set(c, c ? tidy(await namer.name(c)) || tidy(c) : "no Zoom location");
+  const keyOf = new Map<Room, string>([...rooms].map(([k, r]) => [r, k]));
   const byCode = new Map<string, Room[]>();
   for (const r of rooms.values()) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r]);
 
@@ -153,7 +158,9 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
         // Id-less twins are numbered, so two offline "Nook"s never read the same (Codex review of d5672bd).
         const k = r.id ? 0 : (idless.set(r.name.toLowerCase(), (idless.get(r.name.toLowerCase()) ?? 0) + 1), idless.get(r.name.toLowerCase())!);
         const label = twin ? `${r.name} (${r.id ? `Zoom room ${cleanName(r.id)}` : `no Zoom id, #${k}`})` : r.name;
-        return { id: r.id, name: r.name, text: `${label} (${what})` };
+        const others = [...(moved.get(keyOf.get(r)!) ?? [])].filter((c) => c !== r.code).map((c) => placeLabel.get(c)!);
+        const also = others.length ? `; Zoom also lists it in ${others.join("; ")}` : "";
+        return { id: r.id, name: r.name, text: `${label} (${what}${also})` };
       });
     const place: PlaceSummary = {
       code,
@@ -185,7 +192,7 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
   const unsure = new Set([...moved.values()].flatMap((c) => [...c]));
   for (const [key, codes] of moved) {
     const r = rooms.get(key)!;
-    const names = [...codes].map((c) => places.find((p) => p.code === c)?.name ?? (c ? `location ${tidy(c)}` : "no Zoom location"));
+    const names = [...codes].map((c) => places.find((p) => p.code === c)?.name ?? placeLabel.get(c)!);
     couldNotCheck.push(`${r.name}${r.id ? ` (Zoom room ${tidy(r.id)})` : ""}: Zoom lists it in ${codes.size} places (${names.join("; ")}); it is counted once, under ${places.find((p) => p.code === r.code)?.name ?? names[0]}.`);
   }
   const placeNote = namer.note();
