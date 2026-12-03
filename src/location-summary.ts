@@ -109,6 +109,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   let scope: { name: string; codes: Set<string> } | null = null;
   // The location list only partly read: floors of the place may be missing, so no all-clear (Sonnet review, 12/3).
   let placeGap = false;
+  // Only the location list being partly read (not unplaced rooms) earns the "some floors may be missing" wording.
+  let treeGap = false;
   if (opts.place != null) {
     const squash = (t: string) => tidy(t).toLowerCase();
     const want = squash(opts.place);
@@ -117,7 +119,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     if (!client.listLocations) return answer("This connection cannot read Zoom's location list, so no place can be picked by name. Ask without a place for every place.");
     const codes = [...new Set(rows.map((r) => str(r.location_id)).filter(Boolean))];
     const found = await findPlace(client, (t) => squash(t) === want, codes);
-    placeGap = !!found.problem;
+    placeGap = treeGap = !!found.problem;
     if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
     // An empty location list read fine is "no such place", not a failed read (Codex review of 90cbc50).
     if (!found.read && !found.problem) return answer(`No place called "${tidy(opts.place)}" is in Zoom's location list (it has no locations). Ask without a place to see every place.`);
@@ -126,8 +128,21 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       const each = [...found.places].sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id)).map((p) => `${tidy(p.label)}${p.within ? ` in ${tidy(p.within)}` : ""} (location code ${tidy(p.id)})`);
       return answer(`"${tidy(opts.place)}" matches more than one place (${each.join("; ")}). Say which one by its location code.`);
     }
-    if (!found.places.length)
-      return answer(`No place called "${tidy(opts.place)}" has rooms in ${gaps ? "the part of Zoom's room list that could be read" : "Zoom's room list"}. Ask without a place to see every place.${couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : ""}`);
+    if (!found.places.length) {
+      // Rooms with no location, or one the location list does not place, may still be in it: said (Sonnet review, 12/3).
+      const named = new PlaceNamer(client);
+      let loose = 0;
+      for (const r of rows) {
+        const c = str(r.location_id);
+        if (!c) loose++;
+        else {
+          const l = await named.lookup(c);
+          if (l.issue === "missing" || l.issue === "partial") loose++;
+        }
+      }
+      if (loose) couldNotCheck.push(`${plural(loose, "room")} ${loose === 1 ? "has" : "have"} no Zoom location or one Zoom's location list does not place, so ${loose === 1 ? "it" : "they"} may be in "${tidy(opts.place)}"; ask without a place to see ${loose === 1 ? "it" : "them"}.`);
+      return answer(`No place called "${tidy(opts.place)}" has rooms in ${gaps ? "the part of Zoom's room list that could be read" : "Zoom's room list"}${loose ? ` that Zoom places, but ${plural(loose, "room")} could be anywhere (see below)` : ""}. Ask without a place to see every place.${couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : ""}`);
+    }
     scope = { name: tidy(found.places[0]!.label), codes: new Set(found.places[0]!.codes) };
   }
 
@@ -272,7 +287,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   const counts = (p: { inMeeting: number; available: number; offline: number; unknownStatus: number }) =>
     [p.inMeeting && `${p.inMeeting} in a meeting`, p.available && `${p.available} available`, p.offline && `${p.offline} offline`, p.unknownStatus && `${p.unknownStatus} status unknown`].filter(Boolean).join(", ");
 
-  const where = `${scope ? ` in ${scope.name}` : ""}${gaps ? `${scope ? "," : ""} in the part of Zoom's room list that could be read` : ""}${placeGap ? " (Zoom's location list was only partly read, so some of its floors may be missing)" : ""}`;
+  const where = `${scope ? ` in ${scope.name}` : ""}${gaps ? `${scope ? "," : ""} in the part of Zoom's room list that could be read` : ""}${treeGap ? " (Zoom's location list was only partly read, so some of its floors may be missing)" : ""}`;
   const movedHere = [...moved.values()].filter(inScope).length;
   if (!places.length && scope && movedHere) {
     // Its only room is counted in another place it is also listed in: never a bare "no rooms" (Sonnet review, 12/3).

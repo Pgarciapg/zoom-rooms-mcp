@@ -353,3 +353,16 @@ test("place: an empty location list read fine says no such place, not a failed r
   const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: { locations: [] } }), { place: "Building 1" });
   assert.match(a.summary, /^No place called "Building 1" is in Zoom's location list/);
 });
+
+// Sonnet review of ffedc91 (12/3).
+test("place: no placed rooms, but an offline room with no location: hedged, never a flat no", async () => {
+  const a = await locationSummary(fake([room("a", "A", "", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.match(a.summary, /^No place called "Building 1" has rooms in Zoom's room list that Zoom places, but 1 room could be anywhere \(see below\)\./);
+  assert.ok(a.couldNotCheck.some((x) => /may be in "Building 1"/.test(x)));
+});
+
+test("place: unplaced rooms never claim the location list was partly read", async () => {
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("b", "B", "")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.doesNotMatch(a.summary, /only partly read/);
+  assert.doesNotMatch(a.summary, /No place has a problem/);
+});
