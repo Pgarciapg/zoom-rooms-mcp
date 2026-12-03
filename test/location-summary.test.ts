@@ -336,3 +336,20 @@ test("place: its only room counted elsewhere is never a bare \"no rooms\"", asyn
   const a = await locationSummary(fake([room("a", "A", "f1"), room("a", "A", "g1", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
   assert.match(a.summary, /^No room is counted in Building 1: Zoom also lists a room here, counted in another place/);
 });
+
+// Codex review of 90cbc50 (12/3).
+test("place: an offline room Zoom does not place anywhere blocks the all-clear and is said", async () => {
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("z", "Z", "zz", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.doesNotMatch(a.summary, /No place has a problem|No problems\./);
+  assert.ok(a.couldNotCheck.some((x) => /^1 room has no Zoom location or one Zoom's location list does not place, so it may be in Building 1 \(1 of them offline or unhealthy\)/.test(x)), a.couldNotCheck.join(" | "));
+});
+
+test("place: a room with no Zoom location also blocks the all-clear", async () => {
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("z", "Z", "")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.doesNotMatch(a.summary, /No place has a problem/);
+});
+
+test("place: an empty location list read fine says no such place, not a failed read", async () => {
+  const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: { locations: [] } }), { place: "Building 1" });
+  assert.match(a.summary, /^No place called "Building 1" is in Zoom's location list/);
+});

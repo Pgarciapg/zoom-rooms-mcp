@@ -119,6 +119,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const found = await findPlace(client, (t) => squash(t) === want, codes);
     placeGap = !!found.problem;
     if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
+    // An empty location list read fine is "no such place", not a failed read (Codex review of 90cbc50).
+    if (!found.read && !found.problem) return answer(`No place called "${tidy(opts.place)}" is in Zoom's location list (it has no locations). Ask without a place to see every place.`);
     if (!found.read) return answer(`Zoom's location list could not be read, so "${tidy(opts.place)}" can't be found. Ask without a place for every place.`);
     if (found.places.length > 1) {
       const each = [...found.places].sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id)).map((p) => `${tidy(p.label)}${p.within ? ` in ${tidy(p.within)}` : ""} (location code ${tidy(p.id)})`);
@@ -169,10 +171,14 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   for (const r of rooms.values()) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r]);
 
   const places: PlaceSummary[] = [];
+  const unplaced = new Set<string>();
   const hardCount = new Map<PlaceSummary, number>();
   const softCount = new Map<PlaceSummary, number>();
   for (const [code, list] of byCode) {
-    const name = code ? tidy(await namer.name(code)) || tidy(code) : "No Zoom location";
+    const label = code ? await namer.lookup(code) : null;
+    const name = label ? tidy(label.text) || tidy(code) : "No Zoom location";
+    // No location, or one Zoom's location list does not place: such rooms could be anywhere, even in a picked place.
+    if (!code || label?.issue === "missing" || label?.issue === "partial") unplaced.add(code);
     const n = (f: (r: Room) => boolean) => list.filter(f).length;
     const severity = (r: Room) => (r.status === "offline" || r.health === "critical" ? 2 : r.health === "warning" ? 1 : 0);
     const nameCount = new Map<string, number>();
@@ -235,7 +241,17 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       x.text += `${others.length ? `; Zoom also lists it in ${others.map(labelOf).join("; ")}` : ""})`;
     }
   // With a place, only its floors are shown; a room listed both inside and outside it is still said.
-  if (scope) for (let i = places.length - 1; i >= 0; i--) if (!scope.codes.has(places[i]!.code)) places.splice(i, 1);
+  // Rooms outside the place that Zoom does not place anywhere may still be in it: said, and no all-clear (Codex, 12/3).
+  if (scope) {
+    const maybe = places.filter((p) => !scope!.codes.has(p.code) && unplaced.has(p.code));
+    if (maybe.length) {
+      placeGap = true;
+      const n = maybe.reduce((k, p) => k + p.rooms, 0);
+      const bad = maybe.reduce((k, p) => k + p.problems.length, 0);
+      couldNotCheck.push(`${plural(n, "room")} ${n === 1 ? "has" : "have"} no Zoom location or one Zoom's location list does not place, so ${n === 1 ? "it" : "they"} may be in ${scope.name}${bad ? ` (${bad} of them offline or unhealthy)` : ""}; ask without a place to see ${n === 1 ? "it" : "them"}.`);
+    }
+    for (let i = places.length - 1; i >= 0; i--) if (!scope.codes.has(places[i]!.code)) places.splice(i, 1);
+  }
   const inScope = (codes: Set<string>) => !scope || [...codes].some((c) => scope!.codes.has(c));
   const unsure = new Set([...moved.values()].filter(inScope).flatMap((c) => [...c]));
   for (const [key, codes] of moved) {
