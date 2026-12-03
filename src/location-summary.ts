@@ -5,7 +5,7 @@
 // could not be read, or while Zoom gives no health for some rooms (Zoom's documented room list often has none).
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName } from "./move-to.ts";
-import { PlaceNamer } from "./locations.ts";
+import { findPlace, PlaceNamer } from "./locations.ts";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -80,7 +80,7 @@ interface Room {
   healthText: string;
 }
 
-export const locationSummary = async (client: ZoomRoomsClient): Promise<LocationSummaryAnswer> => {
+export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null } = {}): Promise<LocationSummaryAnswer> => {
   const couldNotCheck: string[] = [];
   let rows: Record<string, unknown>[];
   let partial = false;
@@ -103,6 +103,28 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
     return { summary: `Could not read the room list, so no place can be summed up: ${reason}.`, view: "locations", places: [], couldNotCheck: [`Room list: ${reason}`] };
   }
   const gaps = couldNotCheck.length > 0;
+
+  // One building or campus only (12/3): a place by its Zoom location name or code, with every floor under it, matched
+  // like find_free_room's "near". Several places by that name: ask which. None: say so, never fall back to everything.
+  let scope: { name: string; codes: Set<string> } | null = null;
+  if (opts.place != null) {
+    const squash = (t: string) => tidy(t).toLowerCase();
+    const want = squash(opts.place);
+    const answer = (summary: string) => ({ summary, view: "locations" as const, places: [], couldNotCheck });
+    if (!want) return answer("The place is blank. Give a building, floor or campus by its Zoom location name, or ask without one for every place.");
+    if (!client.listLocations) return answer("This connection cannot read Zoom's location list, so no place can be picked by name. Ask without a place for every place.");
+    const codes = [...new Set(rows.map((r) => str(r.location_id)).filter(Boolean))];
+    const found = await findPlace(client, (t) => squash(t) === want, codes);
+    if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
+    if (!found.read) return answer(`Zoom's location list could not be read, so "${tidy(opts.place)}" can't be found. Ask without a place for every place.`);
+    if (found.places.length > 1) {
+      const each = [...found.places].sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id)).map((p) => `${tidy(p.label)}${p.within ? ` in ${tidy(p.within)}` : ""} (location code ${tidy(p.id)})`);
+      return answer(`"${tidy(opts.place)}" matches more than one place (${each.join("; ")}). Say which one by its location code.`);
+    }
+    if (!found.places.length)
+      return answer(`No place called "${tidy(opts.place)}" has rooms in ${gaps ? "the part of Zoom's room list that could be read" : "Zoom's room list"}. Ask without a place to see every place.${couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : ""}`);
+    scope = { name: tidy(found.places[0]!.label), codes: new Set(found.places[0]!.codes) };
+  }
 
   // One room per Zoom id (its worse row); a room with no id is its own room.
   const rooms = new Map<string, Room>();
@@ -209,8 +231,12 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
       const others = alsoIn.get(x) ?? [];
       x.text += `${others.length ? `; Zoom also lists it in ${others.map(labelOf).join("; ")}` : ""})`;
     }
-  const unsure = new Set([...moved.values()].flatMap((c) => [...c]));
+  // With a place, only its floors are shown; a room listed both inside and outside it is still said.
+  if (scope) for (let i = places.length - 1; i >= 0; i--) if (!scope.codes.has(places[i]!.code)) places.splice(i, 1);
+  const inScope = (codes: Set<string>) => !scope || [...codes].some((c) => scope!.codes.has(c));
+  const unsure = new Set([...moved.values()].filter(inScope).flatMap((c) => [...c]));
   for (const [key, codes] of moved) {
+    if (!inScope(codes)) continue;
     const r = rooms.get(key)!;
     const names = [...codes].map(labelOf);
     couldNotCheck.push(`${r.name}${r.id ? ` (Zoom room ${tidy(r.id)})` : ""}: Zoom lists it in ${codes.size} places (${names.join("; ")}); it is counted once, under ${labelOf(r.code)}.`);
@@ -227,7 +253,7 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
   const counts = (p: { inMeeting: number; available: number; offline: number; unknownStatus: number }) =>
     [p.inMeeting && `${p.inMeeting} in a meeting`, p.available && `${p.available} available`, p.offline && `${p.offline} offline`, p.unknownStatus && `${p.unknownStatus} status unknown`].filter(Boolean).join(", ");
 
-  const where = gaps ? " in the part of Zoom's room list that could be read" : "";
+  const where = `${scope ? ` in ${scope.name}` : ""}${gaps ? `${scope ? "," : ""} in the part of Zoom's room list that could be read` : ""}`;
   if (!places.length) {
     const summary = `No rooms${where || " are in Zoom's room list"}.${couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : ""}`;
     return { summary, view: "locations", places, couldNotCheck };

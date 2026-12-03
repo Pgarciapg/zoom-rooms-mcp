@@ -292,13 +292,15 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "rooms_by_location",
     {
       title: "Zoom Rooms by building and floor",
-      description: `How the rooms in each Zoom location (building, floor) are doing, in one answer: per place, how many rooms, how many are in a meeting, available, offline or of unknown status, and which rooms have problems (offline, or Critical or Warning health), worst place first. Reads only Zoom's room list and location names, no room details or devices. Rooms with no Zoom location are grouped apart. It never says "no problems" while part of the list could not be read or Zoom gives no health for some rooms${note}.`,
-      inputSchema: {},
+      description: `How the rooms in each Zoom location (building, floor) are doing, in one answer: per place, how many rooms, how many are in a meeting, available, offline or of unknown status, and which rooms have problems (offline, or Critical or Warning health), worst place first. Reads only Zoom's room list and location names, no room details or devices. Rooms with no Zoom location are grouped apart. Pass place (a building, floor or campus by its Zoom location name or code) to see only the floors under it. It never says "no problems" while part of the list could not be read or Zoom gives no health for some rooms${note}.`,
+      inputSchema: {
+        place: z.string().min(1).max(200).optional().describe('Only this place and the floors under it, by its Zoom location name or code, like "Building 1"'),
+      },
       annotations: READ_ONLY,
     },
-    inTime(budget, async (_args: unknown, _late, startedAt) => {
+    inTime(budget, async ({ place }: { place?: string }, _late, startedAt) => {
       try {
-        const result = await locationSummary(zoomFor(startedAt));
+        const result = await locationSummary(zoomFor(startedAt), { place });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);

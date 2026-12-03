@@ -259,3 +259,67 @@ test("an alternate place with no rooms left never shares a label with a counted 
   const inner = note.match(/places \((.*)\); it is counted/)![1]!.split("; ");
   assert.equal(new Set(inner.map((x) => x.toLowerCase())).size, 2, note);
 });
+
+// place (12/3): one building or campus only.
+const CAMPUS = {
+  locations: [
+    { id: "b1", name: "Building 1", type: "building", parent_location_id: "" },
+    { id: "b2", name: "Building 2", type: "building", parent_location_id: "" },
+    { id: "f1", name: "1st Floor", type: "floor", parent_location_id: "b1" },
+    { id: "f2", name: "2nd Floor", type: "floor", parent_location_id: "b1" },
+    { id: "g1", name: "1st Floor", type: "floor", parent_location_id: "b2" },
+  ],
+};
+const CAMPUS_ROOMS = [room("a", "A", "f1"), room("b", "B", "f2", "Offline"), room("c", "C", "g1", "Offline", "Critical")];
+
+test("place: only the floors under that building", async () => {
+  const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: CAMPUS }), { place: "building 1" });
+  assert.deepEqual(a.places.map((p) => p.code).sort(), ["f1", "f2"]);
+  assert.match(a.summary, /^2 rooms in 2 places in Building 1\. 1 place has a problem: Building 1, 2nd Floor\./);
+  assert.doesNotMatch(a.summary, /Building 2/);
+});
+
+test("place: a name two places share asks which, by code", async () => {
+  const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: CAMPUS }), { place: "1st Floor" });
+  assert.deepEqual(a.places, []);
+  assert.match(a.summary, /matches more than one place .*location code f1.*location code g1/);
+});
+
+test("place: an unknown place says so and never falls back to every place", async () => {
+  const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: CAMPUS }), { place: "Building 9" });
+  assert.deepEqual(a.places, []);
+  assert.match(a.summary, /^No place called "Building 9" has rooms in Zoom's room list\./);
+});
+
+test("place: no location list means no place can be picked", async () => {
+  const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: null }), { place: "Building 1" });
+  assert.deepEqual(a.places, []);
+  assert.match(a.summary, /cannot read Zoom's location list/);
+});
+
+test("place: a blank place is refused", async () => {
+  const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: CAMPUS }), { place: "   " });
+  assert.match(a.summary, /^The place is blank\./);
+});
+
+test("place: a partial list is said in the head", async () => {
+  const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: CAMPUS, more: true }), { place: "Building 1" });
+  assert.match(a.summary, /^2 rooms in 2 places in Building 1, in the part of Zoom's room list that could be read\./);
+});
+
+test("place: a room listed inside and outside the place is still said", async () => {
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("a", "A", "g1", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.ok(a.couldNotCheck.some((x) => /Zoom lists it in 2 places/.test(x)), a.couldNotCheck.join(" | "));
+  assert.doesNotMatch(a.summary, /No place has a problem/);
+});
+
+test("place over MCP: demo Building 2", async () => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source: "demo", cardHtml: null });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await server.connect(x);
+  const client = new Client({ name: "t", version: "0" });
+  await client.connect(y);
+  const res: any = await client.callTool({ name: "rooms_by_location", arguments: { place: "Building 2" } });
+  assert.match(res.content[0].text, /^7 rooms in 2 places in Main Campus, Building 2\. No place has a problem\./);
+  await client.close();
+});
