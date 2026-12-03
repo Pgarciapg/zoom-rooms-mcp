@@ -154,3 +154,35 @@ test("served over MCP, read-only", async () => {
   assert.equal(res.structuredContent.source, "demo");
   await client.close();
 });
+
+// Sonnet review of 746e168 (12/3).
+test("a partial list never says \"No problems\" on a place line", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1")], { more: true }));
+  assert.doesNotMatch(a.summary, /No problems\./);
+  assert.match(a.summary, /- Building 1, 1st Floor: 1 room: 1 available\. No offline or unhealthy room found\./);
+});
+
+test("one room listed in two places is counted once and said", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Offline"), room("a", "Huddle A", "f2")]));
+  assert.equal(a.places.reduce((n, p) => n + p.rooms, 0), 1);
+  assert.ok(a.couldNotCheck.some((c) => c === "Huddle A (Zoom room a): Zoom lists it in 2 places (Building 1, 1st Floor; location f2); it is counted once, under Building 1, 1st Floor."), a.couldNotCheck.join(" | "));
+});
+
+test("long place names are never cut, so two places never read as one", async () => {
+  const long = "X".repeat(70);
+  const tree = { locations: [{ id: "p1", name: long, type: "floor", parent_location_id: "" }, { id: "p2", name: long, type: "floor", parent_location_id: "" }] };
+  const a = await locationSummary(fake([room("a", "A", "p1"), room("b", "B", "p2")], { locations: tree }));
+  assert.equal(new Set(a.places.map((p) => p.name)).size, 2);
+  assert.ok(a.places.every((p) => p.name.includes("location p")));
+});
+
+test("a place literally named \"No Zoom location\" never reads like rooms with no location", async () => {
+  const tree = { locations: [{ id: "nz", name: "No Zoom location", type: "floor", parent_location_id: "" }] };
+  const a = await locationSummary(fake([room("a", "A", "nz"), room("b", "B", "")], { locations: tree }));
+  assert.equal(new Set(a.places.map((p) => p.name)).size, 2);
+});
+
+test("a health word Zoom gives is shown as given, never relabelled", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Available", "Unknown")]));
+  assert.match(a.summary, /Problems: Huddle A \(unknown\)\./);
+});

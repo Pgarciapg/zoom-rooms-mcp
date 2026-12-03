@@ -9,6 +9,8 @@ import { PlaceNamer } from "./locations.ts";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+/** Control characters out, but never cut: a cut place name can make two places read as one (Sonnet review, 12/3). */
+const tidy = (n: string) => n.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** How many problem rooms a place names before "and N more". */
@@ -66,6 +68,8 @@ interface Room {
   code: string;
   status: Status;
   health: Health;
+  /** Zoom's own health word, shown as given ("Unknown" is never relabelled "warning"). */
+  healthText: string;
 }
 
 export const locationSummary = async (client: ZoomRoomsClient): Promise<LocationSummaryAnswer> => {
@@ -89,16 +93,22 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
 
   // One room per Zoom id (its worse row); a room with no id is its own room.
   const rooms = new Map<string, Room>();
+  const moved = new Map<string, Set<string>>();
   rows.forEach((r, i) => {
     const id = str(r.id) || str(r.room_id);
     const key = id || `\u0000no-id-${i}`;
-    const next: Room = { id, name: cleanName(str(r.name)) || cleanName(id) || "Unnamed room", code: str(r.location_id), status: statusOf(r), health: healthOf(r) };
+    const next: Room = { id, name: cleanName(str(r.name)) || cleanName(id) || "Unnamed room", code: str(r.location_id), status: statusOf(r), health: healthOf(r), healthText: tidy(str(r.health)).toLowerCase().slice(0, 40) };
     const seen = rooms.get(key);
     if (!seen) return void rooms.set(key, next);
     if (STATUS_RANK[next.status] > STATUS_RANK[seen.status]) seen.status = next.status;
-    if (HEALTH_RANK[next.health] > HEALTH_RANK[seen.health]) seen.health = next.health;
+    if (HEALTH_RANK[next.health] > HEALTH_RANK[seen.health]) {
+      seen.health = next.health;
+      seen.healthText = next.healthText;
+    }
     // A row with no location never moves a room off the floor another row gives it.
     if (!seen.code) seen.code = next.code;
+    // Two rows for one room in two different places: counted once, where the first row puts it, and said (Sonnet review, 12/3).
+    else if (next.code && next.code !== seen.code) (moved.get(key) ?? moved.set(key, new Set([seen.code])).get(key)!).add(next.code);
   });
 
   const namer = new PlaceNamer(client);
@@ -108,14 +118,14 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
   const places: PlaceSummary[] = [];
   const hardCount = new Map<PlaceSummary, number>();
   for (const [code, list] of byCode) {
-    const name = code ? cleanName(await namer.name(code)) || cleanName(code) : "No Zoom location";
+    const name = code ? tidy(await namer.name(code)) || tidy(code) : "No Zoom location";
     const n = (f: (r: Room) => boolean) => list.filter(f).length;
     const severity = (r: Room) => (r.status === "offline" || r.health === "critical" ? 2 : r.health === "warning" ? 1 : 0);
     const problems = list
       .filter((r) => severity(r) > 0)
       .sort((a, b) => severity(b) - severity(a) || a.name.localeCompare(b.name, undefined, { numeric: true }))
       .map((r) => {
-        const what = [r.status === "offline" && "offline", r.health !== "healthy" && r.health !== "none" && r.health].filter(Boolean).join(", ");
+        const what = [r.status === "offline" && "offline", r.health !== "healthy" && r.health !== "none" && r.healthText].filter(Boolean).join(", ");
         // Two problem rooms with one name in the same place: add the Zoom id so they never read as one.
         const twin = list.filter((x) => x.name.toLowerCase() === r.name.toLowerCase()).length > 1;
         const label = twin ? `${r.name} (Zoom room ${cleanName(r.id) || "with no id"})` : r.name;
@@ -136,6 +146,14 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
     };
     places.push(place);
     hardCount.set(place, n((r) => severity(r) === 2));
+  }
+  // Two places that still read the same (a location literally named "No Zoom location", or names PlaceNamer could
+  // not tell apart) get their code, so no two lines look like one place (Sonnet review, 12/3).
+  for (const p of places) if (places.some((q) => q !== p && q.name.toLowerCase() === p.name.toLowerCase())) p.name = `${p.name} (${p.code ? `location ${tidy(p.code)}` : "no Zoom location"})`;
+  for (const [key, codes] of moved) {
+    const r = rooms.get(key)!;
+    const names = [...codes].map((c) => places.find((p) => p.code === c)?.name ?? (c ? `location ${tidy(c)}` : "no Zoom location"));
+    couldNotCheck.push(`${r.name}${r.id ? ` (Zoom room ${tidy(r.id)})` : ""}: Zoom lists it in ${codes.size} places (${names.join("; ")}); it is counted once, under ${names[0]}.`);
   }
   const placeNote = namer.note();
   if (placeNote) couldNotCheck.push(placeNote);
@@ -170,8 +188,8 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
     const health = p.noHealth ? `; no health from Zoom for ${p.noHealth}` : "";
     const shown = p.problems.slice(0, NAMED_PROBLEMS).map((x) => x.text);
     const more = p.problems.length > shown.length ? ` and ${p.problems.length - shown.length} more` : "";
-    // "No problems" only when every room here has a known status and health.
-    const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : p.noHealth || p.unknownStatus ? " No offline or unhealthy room found." : " No problems.";
+    // "No problems" only when the whole list was read and every room here has a known status and health (Sonnet review, 12/3).
+    const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || p.noHealth || p.unknownStatus ? " No offline or unhealthy room found." : " No problems.";
     return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}`;
   });
   const out = [head, "", ...lines];
