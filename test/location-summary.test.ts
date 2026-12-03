@@ -383,6 +383,8 @@ test("place: an unnamed floor with a missing parent may be in the place", async 
   const tree = { locations: [...CAMPUS.locations, { id: "u", name: "", type: "floor", parent_location_id: "gone" }] };
   const a = await locationSummary(fake([room("a", "A", "f1"), room("u1", "U", "u", "Offline")], { locations: tree }), { place: "Building 1" });
   assert.doesNotMatch(a.summary, /No place has a problem/);
+  // The reader is told why, not only spared the all-clear (Codex review of a9ee2a6).
+  assert.ok(a.couldNotCheck.some((x) => /^1 room has no Zoom location or one Zoom's location list does not place, so it may be in Building 1 \(1 of them offline or unhealthy\)/.test(x)), a.couldNotCheck.join(" | "));
 });
 
 test("place: a filtered-out code is never said to be shown as its code", async () => {
