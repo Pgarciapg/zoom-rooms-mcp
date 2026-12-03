@@ -351,7 +351,7 @@ test("place: a room with no Zoom location also blocks the all-clear", async () =
 
 test("place: an empty location list read fine says no such place, not a failed read", async () => {
   const a = await locationSummary(fake(CAMPUS_ROOMS, { locations: { locations: [] } }), { place: "Building 1" });
-  assert.match(a.summary, /^No place called "Building 1" is in Zoom's location list/);
+  assert.match(a.summary, /^No place called "Building 1" has rooms in Zoom's room list that Zoom places, but 3 rooms could be anywhere/);
 });
 
 // Sonnet review of ffedc91 (12/3).
@@ -365,4 +365,27 @@ test("place: unplaced rooms never claim the location list was partly read", asyn
   const a = await locationSummary(fake([room("a", "A", "f1"), room("b", "B", "")], { locations: CAMPUS }), { place: "Building 1" });
   assert.doesNotMatch(a.summary, /only partly read/);
   assert.doesNotMatch(a.summary, /No place has a problem/);
+});
+
+// Codex review of c3b83da (12/3).
+test("place: a room Zoom lists twice at one unknown code is one unplaced room", async () => {
+  const a = await locationSummary(fake([room("z", "Z", "zz", "Offline"), room("z", "Z", "zz", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.match(a.summary, /but 1 room could be anywhere/);
+});
+
+test("place: a room counted in Building 2 but also listed at an unknown code blocks Building 1's all-clear", async () => {
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("z", "Z", "g1", "Offline"), room("z", "Z", "zz", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.doesNotMatch(a.summary, /No place has a problem|No problems\./);
+  assert.ok(a.couldNotCheck.some((x) => /may be in Building 1 \(1 of them offline or unhealthy\)/.test(x)), a.couldNotCheck.join(" | "));
+});
+
+test("place: an unnamed floor with a missing parent may be in the place", async () => {
+  const tree = { locations: [...CAMPUS.locations, { id: "u", name: "", type: "floor", parent_location_id: "gone" }] };
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("u1", "U", "u", "Offline")], { locations: tree }), { place: "Building 1" });
+  assert.doesNotMatch(a.summary, /No place has a problem/);
+});
+
+test("place: a filtered-out code is never said to be shown as its code", async () => {
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("z", "Z", "zz", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.ok(!a.couldNotCheck.some((x) => /^Place names:/.test(x)), a.couldNotCheck.join(" | "));
 });
