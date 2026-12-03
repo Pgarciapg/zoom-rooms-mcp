@@ -21,7 +21,10 @@ type Health = "critical" | "warning" | "other" | "healthy" | "none";
 /** Worse first: a room Zoom lists twice keeps its worse row, like the other tools. */
 const STATUS_RANK: Record<Status, number> = { offline: 3, unknown: 2, in_meeting: 1, available: 0 };
 const HEALTH_RANK: Record<Health, number> = { critical: 4, warning: 3, other: 2, healthy: 1, none: 0 };
-const rowRank = (r: { status: Status; health: Health }) => STATUS_RANK[r.status] * 10 + HEALTH_RANK[r.health];
+/** How bad one row is: a reported problem (offline or Critical, then Warning) first, so a busy healthy row never outranks
+ * a Critical one (Codex review of 65abedd); then status, then health. */
+const rowSeverity = (r: { status: Status; health: Health }) => (r.status === "offline" || r.health === "critical" ? 2 : r.health === "warning" ? 1 : 0);
+const rowRank = (r: { status: Status; health: Health }) => rowSeverity(r) * 100 + STATUS_RANK[r.status] * 10 + HEALTH_RANK[r.health];
 
 const statusOf = (r: Record<string, unknown>): Status => {
   const s = str(r.status).toLowerCase().replace(/[\s_-]+/g, "");
@@ -134,6 +137,8 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
   // Every place a room is listed in is named from Zoom's location list, even one left with no rooms (Sonnet, 12/3).
   const placeLabel = new Map<string, string>();
   for (const codes of moved.values()) for (const c of codes) if (!placeLabel.has(c)) placeLabel.set(c, c ? tidy(await namer.name(c)) || tidy(c) : "no Zoom location");
+  /** Each problem line's other places, closed once place labels are final. */
+  const alsoIn = new Map<object, string[]>();
   const keyOf = new Map<Room, string>([...rooms].map(([k, r]) => [r, k]));
   const byCode = new Map<string, Room[]>();
   for (const r of rooms.values()) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r]);
@@ -158,9 +163,10 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
         // Id-less twins are numbered, so two offline "Nook"s never read the same (Codex review of d5672bd).
         const k = r.id ? 0 : (idless.set(r.name.toLowerCase(), (idless.get(r.name.toLowerCase()) ?? 0) + 1), idless.get(r.name.toLowerCase())!);
         const label = twin ? `${r.name} (${r.id ? `Zoom room ${cleanName(r.id)}` : `no Zoom id, #${k}`})` : r.name;
-        const others = [...(moved.get(keyOf.get(r)!) ?? [])].filter((c) => c !== r.code).map((c) => placeLabel.get(c)!);
-        const also = others.length ? `; Zoom also lists it in ${others.join("; ")}` : "";
-        return { id: r.id, name: r.name, text: `${label} (${what}${also})` };
+        const others = [...(moved.get(keyOf.get(r)!) ?? [])].filter((c) => c !== r.code);
+        const problem = { id: r.id, name: r.name, text: `${label} (${what}` };
+        alsoIn.set(problem, others);
+        return problem;
       });
     const place: PlaceSummary = {
       code,
@@ -189,11 +195,25 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
     while (used.has(p.name.toLowerCase())) p.name = `${p.name} (another place)`;
     used.add(p.name.toLowerCase());
   }
+  // Places in the notes use the final labels; a place with no rooms left takes its Zoom name, kept apart from every
+  // counted place's label (Codex review of 65abedd).
+  const labelOf = (c: string): string => {
+    const counted = places.find((p) => p.code === c);
+    if (counted) return counted.name;
+    let l = placeLabel.get(c)!;
+    if (places.some((p) => p.name.toLowerCase() === l.toLowerCase())) l = `${l} (${c ? `location ${tidy(c)}` : "no Zoom location"})`;
+    return l;
+  };
+  for (const p of places)
+    for (const x of p.problems) {
+      const others = alsoIn.get(x) ?? [];
+      x.text += `${others.length ? `; Zoom also lists it in ${others.map(labelOf).join("; ")}` : ""})`;
+    }
   const unsure = new Set([...moved.values()].flatMap((c) => [...c]));
   for (const [key, codes] of moved) {
     const r = rooms.get(key)!;
-    const names = [...codes].map((c) => places.find((p) => p.code === c)?.name ?? placeLabel.get(c)!);
-    couldNotCheck.push(`${r.name}${r.id ? ` (Zoom room ${tidy(r.id)})` : ""}: Zoom lists it in ${codes.size} places (${names.join("; ")}); it is counted once, under ${places.find((p) => p.code === r.code)?.name ?? names[0]}.`);
+    const names = [...codes].map(labelOf);
+    couldNotCheck.push(`${r.name}${r.id ? ` (Zoom room ${tidy(r.id)})` : ""}: Zoom lists it in ${codes.size} places (${names.join("; ")}); it is counted once, under ${labelOf(r.code)}.`);
   }
   const placeNote = namer.note();
   if (placeNote) couldNotCheck.push(placeNote);
@@ -231,7 +251,7 @@ export const locationSummary = async (client: ZoomRoomsClient): Promise<Location
     const shown = p.problems.slice(0, NAMED_PROBLEMS).map((x) => x.text);
     const more = p.problems.length > shown.length ? ` and ${p.problems.length - shown.length} more` : "";
     // "No problems" only when the whole list was read and every room here has a known status and health (Sonnet review, 12/3).
-    const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline or unhealthy room found." : " No problems.";
+    const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
     return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}`;
   });
   const out = [head, "", ...lines];

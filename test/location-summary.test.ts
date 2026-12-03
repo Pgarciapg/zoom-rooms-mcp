@@ -159,7 +159,7 @@ test("served over MCP, read-only", async () => {
 test("a partial list never says \"No problems\" on a place line", async () => {
   const a = await locationSummary(fake([room("a", "Huddle A", "f1")], { more: true }));
   assert.doesNotMatch(a.summary, /No problems\./);
-  assert.match(a.summary, /- Building 1, 1st Floor: 1 room: 1 available\. No offline or unhealthy room found\./);
+  assert.match(a.summary, /- Building 1, 1st Floor: 1 room: 1 available\. No offline room and no Warning or Critical health found; not an all-clear\./);
 });
 
 test("one room listed in two places is counted once and said", async () => {
@@ -184,7 +184,7 @@ test("a place literally named \"No Zoom location\" never reads like rooms with n
 test("a health word Zoom gives is shown as given, never relabelled as a warning", async () => {
   const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Available", "Unknown")]));
   assert.equal(a.places[0]!.warning, 0);
-  assert.match(a.summary, /other health from Zoom for 1 \(Huddle A: unknown\)\. No offline or unhealthy room found\./);
+  assert.match(a.summary, /other health from Zoom for 1 \(Huddle A: unknown\)\. No offline room and no Warning or Critical health found; not an all-clear\./);
   assert.doesNotMatch(a.summary, /No place has a problem/);
 });
 
@@ -227,7 +227,7 @@ test("two offline id-less rooms with one name read differently", async () => {
 });
 
 test("place labels stay unique even when one is literally named like another's label", async () => {
-  const tree = { locations: [{ id: "nz", name: "No Zoom location (location nz)", type: "floor", parent_location_id: "" }, { id: "nz2", name: "No Zoom location", type: "floor", parent_location_id: "" }] };
+  const tree = { locations: [{ id: "nz", name: "No Zoom location (location nz2)", type: "floor", parent_location_id: "" }, { id: "nz2", name: "No Zoom location", type: "floor", parent_location_id: "" }] };
   const a = await locationSummary(fake([room("a", "A", "nz"), room("b", "B", "nz2"), room("c", "C", "")], { locations: tree }));
   assert.equal(new Set(a.places.map((p) => p.name.toLowerCase())).size, 3);
 });
@@ -243,4 +243,19 @@ test("a room in two places: its problem line names the other place, by name even
   const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Offline"), room("a", "Huddle A", "f2", "Available", "Critical")]));
   assert.match(a.summary, /Problems: Huddle A \(offline, critical; Zoom also lists it in Building 1, 2nd Floor\)\./);
   assert.ok(a.couldNotCheck.some((x) => /Zoom lists it in 2 places \(Building 1, 1st Floor; Building 1, 2nd Floor\)/.test(x)), a.couldNotCheck.join(" | "));
+});
+
+// Codex review of 65abedd (12/3).
+test("a room in two places goes where it is Critical, not where it is merely in a meeting", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1", "In Meeting"), room("a", "Huddle A", "f2", "Available", "Critical")]));
+  assert.equal(a.places.find((p) => p.code === "f2")?.critical, 1);
+  assert.ok(!a.places.some((p) => p.code === "f1"));
+});
+
+test("an alternate place with no rooms left never shares a label with a counted place", async () => {
+  const tree = { locations: [{ id: "a", name: "East Wing", type: "floor", parent_location_id: "" }, { id: "b", name: "East Wing (location a)", type: "floor", parent_location_id: "" }] };
+  const a = await locationSummary(fake([room("r", "R", "b", "Offline"), room("r", "R", "a")], { locations: tree }));
+  const note = a.couldNotCheck.find((x) => /Zoom lists it in 2 places/.test(x))!;
+  const inner = note.match(/places \((.*)\); it is counted/)![1]!.split("; ");
+  assert.equal(new Set(inner.map((x) => x.toLowerCase())).size, 2, note);
 });
