@@ -7,6 +7,7 @@ import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms } from "./diagnose-rooms.ts";
 import { findFreeRoom } from "./free-room.ts";
+import { locationSummary } from "./location-summary.ts";
 import { CARD_HTML } from "./generated/card.ts";
 import { EarlierDemoZoomRoomsClient, ZoomApiError, type ZoomRoomsClient } from "./client.ts";
 import { compare, DETAIL_BUDGET_MS, defaultSnapshotPath, FileSnapshotStore, MemorySnapshotStore, nextSnapshot, readAccount, type Snapshot, type SnapshotStore } from "./changes.ts";
@@ -95,7 +96,7 @@ const guard =
 /** what_changed writes only its own snapshot file on this computer; it never changes anything in Zoom. */
 export const SAVES_LOCALLY = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } as const;
 
-export const TOOL_NAMES = ["get_rooms_needing_attention", "what_changed", "diagnose_rooms", "diagnose_room", "find_free_room", "list_zoom_rooms", "get_zoom_room", "get_zoom_room_devices"] as const;
+export const TOOL_NAMES = ["get_rooms_needing_attention", "what_changed", "diagnose_rooms", "diagnose_room", "find_free_room", "rooms_by_location", "list_zoom_rooms", "get_zoom_room", "get_zoom_room_devices"] as const;
 
 /**
  * The client a tool call uses: every room-list read stops paging at the call's own deadline and returns what it read,
@@ -280,6 +281,24 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     inTime(budget, async ({ attendees, near }: { attendees?: number; near?: string }, _late, startedAt) => {
       try {
         const result = await findFreeRoom(zoomFor(startedAt), { attendees, near });
+        return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
+      } catch (error) {
+        return fail(error);
+      }
+    }),
+  );
+
+  server.registerTool(
+    "rooms_by_location",
+    {
+      title: "Zoom Rooms by building and floor",
+      description: `How the rooms in each Zoom location (building, floor) are doing, in one answer: per place, how many rooms, how many are in a meeting, available, offline or of unknown status, and which rooms have problems (offline, or Critical or Warning health), worst place first. Reads only Zoom's room list and location names, no room details or devices. Rooms with no Zoom location are grouped apart. It never says "no problems" while part of the list could not be read or Zoom gives no health for some rooms${note}.`,
+      inputSchema: {},
+      annotations: READ_ONLY,
+    },
+    inTime(budget, async (_args: unknown, _late, startedAt) => {
+      try {
+        const result = await locationSummary(zoomFor(startedAt));
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);

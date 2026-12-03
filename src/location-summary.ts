@@ -1,0 +1,180 @@
+// "How are the rooms in each building and floor doing?" (2026-12-03). rooms_by_location answers it in one reply from
+// Zoom's room list alone: per Zoom location, how many rooms, how many are in a meeting, available, offline or of unknown
+// status, and which have problems (offline, or Critical or Warning health), worst place first. It only reads, and reads
+// no room details or devices, so it stays fast on a big account. It never says "no problems" while part of the list
+// could not be read, or while Zoom gives no health for some rooms (Zoom's documented room list often has none).
+import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
+import { cleanName } from "./move-to.ts";
+import { PlaceNamer } from "./locations.ts";
+
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** How many problem rooms a place names before "and N more". */
+const NAMED_PROBLEMS = 3;
+
+type Status = "offline" | "unknown" | "in_meeting" | "available";
+type Health = "critical" | "warning" | "healthy" | "none";
+/** Worse first: a room Zoom lists twice keeps its worse row, like the other tools. */
+const STATUS_RANK: Record<Status, number> = { offline: 3, unknown: 2, in_meeting: 1, available: 0 };
+const HEALTH_RANK: Record<Health, number> = { critical: 3, warning: 2, healthy: 1, none: 0 };
+
+const statusOf = (r: Record<string, unknown>): Status => {
+  const s = str(r.status).toLowerCase().replace(/[\s_-]+/g, "");
+  if (s === "offline") return "offline";
+  if (s === "inmeeting") return "in_meeting";
+  if (s === "available") return "available";
+  return "unknown";
+};
+const healthOf = (r: Record<string, unknown>): Health => {
+  const h = str(r.health).toLowerCase();
+  if (!h) return "none";
+  if (h === "healthy") return "healthy";
+  if (h === "critical") return "critical";
+  // Any other value Zoom gives is a problem, never quietly healthy.
+  return "warning";
+};
+
+export interface PlaceSummary {
+  /** Zoom's location code; "" for rooms with no Zoom location. */
+  code: string;
+  name: string;
+  rooms: number;
+  inMeeting: number;
+  available: number;
+  offline: number;
+  unknownStatus: number;
+  critical: number;
+  warning: number;
+  /** Rooms Zoom gives no health for: their problems are not known. */
+  noHealth: number;
+  /** Problem rooms, worst first: offline or Critical first, then Warning. */
+  problems: { id: string; name: string; text: string }[];
+}
+
+export interface LocationSummaryAnswer {
+  summary: string;
+  view: "locations";
+  places: PlaceSummary[];
+  couldNotCheck: string[];
+}
+
+interface Room {
+  id: string;
+  name: string;
+  code: string;
+  status: Status;
+  health: Health;
+}
+
+export const locationSummary = async (client: ZoomRoomsClient): Promise<LocationSummaryAnswer> => {
+  const couldNotCheck: string[] = [];
+  let rows: Record<string, unknown>[];
+  let partial = false;
+  try {
+    const all = (await client.listRooms()) as any;
+    const raw: unknown[] = Array.isArray(all) ? all : Array.isArray(all?.rooms) ? all.rooms : [];
+    rows = raw.filter(isObj);
+    if (rows.length < raw.length) couldNotCheck.push(`Room list: ${plural(raw.length - rows.length, "entry", "entries")} could not be read.`);
+    if (listIsPartial(all)) {
+      partial = true;
+      couldNotCheck.push("Room list: Zoom has more pages of rooms than were read, so some rooms and places may be missing.");
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { summary: `Could not read the room list, so no place can be summed up: ${reason}.`, view: "locations", places: [], couldNotCheck: [`Room list: ${reason}`] };
+  }
+  const gaps = couldNotCheck.length > 0;
+
+  // One room per Zoom id (its worse row); a room with no id is its own room.
+  const rooms = new Map<string, Room>();
+  rows.forEach((r, i) => {
+    const id = str(r.id) || str(r.room_id);
+    const key = id || `\u0000no-id-${i}`;
+    const next: Room = { id, name: cleanName(str(r.name)) || cleanName(id) || "Unnamed room", code: str(r.location_id), status: statusOf(r), health: healthOf(r) };
+    const seen = rooms.get(key);
+    if (!seen) return void rooms.set(key, next);
+    if (STATUS_RANK[next.status] > STATUS_RANK[seen.status]) seen.status = next.status;
+    if (HEALTH_RANK[next.health] > HEALTH_RANK[seen.health]) seen.health = next.health;
+    // A row with no location never moves a room off the floor another row gives it.
+    if (!seen.code) seen.code = next.code;
+  });
+
+  const namer = new PlaceNamer(client);
+  const byCode = new Map<string, Room[]>();
+  for (const r of rooms.values()) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r]);
+
+  const places: PlaceSummary[] = [];
+  const hardCount = new Map<PlaceSummary, number>();
+  for (const [code, list] of byCode) {
+    const name = code ? cleanName(await namer.name(code)) || cleanName(code) : "No Zoom location";
+    const n = (f: (r: Room) => boolean) => list.filter(f).length;
+    const severity = (r: Room) => (r.status === "offline" || r.health === "critical" ? 2 : r.health === "warning" ? 1 : 0);
+    const problems = list
+      .filter((r) => severity(r) > 0)
+      .sort((a, b) => severity(b) - severity(a) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+      .map((r) => {
+        const what = [r.status === "offline" && "offline", r.health !== "healthy" && r.health !== "none" && r.health].filter(Boolean).join(", ");
+        // Two problem rooms with one name in the same place: add the Zoom id so they never read as one.
+        const twin = list.filter((x) => x.name.toLowerCase() === r.name.toLowerCase()).length > 1;
+        const label = twin ? `${r.name} (Zoom room ${cleanName(r.id) || "with no id"})` : r.name;
+        return { id: r.id, name: r.name, text: `${label} (${what})` };
+      });
+    const place: PlaceSummary = {
+      code,
+      name,
+      rooms: list.length,
+      inMeeting: n((r) => r.status === "in_meeting"),
+      available: n((r) => r.status === "available"),
+      offline: n((r) => r.status === "offline"),
+      unknownStatus: n((r) => r.status === "unknown"),
+      critical: n((r) => r.health === "critical"),
+      warning: n((r) => r.health === "warning"),
+      noHealth: n((r) => r.health === "none"),
+      problems,
+    };
+    places.push(place);
+    hardCount.set(place, n((r) => severity(r) === 2));
+  }
+  const placeNote = namer.note();
+  if (placeNote) couldNotCheck.push(placeNote);
+
+  // Worst first: offline or Critical rooms, then Warning, then the bigger place, then by name.
+  const hard = (p: PlaceSummary) => hardCount.get(p) ?? 0;
+  places.sort((a, b) => hard(b) - hard(a) || b.warning - a.warning || b.rooms - a.rooms || a.name.localeCompare(b.name, undefined, { numeric: true }));
+
+  const total = (k: keyof Pick<PlaceSummary, "rooms" | "inMeeting" | "available" | "offline" | "unknownStatus" | "noHealth">) => places.reduce((s, p) => s + p[k], 0);
+  const counts = (p: { inMeeting: number; available: number; offline: number; unknownStatus: number }) =>
+    [p.inMeeting && `${p.inMeeting} in a meeting`, p.available && `${p.available} available`, p.offline && `${p.offline} offline`, p.unknownStatus && `${p.unknownStatus} status unknown`].filter(Boolean).join(", ");
+
+  const where = gaps ? " in the part of Zoom's room list that could be read" : "";
+  if (!places.length) {
+    const summary = `No rooms${where || " are in Zoom's room list"}.${couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : ""}`;
+    return { summary, view: "locations", places, couldNotCheck };
+  }
+
+  const troubled = places.filter((p) => p.problems.length);
+  const noHealth = total("noHealth");
+  const unknown = total("unknownStatus");
+  let head = `${plural(total("rooms"), "room")} in ${plural(places.length, "place")}${where}.`;
+  if (troubled.length) {
+    const named = troubled.slice(0, 5).map((p) => p.name);
+    head += ` ${troubled.length === 1 ? "1 place has a problem" : `${troubled.length} places have problems`}: ${named.join("; ")}${troubled.length > named.length ? ` and ${troubled.length - named.length} more` : ""}.`;
+  } else if (!gaps && !noHealth && !unknown) head += " No place has a problem.";
+  else head += ` No offline room or room with Warning or Critical health was found${gaps ? "" : " in what Zoom gives"}, but this is not an all-clear.`;
+  head += ` Across them: ${counts({ inMeeting: total("inMeeting"), available: total("available"), offline: total("offline"), unknownStatus: unknown })}.`;
+  if (noHealth) head += ` Zoom gives no health for ${plural(noHealth, "room")}, so only offline rooms count as problems there.`;
+
+  const lines = places.map((p) => {
+    const health = p.noHealth ? `; no health from Zoom for ${p.noHealth}` : "";
+    const shown = p.problems.slice(0, NAMED_PROBLEMS).map((x) => x.text);
+    const more = p.problems.length > shown.length ? ` and ${p.problems.length - shown.length} more` : "";
+    // "No problems" only when every room here has a known status and health.
+    const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : p.noHealth || p.unknownStatus ? " No offline or unhealthy room found." : " No problems.";
+    return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}`;
+  });
+  const out = [head, "", ...lines];
+  if (couldNotCheck.length) out.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
+  return { summary: out.join("\n"), view: "locations", places, couldNotCheck };
+};

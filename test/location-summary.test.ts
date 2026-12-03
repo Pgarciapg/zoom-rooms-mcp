@@ -1,0 +1,156 @@
+// rooms_by_location (2026-12-03): "how are the rooms in each building and floor doing?" in one answer. Per place: how
+// many rooms, how many in a meeting, available, offline, and which have problems, worst place first. It only reads.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { DemoZoomRoomsClient, type ZoomRoomsClient } from "../src/client.ts";
+import { locationSummary } from "../src/location-summary.ts";
+import { createServer, TOOL_NAMES } from "../src/server.ts";
+
+const room = (id: string, name: string, location_id: string, status = "Available", health: string | null = "Healthy") => ({ id, name, status, location_id, ...(health === null ? {} : { health }) });
+const TREE = {
+  locations: [
+    { id: "b1", name: "Building 1", type: "building", parent_location_id: "" },
+    { id: "f1", name: "1st Floor", type: "floor", parent_location_id: "b1" },
+    { id: "f2", name: "2nd Floor", type: "floor", parent_location_id: "b1" },
+  ],
+};
+const fake = (rooms: unknown[], opts: { more?: boolean; locations?: unknown; failList?: Error } = {}): ZoomRoomsClient => ({
+  listRooms: async () => {
+    if (opts.failList) throw opts.failList;
+    return { rooms, ...(opts.more ? { next_page_token: "x" } : {}) };
+  },
+  getRoom: async () => {
+    throw new Error("rooms_by_location must not read each room");
+  },
+  getRoomDevices: async () => {
+    throw new Error("rooms_by_location must not read devices");
+  },
+  ...(opts.locations === undefined ? { listLocations: async () => TREE } : opts.locations === null ? {} : { listLocations: async () => opts.locations }),
+});
+
+test("rooms_by_location is a tool", () => {
+  assert.ok((TOOL_NAMES as readonly string[]).includes("rooms_by_location"));
+});
+
+test("counts per place, worst place first, problem rooms named", async () => {
+  const a = await locationSummary(
+    fake([
+      room("a", "Huddle A", "f1"),
+      room("b", "Huddle B", "f1", "In Meeting"),
+      room("c", "Board", "f2", "Offline", "Critical"),
+      room("d", "Room 212", "f2", "Available", "Warning"),
+      room("e", "Room 214", "f2", "In Meeting"),
+    ]),
+  );
+  assert.deepEqual(
+    a.places.map((p) => [p.name, p.rooms, p.inMeeting, p.available, p.offline, p.critical, p.warning]),
+    [
+      ["Building 1, 2nd Floor", 3, 1, 1, 1, 1, 1],
+      ["Building 1, 1st Floor", 2, 1, 1, 0, 0, 0],
+    ],
+  );
+  assert.match(a.summary, /^5 rooms in 2 places\. 1 place has a problem: Building 1, 2nd Floor\./);
+  assert.match(a.summary, /2 in a meeting, 2 available, 1 offline/);
+  assert.match(a.summary, /- Building 1, 2nd Floor: 3 rooms: 1 in a meeting, 1 available, 1 offline\. Problems: Board \(offline, critical\), Room 212 \(warning\)\./);
+  assert.match(a.summary, /- Building 1, 1st Floor: 2 rooms: 1 in a meeting, 1 available\. No problems\./);
+  assert.deepEqual(a.couldNotCheck, []);
+});
+
+test("a room Zoom lists twice counts once, with its worse row", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1"), room("a", "Huddle A", "f1", "Offline", "Critical"), room("b", "Huddle B", "f1")]));
+  const p = a.places[0]!;
+  assert.equal(p.rooms, 2);
+  assert.equal(p.offline, 1);
+  assert.equal(p.available, 1);
+  assert.equal(p.critical, 1);
+});
+
+test("rooms with no Zoom id are each their own room", async () => {
+  const a = await locationSummary(fake([room("", "Nook", "f1"), room("", "Nook", "f1")]));
+  assert.equal(a.places[0]!.rooms, 2);
+});
+
+test("rooms with no Zoom location are grouped apart, never guessed onto a floor", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1"), room("z", "Pop-up", "", "Offline")]));
+  const none = a.places.find((p) => p.code === "");
+  assert.ok(none);
+  assert.equal(none.name, "No Zoom location");
+  assert.equal(none.offline, 1);
+});
+
+test("a partial room list is said, and never reads as all clear", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1")], { more: true }));
+  assert.doesNotMatch(a.summary, /No place has a problem\./);
+  assert.match(a.summary, /in the part of Zoom's room list that could be read/);
+  assert.ok(a.couldNotCheck.some((c) => /more pages of rooms/.test(c)));
+});
+
+test("unreadable list entries are counted under could not check", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1"), "junk", null]));
+  assert.equal(a.places[0]!.rooms, 1);
+  assert.ok(a.couldNotCheck.some((c) => /2 entries could not be read/.test(c)));
+  assert.doesNotMatch(a.summary, /No place has a problem\./);
+});
+
+test("all clear only when everything was read and every room has health", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1"), room("b", "Huddle B", "f2", "In Meeting")]));
+  assert.match(a.summary, /No place has a problem\./);
+});
+
+test("rooms with no health from Zoom: problems there are not known, so no all-clear", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Available", null), room("b", "Huddle B", "f1", "In Meeting", null)]));
+  assert.doesNotMatch(a.summary, /No place has a problem\./);
+  assert.match(a.summary, /Zoom gives no health for 2 rooms, so only offline rooms count as problems there\./);
+  assert.match(a.summary, /no health from Zoom for 2/);
+});
+
+test("an unknown or missing status is counted apart, never as available", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Rebooting"), room("b", "Huddle B", "f1", "")]));
+  const p = a.places[0]!;
+  assert.equal(p.available, 0);
+  assert.equal(p.unknownStatus, 2);
+  assert.match(a.summary, /2 status unknown/);
+  assert.doesNotMatch(a.summary, /No place has a problem\./);
+});
+
+test("place names fall back to the code, with the reason, when the location list can't be read", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1")], { locations: null }));
+  assert.equal(a.places[0]!.name, "f1");
+  assert.ok(a.couldNotCheck.some((c) => /^Place names:/.test(c)));
+});
+
+test("more than 3 problem rooms in a place: first 3 named, the rest counted", async () => {
+  const rooms = ["r1", "r2", "r3", "r4", "r5"].map((id) => room(id, `Room ${id}`, "f1", "Offline"));
+  const a = await locationSummary(fake(rooms));
+  assert.match(a.summary, /Problems: Room r1 \(offline\), Room r2 \(offline\), Room r3 \(offline\) and 2 more\./);
+});
+
+test("the room list cannot be read: says so, no counts", async () => {
+  const a = await locationSummary(fake([], { failList: new Error("Zoom said 401") }));
+  assert.deepEqual(a.places, []);
+  assert.match(a.summary, /^Could not read the room list/);
+});
+
+test("demo campus: worst place first, every room counted once", async () => {
+  const a = await locationSummary(new DemoZoomRoomsClient());
+  assert.equal(a.places.reduce((n, p) => n + p.rooms, 0), 32);
+  assert.equal(a.places[0]!.name, "Building 1, 4th Floor");
+  assert.equal(a.places[1]!.name, "Building 1, 2nd Floor");
+});
+
+test("served over MCP, read-only", async () => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source: "demo", cardHtml: null });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const client = new Client({ name: "t", version: "0" });
+  await client.connect(b);
+  const tool = (await client.listTools()).tools.find((t) => t.name === "rooms_by_location");
+  assert.ok(tool);
+  assert.equal(tool.annotations?.readOnlyHint, true);
+  const res: any = await client.callTool({ name: "rooms_by_location", arguments: {} });
+  assert.match(res.content[0].text, /^32 rooms in \d+ places\./);
+  assert.equal(res.structuredContent.source, "demo");
+  await client.close();
+});
