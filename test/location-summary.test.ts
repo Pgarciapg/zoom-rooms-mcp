@@ -84,7 +84,7 @@ test("a partial room list is said, and never reads as all clear", async () => {
   const a = await locationSummary(fake([room("a", "Huddle A", "f1")], { more: true }));
   assert.doesNotMatch(a.summary, /No place has a problem\./);
   assert.match(a.summary, /in the part of Zoom's room list that could be read/);
-  assert.ok(a.couldNotCheck.some((c) => /more pages of rooms/.test(c)));
+  assert.ok(a.couldNotCheck.some((c) => /Zoom has more pages/.test(c)));
 });
 
 test("unreadable list entries are counted under could not check", async () => {
@@ -169,11 +169,10 @@ test("one room listed in two places is counted once and said", async () => {
 });
 
 test("long place names are never cut, so two places never read as one", async () => {
-  const long = "X".repeat(70);
-  const tree = { locations: [{ id: "p1", name: long, type: "floor", parent_location_id: "" }, { id: "p2", name: long, type: "floor", parent_location_id: "" }] };
+  // Same first 60 characters, different endings: a cut at 60 would make them one name (Codex review of d5672bd).
+  const tree = { locations: [{ id: "p1", name: `${"X".repeat(60)} North`, type: "floor", parent_location_id: "" }, { id: "p2", name: `${"X".repeat(60)} South`, type: "floor", parent_location_id: "" }] };
   const a = await locationSummary(fake([room("a", "A", "p1"), room("b", "B", "p2")], { locations: tree }));
-  assert.equal(new Set(a.places.map((p) => p.name)).size, 2);
-  assert.ok(a.places.every((p) => p.name.includes("location p")));
+  assert.deepEqual(a.places.map((p) => p.name).sort(), [`${"X".repeat(60)} North`, `${"X".repeat(60)} South`]);
 });
 
 test("a place literally named \"No Zoom location\" never reads like rooms with no location", async () => {
@@ -182,7 +181,59 @@ test("a place literally named \"No Zoom location\" never reads like rooms with n
   assert.equal(new Set(a.places.map((p) => p.name)).size, 2);
 });
 
-test("a health word Zoom gives is shown as given, never relabelled", async () => {
+test("a health word Zoom gives is shown as given, never relabelled as a warning", async () => {
   const a = await locationSummary(fake([room("a", "Huddle A", "f1", "Available", "Unknown")]));
-  assert.match(a.summary, /Problems: Huddle A \(unknown\)\./);
+  assert.equal(a.places[0]!.warning, 0);
+  assert.match(a.summary, /other health from Zoom for 1 \(Huddle A: unknown\)\. No offline or unhealthy room found\./);
+  assert.doesNotMatch(a.summary, /No place has a problem/);
+});
+
+// Codex review of d5672bd (12/3).
+test("a reply with no room list is never an empty account", async () => {
+  const c = fake([]);
+  c.listRooms = async () => ({ total_records: 2 });
+  const a = await locationSummary(c);
+  assert.match(a.summary, /^No rooms in the part of Zoom's room list that could be read\./);
+  assert.ok(a.couldNotCheck.some((x) => /no list of rooms/.test(x)));
+});
+
+test("an empty entry is unreadable, not an unnamed room", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1"), {}]));
+  assert.equal(a.places.reduce((n, p) => n + p.rooms, 0), 1);
+  assert.ok(a.couldNotCheck.some((x) => /1 entry could not be read/.test(x)));
+});
+
+test("a count higher than the rooms sent is not called more pages", async () => {
+  const c = fake([]);
+  c.listRooms = async () => ({ total_records: 3, next_page_token: "", rooms: [room("a", "A", "f1"), room("b", "B", "f1")] });
+  const a = await locationSummary(c);
+  assert.ok(a.couldNotCheck.some((x) => /not every room was read \(Zoom has more pages, or counts more rooms than it sent\)/.test(x)));
+});
+
+test("a room in two places is counted where its worse row puts it, and neither place says No problems", async () => {
+  const a = await locationSummary(fake([room("a", "Huddle A", "f1"), room("a", "Huddle A", "f2", "Offline", "Critical"), room("b", "Huddle B", "f1")]));
+  const f2 = a.places.find((p) => p.code === "f2")!;
+  const f1 = a.places.find((p) => p.code === "f1")!;
+  assert.equal(f2.offline, 1);
+  assert.equal(f1.rooms, 1);
+  assert.equal(f1.offline, 0);
+  assert.doesNotMatch(a.summary, /No problems\./);
+  assert.ok(a.couldNotCheck.some((x) => /counted once, under Building 1, 2nd Floor\.$/.test(x)), a.couldNotCheck.join(" | "));
+});
+
+test("two offline id-less rooms with one name read differently", async () => {
+  const a = await locationSummary(fake([room("", "Nook", "f1", "Offline"), room("", "Nook", "f1", "Offline")]));
+  assert.deepEqual(a.places[0]!.problems.map((p) => p.text), ["Nook (no Zoom id, #1) (offline)", "Nook (no Zoom id, #2) (offline)"]);
+});
+
+test("place labels stay unique even when one is literally named like another's label", async () => {
+  const tree = { locations: [{ id: "nz", name: "No Zoom location (location nz)", type: "floor", parent_location_id: "" }, { id: "nz2", name: "No Zoom location", type: "floor", parent_location_id: "" }] };
+  const a = await locationSummary(fake([room("a", "A", "nz"), room("b", "B", "nz2"), room("c", "C", "")], { locations: tree }));
+  assert.equal(new Set(a.places.map((p) => p.name.toLowerCase())).size, 3);
+});
+
+test("worst-first counts each room once: offline+warning room does not outrank offline plus a separate warning", async () => {
+  const tree = { locations: [{ id: "A", name: "Alpha", type: "floor", parent_location_id: "" }, { id: "B", name: "Beta", type: "floor", parent_location_id: "" }] };
+  const a = await locationSummary(fake([room("a1", "A1", "A", "Offline", "Warning"), room("b1", "B1", "B", "Offline"), room("b2", "B2", "B", "Available", "Warning")], { locations: tree }));
+  assert.equal(a.places[0]!.name, "Beta");
 });
