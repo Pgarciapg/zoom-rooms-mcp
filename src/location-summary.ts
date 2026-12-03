@@ -107,6 +107,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   // One building or campus only (12/3): a place by its Zoom location name or code, with every floor under it, matched
   // like find_free_room's "near". Several places by that name: ask which. None: say so, never fall back to everything.
   let scope: { name: string; codes: Set<string> } | null = null;
+  // The location list only partly read: floors of the place may be missing, so no all-clear (Sonnet review, 12/3).
+  let placeGap = false;
   if (opts.place != null) {
     const squash = (t: string) => tidy(t).toLowerCase();
     const want = squash(opts.place);
@@ -115,6 +117,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     if (!client.listLocations) return answer("This connection cannot read Zoom's location list, so no place can be picked by name. Ask without a place for every place.");
     const codes = [...new Set(rows.map((r) => str(r.location_id)).filter(Boolean))];
     const found = await findPlace(client, (t) => squash(t) === want, codes);
+    placeGap = !!found.problem;
     if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
     if (!found.read) return answer(`Zoom's location list could not be read, so "${tidy(opts.place)}" can't be found. Ask without a place for every place.`);
     if (found.places.length > 1) {
@@ -253,7 +256,13 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   const counts = (p: { inMeeting: number; available: number; offline: number; unknownStatus: number }) =>
     [p.inMeeting && `${p.inMeeting} in a meeting`, p.available && `${p.available} available`, p.offline && `${p.offline} offline`, p.unknownStatus && `${p.unknownStatus} status unknown`].filter(Boolean).join(", ");
 
-  const where = `${scope ? ` in ${scope.name}` : ""}${gaps ? `${scope ? "," : ""} in the part of Zoom's room list that could be read` : ""}`;
+  const where = `${scope ? ` in ${scope.name}` : ""}${gaps ? `${scope ? "," : ""} in the part of Zoom's room list that could be read` : ""}${placeGap ? " (Zoom's location list was only partly read, so some of its floors may be missing)" : ""}`;
+  const movedHere = [...moved.values()].filter(inScope).length;
+  if (!places.length && scope && movedHere) {
+    // Its only room is counted in another place it is also listed in: never a bare "no rooms" (Sonnet review, 12/3).
+    const summary = `No room is counted in ${scope.name}: Zoom also lists ${movedHere === 1 ? "a room" : `${movedHere} rooms`} here, counted in another place (see below).\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}`;
+    return { summary, view: "locations", places, couldNotCheck };
+  }
   if (!places.length) {
     const summary = `No rooms${where || " are in Zoom's room list"}.${couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : ""}`;
     return { summary, view: "locations", places, couldNotCheck };
@@ -267,8 +276,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   if (troubled.length) {
     const named = troubled.slice(0, 5).map((p) => p.name);
     head += ` ${troubled.length === 1 ? "1 place has a problem" : `${troubled.length} places have problems`}: ${named.join("; ")}${troubled.length > named.length ? ` and ${troubled.length - named.length} more` : ""}.`;
-  } else if (!gaps && !noHealth && !unknown && !otherHealth && !unsure.size) head += " No place has a problem.";
-  else head += ` No offline room or room with Warning or Critical health was found${gaps ? "" : " in what Zoom gives"}, but this is not an all-clear.`;
+  } else if (!gaps && !placeGap && !noHealth && !unknown && !otherHealth && !unsure.size) head += " No place has a problem.";
+  else head += ` No offline room or room with Warning or Critical health was found${gaps || placeGap ? "" : " in what Zoom gives"}, but this is not an all-clear.`;
   head += ` Across them: ${counts({ inMeeting: total("inMeeting"), available: total("available"), offline: total("offline"), unknownStatus: unknown })}.`;
   if (noHealth) head += ` Zoom gives no health for ${plural(noHealth, "room")}, so only offline rooms count as problems there.`;
 
@@ -277,7 +286,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const shown = p.problems.slice(0, NAMED_PROBLEMS).map((x) => x.text);
     const more = p.problems.length > shown.length ? ` and ${p.problems.length - shown.length} more` : "";
     // "No problems" only when the whole list was read and every room here has a known status and health (Sonnet review, 12/3).
-    const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
+    const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || placeGap || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
     return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}`;
   });
   const out = [head, "", ...lines];

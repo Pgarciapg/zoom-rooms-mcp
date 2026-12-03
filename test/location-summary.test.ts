@@ -323,3 +323,16 @@ test("place over MCP: demo Building 2", async () => {
   assert.match(res.content[0].text, /^7 rooms in 2 places in Main Campus, Building 2\. No place has a problem\./);
   await client.close();
 });
+
+// Sonnet review of 739f5aa (12/3).
+test("place: a partly read location list never gives an all-clear", async () => {
+  const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }, { id: "f1", name: "F1", type: "floor", parent_location_id: "b1" }], next_page_token: "x" };
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("b", "B", "f2", "Offline")], { locations: tree }), { place: "Building 1" });
+  assert.doesNotMatch(a.summary, /No place has a problem|No problems\./);
+  assert.match(a.summary, /Zoom's location list was only partly read/);
+});
+
+test("place: its only room counted elsewhere is never a bare \"no rooms\"", async () => {
+  const a = await locationSummary(fake([room("a", "A", "f1"), room("a", "A", "g1", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
+  assert.match(a.summary, /^No room is counted in Building 1: Zoom also lists a room here, counted in another place/);
+});
