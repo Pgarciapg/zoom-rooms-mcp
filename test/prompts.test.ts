@@ -176,11 +176,19 @@ test("room_ready_check step 3: exactly one of three outcomes, each scoped to the
   // 3c: a reason per room; "not confirmed" covers unread, no id, unlooked; the strong claim needs every room fully read; scoped to nearby.
   assert.match(c, /too small \(known seats below 10\), a problem, or not confirmed \(no seats read, no room id, anything not read, or rooms it did not look up\)/);
   assert.match(c, /listed as could not be checked/);
-  assert.match(c, /say no free room near "Huddle A" was confirmed ready\. You may say no free room near "Huddle A" is ready only if find_free_room read the whole room list, lists nothing it could not check or did not look up, and every room it found was fully read and failed \(or it found no free room at all\)\. If part of the room list was not read, say so\. Rooms elsewhere were not searched\./);
+  assert.match(c, /say no free room near "Huddle A" was confirmed ready\. You may say no free room near "Huddle A" is ready only if find_free_room read the whole room list, lists nothing it could not check or did not look up, and every room it found was fully read \(its seats included\) and failed \(or it found no free room at all\)\. If part of the room list was not read, say so\. Rooms elsewhere were not searched\./);
   assert.doesNotMatch(sized, /no other (nearby )?room is ready/);
 
   const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
   const c2 = unsized.split("\n").find((l) => l.startsWith("3c. "))!;
   assert.match(c2, /reason: a problem, or not confirmed \(no room id, anything not read, or rooms it did not look up\)/);
   assert.doesNotMatch(unsized, /known seats of at least|too small/);
+});
+
+test("room_ready_check 3c: with a meeting size, a room with no seats read blocks 'none is ready'", async () => {
+  const client = await connect();
+  const sized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "6" } }));
+  assert.match(sized.split("\n").find((l) => l.startsWith("3c. "))!, /every room it found was fully read \(its seats included\) and failed/);
+  const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
+  assert.doesNotMatch(unsized, /its seats included/);
 });
