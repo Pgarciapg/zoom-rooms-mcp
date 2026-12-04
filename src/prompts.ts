@@ -8,8 +8,8 @@ export const PROMPT_NAMES = ["morning_room_check", "room_ready_check"] as const;
 
 const MAX_ROOM = 200;
 
-// One line, no double quotes, so the room reads as a single quoted value inside the steps.
-const oneLine = (s: string) => s.replace(/\s+/g, " ").replace(/"/g, "'").trim();
+// One line; the room is then written JSON-quoted, so its real quotes and backslashes survive and it stays one value.
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 const user = (text: string) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text } }] });
 
@@ -29,8 +29,8 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       user(
         [
           "Give me a morning check of our Zoom Rooms.",
-          "1. Call get_rooms_needing_attention. Lead with how many rooms need attention and name the worst ones first, each with its next step.",
-          "2. Call what_changed (this saves today's check as the new starting point on this computer). List what got worse first, then what recovered.",
+          "1. Call get_rooms_needing_attention. Lead with how many rooms need attention and name the worst ones first, each with its next step. If it says the room list could not be read, say the account was not checked and give no count.",
+          "2. Call what_changed (this saves today's check as the new starting point on this computer). List every change it reports: what got worse first, then what recovered, then rooms added or removed, then anything it could not compare.",
           "3. End with one line: the single most useful thing to do first.",
           honest,
         ].join("\n") + demoLine,
@@ -59,13 +59,17 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       },
     },
     ({ room, attendees }) => {
+      const q = JSON.stringify(room);
       const size = attendees ? `, attendees ${attendees}` : "";
+      const fits = attendees
+        ? ` The room's own seats are at least ${attendees}. If Zoom gives the room no seats, say capacity not compared and that the room is not confirmed ready for ${attendees}.`
+        : "";
       return user(
         [
-          `Is the Zoom Room "${room}" ready for a meeting${attendees ? ` of ${attendees} people` : ""}?`,
-          `1. Call list_zoom_rooms and find the room whose id or name is "${room}", ignoring capitals and extra spaces. If no room or more than one room matches, ask me which room I mean. If the room list was only partly read, say so and do not say the room does not exist.`,
-          `2. Call diagnose_room with that room's id${size}. Say first whether the room is ready: online, healthy, and not in a meeting right now. If diagnose_room lists anything it could not read, say the room is not confirmed ready.`,
-          `3. If the room is not ready or not confirmed ready, call find_free_room with near "${room}"${size} and name the best other room (it ranks rooms by fit and can show more than diagnose_room does).`,
+          `Is the Zoom Room ${q} ready for a meeting${attendees ? ` of ${attendees} people` : ""}?`,
+          `1. Call list_zoom_rooms and find the room whose id or name is ${q}, ignoring capitals and extra spaces. If no room or more than one room matches, ask me which room I mean. If the room list was only partly read, say so and do not say the room does not exist.`,
+          `2. Call diagnose_room with that room's id${size}. Say first whether the room is ready. Ready means all of these: online, healthy, not in a meeting right now, and no open issues or devices that are not online.${fits} If diagnose_room lists anything it could not read, say the room is not confirmed ready.`,
+          `3. If the room is not ready or not confirmed ready, call find_free_room with near ${q}${size} and name the best other room (it ranks rooms by fit and can show more than diagnose_room does).${attendees ? ` Only call another room a fit when its seats are known and at least ${attendees}; otherwise say capacity not compared. If none fits, say there is no free room that fits nearby.` : ""}`,
           attendees ? "" : "No meeting size was given, so say capacity not compared rather than guessing whether rooms fit.",
           "Say that the room calendar was not checked: Zoom's room list does not show later bookings.",
           honest,

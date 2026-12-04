@@ -88,8 +88,8 @@ Two prompts show up in the client's prompt menu (in Claude, the + menu or `/`). 
 
 | Prompt | What it asks |
 | --- | --- |
-| `morning_room_check` | Rooms needing attention worst first, then what changed since the last check (this moves the `what_changed` starting point), then the one thing to do first |
-| `room_ready_check` | `room` (name or id) and optional `attendees`: is that room online, healthy and free now, and if not, the best free room near it. A name that matches no room or several rooms makes Claude ask which. Says the room calendar was not checked |
+| `morning_room_check` | Rooms needing attention worst first, then every change since the last check (this moves the `what_changed` starting point), then the one thing to do first |
+| `room_ready_check` | `room` (name or id) and optional `attendees`: is that room ready: online, healthy, free now, no open issues or offline devices and, with `attendees`, enough seats. If not, the best free room near it that fits (no seats in Zoom means capacity not compared). A name that matches no room or several rooms makes Claude ask which. Says the room calendar was not checked |
 
 ## Development
 

@@ -80,7 +80,8 @@ test("room_ready_check without a meeting size says capacity is not compared", as
 test("room_ready_check keeps the room on one line and quoted", async () => {
   const client = await connect();
   const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: '  Board\n\nRoom "B"\t ' } }));
-  assert.match(text, /"Board Room 'B'"/);
+  assert.match(text, /"Board Room \\"B\\""/, "the room keeps its real double quotes, JSON-escaped");
+  assert.doesNotMatch(text, /Board Room 'B'/);
   assert.doesNotMatch(text, /Board\n/);
 });
 
@@ -123,4 +124,25 @@ test("an empty attendees value means no meeting size, not an error", async () =>
   const client = await connect();
   const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "" } }));
   assert.doesNotMatch(text, /attendees \d/);
+});
+
+test("morning_room_check: an unread room list is not a count, and every change is listed", async () => {
+  const client = await connect();
+  const text = textOf(await client.getPrompt({ name: "morning_room_check" }));
+  assert.match(text, /If it says the room list could not be read, say the account was not checked and give no count/);
+  assert.match(text, /rooms added or removed/);
+  assert.match(text, /List every change it reports/);
+});
+
+test("room_ready_check: ready needs no open findings, and seats that fit when a size is given", async () => {
+  const client = await connect();
+  const sized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "6" } }));
+  assert.match(sized, /no open issues or devices that are not online/);
+  assert.match(sized, /room's own seats are at least 6/);
+  assert.match(sized, /no seats, say capacity not compared and that the room is not confirmed ready for 6/);
+  assert.match(sized, /Only call another room a fit when its seats are known and at least 6/);
+  assert.match(sized, /no free room that fits/);
+  const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
+  assert.match(unsized, /no open issues or devices that are not online/);
+  assert.doesNotMatch(unsized, /own seats are at least/);
 });
