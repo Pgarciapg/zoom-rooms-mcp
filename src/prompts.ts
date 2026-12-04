@@ -30,7 +30,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
         [
           "Give me a morning check of our Zoom Rooms.",
           "1. Call get_rooms_needing_attention. Lead with how many rooms need attention and name the worst ones first, each with its next step. If it says the room list could not be read, say the account was not checked and give no count. If it says the list was only partly read, say the count covers only the rooms read.",
-          "2. Call what_changed (this saves today's check as the new starting point on this computer). List every change it reports: what got worse first, then what recovered, then rooms added or removed, then anything it could not compare. If this is the first check, there is nothing to compare yet; say so rather than saying nothing changed.",
+          "2. Call what_changed (this saves today's check as the new starting point on this computer). List every change it reports: what got worse first, then what recovered, then every other change it reports (renamed, added or removed rooms and the rest), then anything it could not compare. If this is the first check, there is nothing to compare yet; say so rather than saying nothing changed.",
           "3. End with one line: the single most useful thing to do first.",
           honest,
         ].join("\n") + demoLine,
@@ -69,7 +69,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           `Is the Zoom Room ${q} ready for a meeting${attendees ? ` of ${attendees} people` : ""}?`,
           `1. Call list_zoom_rooms and find the room whose id or name is ${q}, ignoring capitals and extra spaces. If no room or more than one room matches, ask me which room I mean. If the room list was only partly read, say so and do not say the room does not exist.`,
           `2. Call diagnose_room with that room's id${size}. Say first whether the room is ready. Ready means all of these: online, healthy, not in a meeting right now, and no open issues or devices that are not online.${fits} If diagnose_room lists anything it could not read, say the room is not confirmed ready.`,
-          `3. If the room is not ready or not confirmed ready, call find_free_room with near ${q}${size} and name the best other room (it ranks rooms by fit and can show more than diagnose_room does).${attendees ? ` Only call another room a fit when its seats are known and at least ${attendees}; otherwise say capacity not compared. If none fits, say there is no free room that fits nearby.` : ""}`,
+          `3. If the room is not ready or not confirmed ready, call find_free_room with near ${q}${size} and pick the best other room (it ranks rooms by fit and can show more than diagnose_room does). Before naming it, call diagnose_room on it and recommend it only if it has no open issues or devices that are not online; otherwise try the next one.${attendees ? ` Only call another room a fit when its seats are known and at least ${attendees}. A room with known seats below ${attendees} is too small. If no seats were read, say capacity not compared. If find_free_room says some free rooms it did not look up, say so rather than saying no room fits.` : ""}`,
           attendees ? "" : "No meeting size was given, so say capacity not compared rather than guessing whether rooms fit.",
           "The room names are JSON-quoted; use the unescaped name when you call a tool or compare names.",
           "Say that the room calendar was not checked: Zoom's room list does not show later bookings.",

@@ -130,7 +130,7 @@ test("morning_room_check: an unread room list is not a count, and every change i
   const client = await connect();
   const text = textOf(await client.getPrompt({ name: "morning_room_check" }));
   assert.match(text, /If it says the room list could not be read, say the account was not checked and give no count/);
-  assert.match(text, /rooms added or removed/);
+  assert.match(text, /renamed, added or removed rooms/);
   assert.match(text, /List every change it reports/);
 });
 
@@ -141,7 +141,7 @@ test("room_ready_check: ready needs no open findings, and seats that fit when a 
   assert.match(sized, /room's own seats are at least 6/);
   assert.match(sized, /diagnose_room says the room.s seats for this meeting size. If no seats were read, say capacity not compared and that the room is not confirmed ready for 6/);
   assert.match(sized, /Only call another room a fit when its seats are known and at least 6/);
-  assert.match(sized, /no free room that fits/);
+  assert.match(sized, /rather than saying no room fits/);
   const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
   assert.match(unsized, /no open issues or devices that are not online/);
   assert.doesNotMatch(unsized, /own seats are at least/);
@@ -155,4 +155,19 @@ test("prompts cover a partial room list, the first check, and JSON-quoted room n
   const ready = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "A\\B" } }));
   assert.match(ready, /room names are JSON-quoted; use the unescaped name/);
   assert.match(ready, /"A\\\\B"/);
+});
+
+test("room_ready_check: alternatives are too small when their seats say so, checked for problems, and unlooked rooms are not 'none fit'", async () => {
+  const client = await connect();
+  const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "10" } }));
+  assert.match(text, /known seats below 10 is too small/);
+  assert.match(text, /no seats were read, say capacity not compared/);
+  assert.match(text, /did not look up, say so rather than saying no room fits/);
+  assert.match(text, /call diagnose_room on it and recommend it only if it has no open issues or devices that are not online/);
+});
+
+test("morning_room_check: renames and any other change have a place", async () => {
+  const client = await connect();
+  const text = textOf(await client.getPrompt({ name: "morning_room_check" }));
+  assert.match(text, /then every other change it reports \(renamed, added or removed rooms and the rest\)/);
 });

@@ -422,6 +422,14 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
       : `, or move it to ${moveTo!.rooms[0]!.name}${sizeTag}, free now in the same Zoom location`;
   const meeting = room.inMeeting ? ` A meeting is running in it right now: fix after it ends${moveHint}.` : "";
   let summary: string;
+  const ownSize: RoomDiagnosis["ownSize"] =
+    attendees == null ? null : { attendees, seats: room.seats, fit: room.seats == null ? "not_compared" : room.seats >= attendees ? "fits" : "too_small" };
+  // The room's own size goes in the summary itself (Codex review of 6fec190): "all clear" alone hid a room too small for the meeting.
+  const sizeLine = !ownSize
+    ? ""
+    : ownSize.fit === "not_compared"
+      ? ` No seats were read for ${room.name}; capacity not compared for a meeting of ${ownSize.attendees}.`
+      : ` ${room.name} seats ${ownSize.seats}, ${ownSize.fit === "fits" ? "fits" : "too small for"} a meeting of ${ownSize.attendees}.`;
   if (allClear) summary = `${head}: all clear. Health is ${room.health}, the room computer is ${room.status}, and ${devices.length === 1 ? "its 1 device is online" : `all ${devices.length} devices are online`}.${meeting}`;
   else if (findings.length === 0) summary = `${head}: no problems found in what could be read, but not everything could be checked (${couldNotCheck.length}). This is not an all-clear.${meeting}`;
   else {
@@ -431,22 +439,13 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
     const top = findings[0]!;
     summary = `${head}: ${counts}. Start with ${top.subject}: ${top.check}${meeting}${lookLine}${couldNotCheck.length ? ` Not everything could be checked (${couldNotCheck.length}).` : ""}`;
   }
-  const ownSize: RoomDiagnosis["ownSize"] =
-    attendees == null ? null : { attendees, seats: room.seats, fit: room.seats == null ? "not_compared" : room.seats >= attendees ? "fits" : "too_small" };
+  summary += sizeLine;
   return { summary, view: "room-diagnosis", room, findings, devices, couldNotCheck, allClear, placeNote, moveTo, roomSizes, ownSize };
 };
 
 /** The diagnosis as plain text: summary, findings worst first, every device, and what could not be checked. */
 export const diagnosisText = (d: RoomDiagnosis): string => {
   const lines = [d.summary];
-  const o = d.ownSize;
-  if (o && d.room) {
-    lines.push(
-      o.fit === "not_compared"
-        ? `For a meeting of ${o.attendees}: no seats were read for ${d.room.name}; capacity not compared.`
-        : `For a meeting of ${o.attendees}: ${d.room.name} seats ${o.seats}, ${o.fit === "fits" ? `fits ${o.attendees} people` : `too small for ${o.attendees}`}.`,
-    );
-  }
   if (d.findings.length) {
     lines.push("", "Findings, worst first:");
     d.findings.forEach((f, i) => lines.push(`${i + 1}. [${f.level}] ${f.subject}`, `   ${f.detail}`, `   Check: ${f.check}`));

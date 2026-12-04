@@ -90,23 +90,33 @@ const diag = (c: ZoomRoomsClient, attendees?: number) => diagnoseRoom(c, "r9", N
 test("diagnose_room text: a healthy room too small for the meeting says so", async () => {
   const d = await diag(healthyFake(4), 10);
   assert.deepEqual(d.ownSize, { attendees: 10, seats: 4, fit: "too_small" });
-  assert.match(diagnosisText(d), /For a meeting of 10: Huddle seats 4, too small for 10\./);
+  assert.match(diagnosisText(d), /Huddle seats 4, too small for a meeting of 10\./);
 });
 
 test("diagnose_room text: a room that fits says it fits", async () => {
   const d = await diag(healthyFake(12), 10);
   assert.equal(d.ownSize?.fit, "fits");
-  assert.match(diagnosisText(d), /For a meeting of 10: Huddle seats 12, fits 10 people\./);
+  assert.match(diagnosisText(d), /Huddle seats 12, fits a meeting of 10\./);
 });
 
 test("diagnose_room text: no seats in Zoom is capacity not compared, never a fit", async () => {
   const d = await diag(healthyFake(null), 10);
   assert.equal(d.ownSize?.fit, "not_compared");
-  assert.match(diagnosisText(d), /For a meeting of 10: no seats were read for Huddle; capacity not compared\./);
+  assert.match(diagnosisText(d), /No seats were read for Huddle; capacity not compared for a meeting of 10\./);
 });
 
 test("diagnose_room text: without a meeting size there is no own-size line", async () => {
   const d = await diag(healthyFake(4));
   assert.equal(d.ownSize, null);
-  assert.doesNotMatch(diagnosisText(d), /For a meeting of/);
+  assert.doesNotMatch(diagnosisText(d), /a meeting of/);
+});
+
+test("diagnose_room summary: a healthy room too small for the meeting says so in the summary itself", async () => {
+  const d = await diag(healthyFake(4), 10);
+  assert.match(d.summary, /all clear.*Huddle seats 4, too small for a meeting of 10\./s);
+  const fits = await diag(healthyFake(12), 10);
+  assert.match(fits.summary, /Huddle seats 12, fits a meeting of 10\./);
+  const none = await diag(healthyFake(null), 10);
+  assert.match(none.summary, /No seats were read for Huddle; capacity not compared for a meeting of 10\./);
+  assert.equal((diagnosisText(d).match(/too small for/g) ?? []).length, 1, "said once, not twice");
 });
