@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for **Zoom Rooms**. Ask Claude, Cursor, or any MCP client "which rooms have problems right now?" and get an answer from your Zoom account: room status, health, open issues and the devices in each room.
 
-- **Read-only toward Zoom.** Nothing changes in Zoom. Six of the 7 tools are annotated `readOnlyHint: true`; `what_changed` is not, only because it writes its own snapshot file on this computer.
+- **Read-only toward Zoom.** Nothing changes in Zoom. Eight of the 9 tools are annotated `readOnlyHint: true`; `what_changed` is not, only because it writes its own snapshot file on this computer.
 - **Runs without an account.** `--demo` serves a fictional 32-room campus, so you can try it before you have credentials. With no credentials set it starts in demo mode on its own.
 - **Local and simple.** One stdio server you run yourself. No website, no hosted service, no sign-in.
 - **Per-account token cache.** Server-to-Server OAuth tokens are cached per account and client, never shared across credentials.
@@ -81,6 +81,16 @@ In hosts that support MCP Apps (Claude, ChatGPT), `get_rooms_needing_attention` 
 **Place names.** Zoom gives each room only a location code. The diagnosis tools read Zoom's location tree (every page, once per call, and only when a problem room needs a name) and show the two closest levels, such as "Building 1, 4th Floor". Rooms are still grouped by the code, so two "2nd Floor"s in different buildings never merge, and two places that would read the same get their location code added. A floor whose building is missing from the list shows its partial name plus the code. If the location list cannot be read, places keep their codes, a `placeNote` line says why, and nothing else changes: it is never a could-not-check and never affects an all-clear.
 
 Each result has the raw JSON as text plus `structuredContent: { source: "zoom" | "demo", data }`. Unknown rooms come back as a clean tool error.
+
+
+## Ready-made prompts
+
+Two prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.
+
+| Prompt | What it asks |
+| --- | --- |
+| `morning_room_check` | Rooms needing attention worst first, then what changed since the last check (this moves the `what_changed` starting point), then the one thing to do first |
+| `room_ready_check` | `room` (name or id) and optional `attendees`: is that room online, healthy and free now, and if not, the best free room near it. A name that matches no room or several rooms makes Claude ask which. Says the room calendar was not checked |
 
 ## Development
 

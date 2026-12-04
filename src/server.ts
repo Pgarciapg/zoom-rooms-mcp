@@ -12,6 +12,7 @@ import { CARD_HTML } from "./generated/card.ts";
 import { EarlierDemoZoomRoomsClient, ZoomApiError, type ZoomRoomsClient } from "./client.ts";
 import { compare, DETAIL_BUDGET_MS, defaultSnapshotPath, FileSnapshotStore, MemorySnapshotStore, nextSnapshot, readAccount, type Snapshot, type SnapshotStore } from "./changes.ts";
 import { CARD_URI, SERVER_NAME, SERVER_VERSION } from "./version.ts";
+import { registerPrompts } from "./prompts.ts";
 
 export type Source = "zoom" | "demo";
 
@@ -340,6 +341,8 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     },
     inTime(budget, guard(({ roomId }: { roomId: string }) => client.getRoomDevices(roomId), source)),
   );
+
+  registerPrompts(server, source === "demo");
 
   return server;
 };

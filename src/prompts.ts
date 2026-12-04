@@ -1,0 +1,78 @@
+// Ready-made prompts: one-click questions in the MCP client's menu. They only steer the existing read-only tools
+// (plus what_changed, which saves its own local file); a prompt never reads Zoom itself.
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { MAX_ATTENDEES } from "./move-to.ts";
+
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check"] as const;
+
+const MAX_ROOM = 200;
+
+// One line, no double quotes, so the room reads as a single quoted value inside the steps.
+const oneLine = (s: string) => s.replace(/\s+/g, " ").replace(/"/g, "'").trim();
+
+const user = (text: string) => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text } }] });
+
+export const registerPrompts = (server: McpServer, demo: boolean): void => {
+  const note = demo ? " (demo data: a fictional campus, not a real Zoom account)" : "";
+  const demoLine = demo ? "\n\nThis server is in demo mode: the rooms are a fictional campus, not a real Zoom account. Say so in the answer." : "";
+  const honest =
+    "Only report what the tools return. If a tool says something could not be read, say that plainly and do not call those rooms fine. Never say all clear unless the tools say so.";
+
+  server.registerPrompt(
+    "morning_room_check",
+    {
+      title: "Morning room check",
+      description: `Start-of-day check: which Zoom Rooms need attention now, worst first, and what changed since the last check${note}.`,
+    },
+    () =>
+      user(
+        [
+          "Give me a morning check of our Zoom Rooms.",
+          "1. Call get_rooms_needing_attention. Lead with how many rooms need attention and name the worst ones first, each with its next step.",
+          "2. Call what_changed (this saves today's check as the new starting point on this computer). List what got worse first, then what recovered.",
+          "3. End with one line: the single most useful thing to do first.",
+          honest,
+        ].join("\n") + demoLine,
+      ),
+  );
+
+  server.registerPrompt(
+    "room_ready_check",
+    {
+      title: "Is my room ready?",
+      description: `Before a meeting: is one Zoom Room healthy and free, and if not, which nearby room is${note}.`,
+      argsSchema: {
+        room: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(MAX_ROOM))
+          .describe("The room's name or id, like \"Huddle A\""),
+        attendees: z
+          .string()
+          .optional()
+          .transform((v) => (v ?? "").trim())
+          .refine((v) => v === "" || (/^[1-9][0-9]*$/.test(v) && Number(v) <= MAX_ATTENDEES), {
+            message: `attendees must be a whole number from 1 to ${MAX_ATTENDEES}, or left empty`,
+          })
+          .describe("How many people are coming, if known"),
+      },
+    },
+    ({ room, attendees }) => {
+      const size = attendees ? ` with attendees ${attendees}` : "";
+      return user(
+        [
+          `Is the Zoom Room "${room}" ready for a meeting${attendees ? ` of ${attendees} people` : ""}?`,
+          `1. If "${room}" is not a room id, call list_zoom_rooms and find the room with exactly that name. If no room or more than one room matches, stop and ask me which room I mean.`,
+          `2. Call diagnose_room with that room's id${size}. Say first whether the room is ready: online, healthy, and not in a meeting right now.`,
+          `3. If it is not ready, call find_free_room with near "${room}"${size} and name the best other room.`,
+          attendees ? "" : "No meeting size was given, so say capacity not compared rather than guessing whether rooms fit.",
+          "Say that the room calendar was not checked: Zoom's room list does not show later bookings.",
+          honest,
+        ]
+          .filter(Boolean)
+          .join("\n") + demoLine,
+      );
+    },
+  );
+};
