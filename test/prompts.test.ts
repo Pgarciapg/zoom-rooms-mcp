@@ -179,3 +179,11 @@ test("room_ready_check: an alternative with anything unread is not recommended",
   assert.match(text, /same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read\. Otherwise try the next one/);
   assert.doesNotMatch(text, /known seats of at least/);
 });
+
+test("room_ready_check: 'no room fits' only when every free room was checked and none fit", async () => {
+  const client = await connect();
+  for (const args of [{ room: "Huddle A", attendees: "10" }, { room: "Huddle A" }]) {
+    const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: args }));
+    assert.match(text, /If no room passes, say no other room was confirmed ready, and name the rooms that could not be checked \(no seats read, no room id, or anything not read\)\. Say no room fits only when every free room was checked and none passed\./);
+  }
+});
