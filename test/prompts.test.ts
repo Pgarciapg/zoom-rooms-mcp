@@ -169,14 +169,14 @@ test("room_ready_check step 3: exactly one of three outcomes, each scoped to the
   const a = lines.find((l) => l.startsWith("3a. "))!, b = lines.find((l) => l.startsWith("3b. "))!, c = lines.find((l) => l.startsWith("3c. "))!;
   assert.match(lines.find((l) => l.startsWith("3. "))!, /find_free_room with near "Huddle A", attendees 10\. Then follow exactly one of these:/);
   // 3a: no search, no verdict either way.
-  assert.match(a, /could not search near the room .*no Zoom location.*say the nearby search could not run, name any rooms it lists as could not be checked, and say nothing about whether another room is ready\./);
+  assert.match(a, /lists no rooms because it could not search \(the room list could not be read, "Huddle A" was not found or matched more than one room or place, or the room has no Zoom location\): say why, name any rooms it lists as could not be checked, and say nothing about whether another room is ready\./);
   assert.doesNotMatch(a, /confirmed ready/);
   // 3b: every candidate gets the full ready test, seats included.
-  assert.match(b, /call diagnose_room with that room's id, attendees 10\. Recommend the first room whose diagnosis passes the same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read, and known seats of at least 10\./);
+  assert.match(b, /call diagnose_room with that room's id, attendees 10\. Recommend the first room whose diagnosis passes the same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read, and known seats of at least 10\. A room with no seats read is capacity not compared, never a fit\. Also name any rooms it lists as could not be checked\./);
   // 3c: a reason per room; "not confirmed" covers unread, no id, unlooked; the strong claim needs every room fully read; scoped to nearby.
   assert.match(c, /too small \(known seats below 10\), a problem, or not confirmed \(no seats read, no room id, anything not read, or rooms it did not look up\)/);
   assert.match(c, /listed as could not be checked/);
-  assert.match(c, /say no free room near "Huddle A" was confirmed ready\. Only if every one of those rooms was fully read and failed may you say no free room near "Huddle A" is ready\. Rooms elsewhere were not searched\./);
+  assert.match(c, /say no free room near "Huddle A" was confirmed ready\. You may say no free room near "Huddle A" is ready only if find_free_room read the whole room list, lists nothing it could not check or did not look up, and every room it found was fully read and failed \(or it found no free room at all\)\. If part of the room list was not read, say so\. Rooms elsewhere were not searched\./);
   assert.doesNotMatch(sized, /no other (nearby )?room is ready/);
 
   const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
