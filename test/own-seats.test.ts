@@ -72,3 +72,41 @@ test("review: unreadable seats on either side add no comparison", async () => {
   assert.equal(a.rooms[0]?.seats, null);
   assert.match(a.summary, /move it to Huddle \(seats 4, capacity not compared\)/);
 });
+
+// With a meeting size, the room's own seats are in the text too (Sonnet review of 7ad843d): a healthy 4-seat room asked
+// about a meeting of 10 used to say only "all clear", so a reader of the text could not tell it was too small.
+import { diagnosisText } from "../src/diagnose.ts";
+const healthy = { id: "r9", name: "Huddle", status: "Available", health: "Healthy", location_id: "L4" };
+const healthyFake = (own: number | null, readable = true): ZoomRoomsClient => ({
+  listRooms: async () => ({ rooms: [healthy] }),
+  getRoom: async () => {
+    if (!readable) throw new Error("boom");
+    return { ...healthy, issues: [], ...(own == null ? {} : { basic: { capacity: own } }) };
+  },
+  getRoomDevices: async () => ({ devices: [{ name: "Cam", device_type: "Camera", status: "Online" }] }),
+});
+const diag = (c: ZoomRoomsClient, attendees?: number) => diagnoseRoom(c, "r9", NOW, undefined, undefined, { moveTo: true, attendees });
+
+test("diagnose_room text: a healthy room too small for the meeting says so", async () => {
+  const d = await diag(healthyFake(4), 10);
+  assert.deepEqual(d.ownSize, { attendees: 10, seats: 4, fit: "too_small" });
+  assert.match(diagnosisText(d), /For a meeting of 10: Huddle seats 4, too small for 10\./);
+});
+
+test("diagnose_room text: a room that fits says it fits", async () => {
+  const d = await diag(healthyFake(12), 10);
+  assert.equal(d.ownSize?.fit, "fits");
+  assert.match(diagnosisText(d), /For a meeting of 10: Huddle seats 12, fits 10 people\./);
+});
+
+test("diagnose_room text: no seats in Zoom is capacity not compared, never a fit", async () => {
+  const d = await diag(healthyFake(null), 10);
+  assert.equal(d.ownSize?.fit, "not_compared");
+  assert.match(diagnosisText(d), /For a meeting of 10: no seats were read for Huddle; capacity not compared\./);
+});
+
+test("diagnose_room text: without a meeting size there is no own-size line", async () => {
+  const d = await diag(healthyFake(4));
+  assert.equal(d.ownSize, null);
+  assert.doesNotMatch(diagnosisText(d), /For a meeting of/);
+});

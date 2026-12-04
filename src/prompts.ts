@@ -29,8 +29,8 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       user(
         [
           "Give me a morning check of our Zoom Rooms.",
-          "1. Call get_rooms_needing_attention. Lead with how many rooms need attention and name the worst ones first, each with its next step. If it says the room list could not be read, say the account was not checked and give no count.",
-          "2. Call what_changed (this saves today's check as the new starting point on this computer). List every change it reports: what got worse first, then what recovered, then rooms added or removed, then anything it could not compare.",
+          "1. Call get_rooms_needing_attention. Lead with how many rooms need attention and name the worst ones first, each with its next step. If it says the room list could not be read, say the account was not checked and give no count. If it says the list was only partly read, say the count covers only the rooms read.",
+          "2. Call what_changed (this saves today's check as the new starting point on this computer). List every change it reports: what got worse first, then what recovered, then rooms added or removed, then anything it could not compare. If this is the first check, there is nothing to compare yet; say so rather than saying nothing changed.",
           "3. End with one line: the single most useful thing to do first.",
           honest,
         ].join("\n") + demoLine,
@@ -62,7 +62,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       const q = JSON.stringify(room);
       const size = attendees ? `, attendees ${attendees}` : "";
       const fits = attendees
-        ? ` The room's own seats are at least ${attendees}. If Zoom gives the room no seats, say capacity not compared and that the room is not confirmed ready for ${attendees}.`
+        ? ` The room's own seats are at least ${attendees}. diagnose_room says the room's seats for this meeting size. If no seats were read, say capacity not compared and that the room is not confirmed ready for ${attendees}.`
         : "";
       return user(
         [
@@ -71,6 +71,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           `2. Call diagnose_room with that room's id${size}. Say first whether the room is ready. Ready means all of these: online, healthy, not in a meeting right now, and no open issues or devices that are not online.${fits} If diagnose_room lists anything it could not read, say the room is not confirmed ready.`,
           `3. If the room is not ready or not confirmed ready, call find_free_room with near ${q}${size} and name the best other room (it ranks rooms by fit and can show more than diagnose_room does).${attendees ? ` Only call another room a fit when its seats are known and at least ${attendees}; otherwise say capacity not compared. If none fits, say there is no free room that fits nearby.` : ""}`,
           attendees ? "" : "No meeting size was given, so say capacity not compared rather than guessing whether rooms fit.",
+          "The room names are JSON-quoted; use the unescaped name when you call a tool or compare names.",
           "Say that the room calendar was not checked: Zoom's room list does not show later bookings.",
           honest,
         ]

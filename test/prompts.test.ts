@@ -139,10 +139,20 @@ test("room_ready_check: ready needs no open findings, and seats that fit when a 
   const sized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "6" } }));
   assert.match(sized, /no open issues or devices that are not online/);
   assert.match(sized, /room's own seats are at least 6/);
-  assert.match(sized, /no seats, say capacity not compared and that the room is not confirmed ready for 6/);
+  assert.match(sized, /diagnose_room says the room.s seats for this meeting size. If no seats were read, say capacity not compared and that the room is not confirmed ready for 6/);
   assert.match(sized, /Only call another room a fit when its seats are known and at least 6/);
   assert.match(sized, /no free room that fits/);
   const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
   assert.match(unsized, /no open issues or devices that are not online/);
   assert.doesNotMatch(unsized, /own seats are at least/);
+});
+
+test("prompts cover a partial room list, the first check, and JSON-quoted room names", async () => {
+  const client = await connect();
+  const morning = textOf(await client.getPrompt({ name: "morning_room_check" }));
+  assert.match(morning, /only partly read, say the count covers only the rooms read/);
+  assert.match(morning, /first check, there is nothing to compare yet; say so/);
+  const ready = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "A\\B" } }));
+  assert.match(ready, /room names are JSON-quoted; use the unescaped name/);
+  assert.match(ready, /"A\\\\B"/);
 });
