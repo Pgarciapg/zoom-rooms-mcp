@@ -171,3 +171,9 @@ test("morning_room_check: renames and any other change have a place", async () =
   const text = textOf(await client.getPrompt({ name: "morning_room_check" }));
   assert.match(text, /then every other change it reports \(renamed, added or removed rooms and the rest\)/);
 });
+
+test("room_ready_check: an alternative with anything unread is not recommended", async () => {
+  const client = await connect();
+  const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
+  assert.match(text, /no open issues or devices that are not online, and nothing it could not read; otherwise try the next one/);
+});

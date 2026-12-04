@@ -430,7 +430,7 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
     : ownSize.fit === "not_compared"
       ? ` No seats were read for ${room.name}; capacity not compared for a meeting of ${ownSize.attendees}.`
       : ` ${room.name} seats ${ownSize.seats}, ${ownSize.fit === "fits" ? "fits" : "too small for"} a meeting of ${ownSize.attendees}.`;
-  if (allClear) summary = `${head}: all clear. Health is ${room.health}, the room computer is ${room.status}, and ${devices.length === 1 ? "its 1 device is online" : `all ${devices.length} devices are online`}.${meeting}`;
+  if (allClear) summary = `${head}: ${ownSize && ownSize.fit !== "fits" ? "all clear for health and devices, but not for this meeting size" : "all clear"}. Health is ${room.health}, the room computer is ${room.status}, and ${devices.length === 1 ? "its 1 device is online" : `all ${devices.length} devices are online`}.${meeting}`;
   else if (findings.length === 0) summary = `${head}: no problems found in what could be read, but not everything could be checked (${couldNotCheck.length}). This is not an all-clear.${meeting}`;
   else {
     const crit = findings.filter((f) => f.level === "critical").length;

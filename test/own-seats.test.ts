@@ -120,3 +120,13 @@ test("diagnose_room summary: a healthy room too small for the meeting says so in
   assert.match(none.summary, /No seats were read for Huddle; capacity not compared for a meeting of 10\./);
   assert.equal((diagnosisText(d).match(/too small for/g) ?? []).length, 1, "said once, not twice");
 });
+
+test("diagnose_room summary: a healthy room not confirmed for the meeting size is not plain 'all clear'", async () => {
+  for (const own of [4, null]) {
+    const d = await diag(healthyFake(own), 10);
+    assert.doesNotMatch(d.summary, /: all clear\./);
+    assert.match(d.summary, /: all clear for health and devices, but not for this meeting size\./);
+  }
+  const fits = await diag(healthyFake(12), 10);
+  assert.match(fits.summary, /: all clear\./);
+});
