@@ -140,7 +140,7 @@ test("room_ready_check: ready needs no open findings, and seats that fit when a 
   assert.match(sized, /no open issues or devices that are not online/);
   assert.match(sized, /room's own seats are at least 6/);
   assert.match(sized, /diagnose_room says the room.s seats for this meeting size. If no seats were read, say capacity not compared and that the room is not confirmed ready for 6/);
-  assert.match(sized, /Only call another room a fit when its seats are known and at least 6/);
+  assert.match(sized, /known seats of at least 6\. Otherwise try the next one/);
   assert.match(sized, /rather than saying no room fits/);
   const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
   assert.match(unsized, /no open issues or devices that are not online/);
@@ -161,9 +161,10 @@ test("room_ready_check: alternatives are too small when their seats say so, chec
   const client = await connect();
   const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "10" } }));
   assert.match(text, /known seats below 10 is too small/);
-  assert.match(text, /no seats were read, say capacity not compared/);
-  assert.match(text, /did not look up, say so rather than saying no room fits/);
-  assert.match(text, /call diagnose_room on it and recommend it only if it has no open issues or devices that are not online/);
+  assert.match(text, /For each one, call diagnose_room with that room's id, attendees 10 and recommend it only if that diagnosis passes the same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read, and known seats of at least 10/);
+  assert.match(text, /no seats read is capacity not compared, never a fit/);
+  assert.match(text, /part of the room list was not read or some free rooms were not looked up, say so rather than saying no room fits/);
+  
 });
 
 test("morning_room_check: renames and any other change have a place", async () => {
@@ -175,5 +176,6 @@ test("morning_room_check: renames and any other change have a place", async () =
 test("room_ready_check: an alternative with anything unread is not recommended", async () => {
   const client = await connect();
   const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
-  assert.match(text, /no open issues or devices that are not online, and nothing it could not read; otherwise try the next one/);
+  assert.match(text, /same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read\. Otherwise try the next one/);
+  assert.doesNotMatch(text, /known seats of at least/);
 });
