@@ -141,7 +141,7 @@ test("room_ready_check: ready needs no open findings, and seats that fit when a 
   assert.match(sized, /room's own seats are at least 6/);
   assert.match(sized, /diagnose_room says the room.s seats for this meeting size. If no seats were read, say capacity not compared and that the room is not confirmed ready for 6/);
   assert.match(sized, /known seats of at least 6\. Otherwise try the next one/);
-  assert.match(sized, /rather than saying no other room is ready/);
+  assert.match(sized, /rather than saying no other nearby room is ready/);
   const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
   assert.match(unsized, /no open issues or devices that are not online/);
   assert.doesNotMatch(unsized, /own seats are at least/);
@@ -163,7 +163,7 @@ test("room_ready_check: alternatives are too small when their seats say so, chec
   assert.match(text, /known seats below 10 is too small/);
   assert.match(text, /For each one, call diagnose_room with that room's id, attendees 10 and recommend it only if that diagnosis passes the same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read, and known seats of at least 10/);
   assert.match(text, /no seats read is capacity not compared, never a fit/);
-  assert.match(text, /part of the room list was not read or some free rooms were not looked up, say so rather than saying no other room is ready/);
+  assert.match(text, /part of the room list was not read or some free rooms were not looked up, say so rather than saying no other nearby room is ready/);
   
 });
 
@@ -183,10 +183,19 @@ test("room_ready_check: an alternative with anything unread is not recommended",
 test("room_ready_check: 'no room is ready' only when every free room was checked; no location and no size are handled", async () => {
   const client = await connect();
   const sized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "10" } }));
-  assert.match(sized, /If no room passes, say no other room was confirmed ready and why for each: too small, a problem, or could not be checked \(no seats read, no room id, or anything not read\)\. Say no other room is ready only when every free room was checked\./);
-  assert.match(sized, /If find_free_room says it could not search near the room \(for example the room has no Zoom location\), say the nearby search could not run\./);
+  assert.match(sized, /If no room passes, say no other room was confirmed ready and why for each: too small, a problem, or could not be checked \(no seats read, no room id, or anything not read\)\. Also name every room find_free_room lists as could not be checked\./);
+  assert.match(sized, /If find_free_room says it could not search near the room \(for example the room has no Zoom location\), say the nearby search could not run and do not say/);
   assert.doesNotMatch(sized, /no room fits only/);
   const unsized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A" } }));
   assert.match(unsized, /could not be checked \(no room id, or anything not read\)/);
   assert.doesNotMatch(unsized, /no seats read, no room id/);
+});
+
+test("room_ready_check: the negative answer is about nearby rooms, never made when the search could not run, and names rooms find_free_room could not check", async () => {
+  const client = await connect();
+  const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "10" } }));
+  assert.match(text, /say the nearby search could not run and do not say whether another room is ready/);
+  assert.match(text, /Also name every room find_free_room lists as could not be checked/);
+  assert.match(text, /Say no other nearby room is ready only when every free room it found was checked; rooms elsewhere were not searched\./);
+  assert.doesNotMatch(text, /Say no other room is ready only/);
 });
