@@ -59,6 +59,14 @@ test("room_ready_check carries the room and meeting size into the steps", async 
   assert.ok(namedTools(text).includes("find_free_room"));
   assert.match(text, /"Huddle A"/);
   assert.match(text, /attendees 6\b/);
+  assert.match(text, /list_zoom_rooms and find the room whose id or name is "Huddle A", ignoring capitals/);
+  assert.match(text, /ask me which room/);
+  assert.match(text, /only partly read, say so/);
+  assert.match(text, /could not read, say the room is not confirmed ready/);
+  assert.match(text, /find_free_room with near "Huddle A", attendees 6/);
+  assert.match(text, /could not be read/);
+  assert.match(text, /Never say all clear/);
+  assert.match(text, /demo mode/);
   assert.match(text, /calendar/, "says the room calendar was not checked");
 });
 
@@ -76,10 +84,32 @@ test("room_ready_check keeps the room on one line and quoted", async () => {
   assert.doesNotMatch(text, /Board\n/);
 });
 
+test("room_ready_check on a real account does not mention demo mode; padded attendees are trimmed", async () => {
+  const client = await connect("zoom");
+  const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: " 6 " } }));
+  assert.doesNotMatch(text, /demo/i);
+  assert.match(text, /of 6 people/);
+});
+
+test("the arguments the steps name exist on the tools they are passed to", async () => {
+  const client = await connect();
+  const { tools } = await client.listTools();
+  const props = (n: string) => Object.keys((tools.find((t) => t.name === n)!.inputSchema as any).properties ?? {});
+  assert.deepEqual(props("diagnose_room").sort(), ["attendees", "roomId"]);
+  assert.ok(props("find_free_room").includes("near") && props("find_free_room").includes("attendees"));
+  const { prompts } = await client.listPrompts();
+  const ready = prompts.find((p) => p.name === "room_ready_check")!;
+  for (const a of ready.arguments ?? []) assert.ok(a.description, a.name);
+});
+
 for (const bad of ["0", "-2", "2.5", "six", "1001", "1e3", "+5", "05x"]) {
   test(`room_ready_check rejects attendees ${JSON.stringify(bad)}`, async () => {
     const client = await connect();
-    await assert.rejects(client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: bad } }));
+    await assert.rejects(client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: bad } }), (e: any) => {
+      assert.equal(e.code, -32602, "InvalidParams");
+      assert.match(String(e.message), /attendees/);
+      return true;
+    });
   });
 }
 

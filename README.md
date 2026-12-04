@@ -82,7 +82,6 @@ In hosts that support MCP Apps (Claude, ChatGPT), `get_rooms_needing_attention` 
 
 Each result has the raw JSON as text plus `structuredContent: { source: "zoom" | "demo", data }`. Unknown rooms come back as a clean tool error.
 
-
 ## Ready-made prompts
 
 Two prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.

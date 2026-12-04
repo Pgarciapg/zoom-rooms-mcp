@@ -59,13 +59,13 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       },
     },
     ({ room, attendees }) => {
-      const size = attendees ? ` with attendees ${attendees}` : "";
+      const size = attendees ? `, attendees ${attendees}` : "";
       return user(
         [
           `Is the Zoom Room "${room}" ready for a meeting${attendees ? ` of ${attendees} people` : ""}?`,
-          `1. If "${room}" is not a room id, call list_zoom_rooms and find the room with exactly that name. If no room or more than one room matches, stop and ask me which room I mean.`,
-          `2. Call diagnose_room with that room's id${size}. Say first whether the room is ready: online, healthy, and not in a meeting right now.`,
-          `3. If it is not ready, call find_free_room with near "${room}"${size} and name the best other room.`,
+          `1. Call list_zoom_rooms and find the room whose id or name is "${room}", ignoring capitals and extra spaces. If no room or more than one room matches, ask me which room I mean. If the room list was only partly read, say so and do not say the room does not exist.`,
+          `2. Call diagnose_room with that room's id${size}. Say first whether the room is ready: online, healthy, and not in a meeting right now. If diagnose_room lists anything it could not read, say the room is not confirmed ready.`,
+          `3. If the room is not ready or not confirmed ready, call find_free_room with near "${room}"${size} and name the best other room (it ranks rooms by fit and can show more than diagnose_room does).`,
           attendees ? "" : "No meeting size was given, so say capacity not compared rather than guessing whether rooms fit.",
           "Say that the room calendar was not checked: Zoom's room list does not show later bookings.",
           honest,
