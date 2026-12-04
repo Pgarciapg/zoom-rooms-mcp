@@ -48,13 +48,14 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           .transform(oneLine)
           .pipe(z.string().min(1).max(MAX_ROOM))
           .describe("The room's name or id, like \"Huddle A\""),
+        // .optional() last: zod 4 reports a field as required when optional sits inside a transform.
         attendees: z
           .string()
-          .optional()
-          .transform((v) => (v ?? "").trim())
+          .transform((v) => v.trim())
           .refine((v) => v === "" || (/^[1-9][0-9]*$/.test(v) && Number(v) <= MAX_ATTENDEES), {
             message: `attendees must be a whole number from 1 to ${MAX_ATTENDEES}, or left empty`,
           })
+          .optional()
           .describe("How many people are coming, if known"),
       },
     },
