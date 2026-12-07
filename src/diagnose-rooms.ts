@@ -94,7 +94,7 @@ const isModel = (name: string) => {
 // Spaces are folded first, so "Touch  Panel" is as generic as "Touch Panel" (Codex review of 1d5c655).
 const isZoomModel = (model: string) => {
   const m = model.replace(/\s+/g, " ").trim();
-  return /[a-z0-9]/i.test(m) && !NO_MODEL.test(m) && !GENERIC.test(m);
+  return !NO_MODEL.test(m) && !GENERIC.test(m);
 };
 /** Firmware strings that say nothing about the version. */
 const NO_FIRMWARE = /^(n\/?a|unknown|none|null|-|0|0\.0|0\.0\.0)$/i;

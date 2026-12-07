@@ -85,3 +85,8 @@ test("the same-problem advice does not claim the hardware differs", async () => 
   assert.ok(sp, show(ps));
   assert.doesNotMatch(sp.check, /Different hardware/);
 });
+
+test("review: a non-Latin model is a model, not a placeholder", async () => {
+  const ps = await kinds({ a: [dev("H1", "罗技摄像头", "1.0")], b: [dev("H2", "罗技摄像头", "1.0")] });
+  assert.ok(ps.some((p) => p.kind === "same-model" && p.title.startsWith("罗技摄像头 ")), show(ps));
+});
