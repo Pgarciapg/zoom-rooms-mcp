@@ -43,3 +43,21 @@ test("rows with no model still group by a real model-like name, as before", asyn
   const d = await diagnoseRooms(account({ a: [dev("Logitech Rally", undefined, "1.8", "Disconnected", "Camera")], b: [dev("Logitech Rally", undefined, "1.8", "Disconnected", "Camera")] }), NOW);
   assert.equal(d.patterns.find((x) => x.kind === "same-model")?.title, "Logitech Rally (Camera) failing in 2 rooms, all on firmware 1.8");
 });
+
+test("review: placeholder models never group; short real models do; a generic model falls back to the name", async () => {
+  const unknown = await diagnoseRooms(account({ a: [dev("H1", "Unknown", "1.0")], b: [dev("H2", "Unknown", "2.0")] }), NOW);
+  assert.ok(!unknown.patterns.some((x) => x.kind === "same-model"), JSON.stringify(unknown.patterns.map((x) => x.title)));
+  const none = await diagnoseRooms(account({ a: [dev("H1", "None", "1.0")], b: [dev("H2", "N/A", "1.0")] }), NOW);
+  assert.ok(!none.patterns.some((x) => x.kind === "same-model"));
+  const t7 = await diagnoseRooms(account({ a: [dev("H1", "T7", "1")], b: [dev("H2", "T7", "1")] }), NOW);
+  assert.deepEqual(t7.patterns.map((x) => x.kind), ["same-model"]);
+  assert.equal(t7.patterns[0]!.title, "T7 (Controller) failing in 2 rooms, all on firmware 1");
+  const rally = (host: string) => ({ name: "Logitech Rally", device_model: "Camera", device_type: "Camera", status: "Offline", firmware: "1.0", device_hostname: host });
+  const generic = await diagnoseRooms(account({ a: [rally("H1")], b: [rally("H2")] }), NOW);
+  assert.equal(generic.patterns.find((x) => x.kind === "same-model")?.title, "Logitech Rally (Camera) failing in 2 rooms, all on firmware 1.0");
+});
+
+test("review: the firmware pattern's evidence names the model next to the host", async () => {
+  const d = await diagnoseRooms(account({ a: [dev("ROOMPC-01", "Logitech Tap", "1.4.2")], b: [dev("ROOMPC-02", "Poly TC8", "1.4.2")] }), NOW);
+  assert.deepEqual(d.patterns.find((x) => x.kind === "same-firmware")?.evidence, ["A: ROOMPC-01 (Logitech Tap), Offline", "B: ROOMPC-02 (Poly TC8), Offline"]);
+});

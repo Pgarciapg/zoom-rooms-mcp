@@ -88,6 +88,10 @@ const isModel = (name: string) => {
   const base = name.replace(/[\s#-]*\d+$/, "").trim();
   return base.length >= 4 && !GENERIC.test(base);
 };
+/** Zoom's own `device_model` is a model unless it is a placeholder or only names the kind of device. Short models such
+ *  as "T7" or "X50" count; the trailing-number rule above is for device names like "Camera 1" (Sonnet review, 12/7). */
+const NO_MODEL = /^(n\/?a|unknown|none|null|undefined|other|generic|-+|\?+|0)$/i;
+const isZoomModel = (model: string) => /[a-z0-9]/i.test(model) && !NO_MODEL.test(model.trim()) && !GENERIC.test(model.trim());
 /** Firmware strings that say nothing about the version. */
 const NO_FIRMWARE = /^(n\/?a|unknown|none|null|-|0|0\.0|0\.0\.0)$/i;
 const realFirmware = (f: string | null) => (f && !NO_FIRMWARE.test(f.trim()) ? f.trim() : null);
@@ -133,7 +137,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   for (const d of read.filter((x) => !isOffline(x)))
     for (const dev of d.devices.filter((x) => !x.ok && FAILURE.test(x.status))) {
       const finding = d.findings.find((f) => f.subject.startsWith(`${dev.name} (${dev.type}):`));
-      const model = dev.model ? (isModel(dev.model) ? dev.model : null) : isModel(dev.name) ? dev.name : null;
+      const model = dev.model && isZoomModel(dev.model) ? dev.model : isModel(dev.name) ? dev.name : null;
       failing.push({ roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware: realFirmware(dev.firmware), status: dev.status, level: finding?.level ?? "warning" });
     }
   const roomsOf = (fs: Failing[]) => {
@@ -181,7 +185,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       title: `${plural(fs.length, `failing ${type}`)} on firmware ${fs[0]!.firmware} across ${plural(roomIds.length, "room")}`,
       rooms,
       roomIds,
-      evidence: fs.map((f) => `${f.room}: ${f.name}, ${f.status}`),
+      evidence: fs.map((f) => `${f.room}: ${f.model && norm(f.model) !== norm(f.name) ? `${f.name} (${f.model})` : f.name}, ${f.status}`),
       check: `Firmware ${fs[0]!.firmware} is the common factor: check its release notes and whether a newer or older version fixes it, in one room first.`,
     });
   }
