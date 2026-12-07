@@ -56,3 +56,32 @@ test("review: a generic device_model never hides a real `model`; spaced placehol
     assert.ok(!ps.some((p) => p.kind === "same-model"), `${ph}: ${show(ps)}`);
   }
 });
+
+// Codex review of df25e7e (12/7): Zoom's documented rows name a device only by its host, which is never a model.
+test("two host names with no model are not two models: no cross-model firmware claim", async () => {
+  const ps = await kinds({ a: [dev("ROOM-A-PANEL", undefined, "1.0")], b: [dev("ROOM-B-PANEL", undefined, "1.0")] });
+  assert.ok(!ps.some((p) => p.kind === "same-firmware" || p.kind === "same-model"), show(ps));
+});
+
+test("an explicit Unknown plus a generic `model` never turns the host name into a model", async () => {
+  const ps = await kinds({ a: [dev("ROOM-A-PANEL", "Unknown", "1.0", { model: "Controller" })], b: [dev("ROOM-B-PANEL", "T7", "1.0")] });
+  assert.ok(!ps.some((p) => p.kind === "same-firmware"), show(ps));
+});
+
+test("a symbols-only device_model is a placeholder and does not hide `model`", async () => {
+  const ps = await kinds({ a: [dev("H1", "-- / --", "1.0", { model: "T7" })], b: [dev("H2", "T7", "1.0")] });
+  assert.ok(ps.some((p) => p.kind === "same-model" && p.title.startsWith("T7 ")), show(ps));
+});
+
+test("an older row's product `name` still groups when its model is Unknown", async () => {
+  const rally = { name: "Logitech Rally", model: "Unknown", device_type: "Camera", status: "Offline", firmware: "1.0" };
+  const ps = await kinds({ a: [rally], b: [rally] });
+  assert.ok(ps.some((p) => p.kind === "same-model" && p.title.startsWith("Logitech Rally ")), show(ps));
+});
+
+test("the same-problem advice does not claim the hardware differs", async () => {
+  const ps = await kinds({ a: [dev("H1", "T7", "1.0", { status: "Disconnected" })], b: [dev("H2", "T8", "2.0", { status: "Disconnected" })] });
+  const sp = ps.find((p) => p.kind === "same-problem");
+  assert.ok(sp, show(ps));
+  assert.doesNotMatch(sp.check, /Different hardware/);
+});

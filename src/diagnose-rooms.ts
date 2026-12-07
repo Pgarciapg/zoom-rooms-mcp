@@ -136,14 +136,19 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   // `model` is Zoom's device_model when it is a real model, else the device name when that reads as a model, else null.
   // Zoom's documented rows name a device by its host name, so two hosts of one model only match through device_model
   // (followup diagnose-rooms.ts:137, 12/7).
-  type Failing = { roomId: string; room: string; name: string; model: string | null; type: string; firmware: string | null; status: string; level: FindingLevel };
+  type Failing = { roomId: string; room: string; name: string; model: string | null; knownModel: boolean; type: string; firmware: string | null; status: string; level: FindingLevel };
   const failing: Failing[] = [];
   for (const d of read.filter((x) => !isOffline(x)))
     for (const dev of d.devices.filter((x) => !x.ok && FAILURE.test(x.status))) {
       const finding = d.findings.find((f) => f.subject.startsWith(`${dev.name} (${dev.type}):`));
       const said = dev.model ? dev.model.replace(/\s+/g, " ").trim() : "";
-      const model = said && NO_MODEL.test(said) ? null : said && isZoomModel(said) ? dev.model! : isModel(dev.name) ? dev.name : null;
-      failing.push({ roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware: realFirmware(dev.firmware), status: dev.status, level: finding?.level ?? "warning" });
+      // A model-like host name ("Logitech Rally") may still group the same unit across rooms (11/25), but never after
+      // Zoom said it does not know the model, and it is never proof of a *different* model (Codex review of df25e7e).
+      const zoomModel = said && isZoomModel(said) ? dev.model! : null;
+      const named = isModel(dev.name) && !(dev.nameIsHost && said && NO_MODEL.test(said)) ? dev.name : null;
+      const model = zoomModel ?? named;
+      const knownModel = zoomModel !== null || (named !== null && !dev.nameIsHost);
+      failing.push({ roomId: d.room!.id, room: d.room!.name, name: dev.name, model, knownModel, type: dev.type, firmware: realFirmware(dev.firmware), status: dev.status, level: finding?.level ?? "warning" });
     }
   // What kind of problem each device group covers, read from the same "name (type): status" text step 4 reads, so a
   // model name such as "Poly Display Controller" never hides which kind the group is (Sonnet review, 12/7).
@@ -192,7 +197,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   for (const fs of byFirmware.values()) {
     const { roomIds, rooms } = roomsOf(fs);
     // Only known models count; a device with no known model could be any of them (Codex review of 1d5c655).
-    const models = new Set(fs.filter((f) => f.model).map((f) => norm(f.model!)));
+    const models = new Set(fs.filter((f) => f.model && f.knownModel).map((f) => norm(f.model!)));
     if (roomIds.length < 2 || models.size < 2) continue;
     const type = fs[0]!.type.toLowerCase();
     const pattern: RoomPattern = {
@@ -240,7 +245,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       rooms: list.map((x) => x.room),
       roomIds,
       evidence: list.map((x) => `${x.room}: ${x.text}`),
-      check: "Different hardware, same symptom: check what these rooms share (network segment, recent change, Zoom Rooms version) before treating them one by one.",
+      check: "Same symptom in several rooms: check what these rooms share (network segment, recent change, Zoom Rooms version) before treating them one by one.",
     });
   }
 

@@ -30,6 +30,8 @@ export interface DeviceRow {
   firmware: string | null;
   /** Zoom's `device_model`, when it gives one; the name is often only the host name. */
   model?: string | null;
+  /** True when the name is only the host name (`device_hostname`), which never says the model. */
+  nameIsHost?: boolean;
   ok: boolean;
 }
 
@@ -236,7 +238,8 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
     const status = str(d.status) || "no status";
     return { name: deviceName(d) || "Device", type: str(d.device_type) || "device", status, firmware: deviceFirmware(d) || null, // A placeholder ("Unknown") is kept so pattern-finding knows Zoom said it does not know, and never guesses from the
     // host name (Codex review of 1d5c655).
-    model: deviceModel(d) || str(d.device_model) || str(d.model) || null, ok: OK_DEVICE.test(status) };
+    model: deviceModel(d) || str(d.device_model) || str(d.model) || null,
+    nameIsHost: !str(d.name) && !!str(d.device_hostname), ok: OK_DEVICE.test(status) };
   });
   // An empty device list usually means Zoom could not see the devices, not that the room has none.
   if (deviceData && deviceData.length === 0) couldNotCheck.push("Devices: Zoom listed no devices for this room, so none could be checked.");
