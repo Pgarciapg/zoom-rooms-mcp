@@ -66,3 +66,11 @@ test("review: a model whose name contains another kind word does not add a repea
   const d = await diagnoseRooms(account({ a: [dev("H1", "Poly Display Controller", "1.0")], b: [dev("H2", "Poly Display Controller", "1.0")] }), NOW);
   assert.deepEqual(d.patterns.map((x) => x.kind), ["same-model"], JSON.stringify(d.patterns.map((x) => x.title)));
 });
+
+test("review: a second failure the model group does not explain still gets its own group", async () => {
+  const d = await diagnoseRooms(account({
+    a: [dev("CAMERA-A", "Poly X50", "1.0")],
+    b: [dev("HOST-B", "Poly X50", "1.0"), { name: "Camera 2", device_type: "Camera", status: "Offline" }],
+  }), NOW);
+  assert.deepEqual(d.patterns.map((x) => x.kind).sort(), ["same-model", "same-problem"], JSON.stringify(d.patterns.map((x) => x.title)));
+});

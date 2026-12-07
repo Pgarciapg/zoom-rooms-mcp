@@ -142,8 +142,10 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     }
   // What kind of problem each device group covers, read from the same "name (type): status" text step 4 reads, so a
   // model name such as "Poly Display Controller" never hides which kind the group is (Sonnet review, 12/7).
-  const covers = new Map<RoomPattern, Set<string | null>>();
-  const kindsOf = (fs: Failing[]) => new Set(fs.map((f) => kindOf(`${f.name} (${f.type}): ${f.status}`)));
+  // Keyed by room id and the exact finding text, so a second failure in one room that the group does not explain still
+  // gets its own same-problem group (Sonnet review of ad9d0b4).
+  const covers = new Map<RoomPattern, Set<string>>();
+  const kindsOf = (fs: Failing[]) => new Set(fs.map((f) => `${f.roomId}\u0000${f.name} (${f.type}): ${f.status}`));
   const roomsOf = (fs: Failing[]) => {
     const seen = new Map<string, string>();
     for (const f of fs) if (!seen.has(f.roomId)) seen.set(f.roomId, f.room);
@@ -201,6 +203,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   // 4. The same kind of problem in several rooms (not counting offline rooms), unless a group above already covers that
   // kind of problem in exactly these rooms.
   const byKind = new Map<string, { roomId: string; room: string; text: string; level: FindingLevel }[]>();
+  const allOfKind = new Map<string, string[]>(); // every "room id + finding text" behind each kind
   for (const d of read.filter((x) => !isOffline(x)))
     for (const f of d.findings) {
       // A device finding counts only when the device has really failed (not "Updating" or similar).
@@ -208,13 +211,14 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       if (dev && !FAILURE.test(dev.status)) continue;
       const kind = kindOf(f.subject);
       if (!kind) continue;
+      allOfKind.set(kind, [...(allOfKind.get(kind) ?? []), `${d.room!.id}\u0000${f.subject}`]);
       const list = byKind.get(kind) ?? [];
       if (!list.some((x) => x.roomId === d.room!.id)) list.push({ roomId: d.room!.id, room: d.room!.name, text: f.subject, level: f.level });
       byKind.set(kind, list);
     }
   for (const [kind, list] of byKind) {
     const roomIds = list.map((x) => x.roomId);
-    if (roomIds.length < 2 || patterns.some((p) => sameSet(p.roomIds, roomIds) && (covers.get(p)?.has(kind) ?? kindOf(p.title) === kind))) continue;
+    if (roomIds.length < 2 || patterns.some((p) => sameSet(p.roomIds, roomIds) && (covers.has(p) ? allOfKind.get(kind)!.every((x) => covers.get(p)!.has(x)) : kindOf(p.title) === kind))) continue;
     patterns.push({
       kind: "same-problem",
       level: levelOfAll(list.map((x) => x.level)),
