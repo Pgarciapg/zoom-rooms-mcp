@@ -7,9 +7,16 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == nul
 export const deviceName = (d: Record<string, unknown>): string => str(d.name) || str(d.device_hostname);
 export const deviceFirmware = (d: Record<string, unknown>): string => str(d.firmware) || str(d.device_firmware);
 
-/** Model text that says nothing about the model. */
-export const NO_MODEL = /^(n\/?a|unknown|none|null|undefined|other|generic|-+|\?+|0)$/i;
+/** Model text that says nothing about the model ("Unknown", "N / A", "Not available"); spaces are ignored. */
+const PLACEHOLDER = /^(n\/?a|unknown|none|null|undefined|other|generic|notavailable|tbd|-+|\?+|0)$/i;
+export const NO_MODEL = { test: (m: string): boolean => PLACEHOLDER.test(m.replace(/\s+/g, "")) };
+/** A model or name that only says what kind of device it is ("Display", "Touch Panel") is not a model. */
+export const GENERIC_DEVICE = /^(device|display|screen|tv|camera|cam|speaker|speakers|mic|microphone|controller|touch ?panel|zoom rooms controller|zoom rooms)$/i;
+const isGeneric = (m: string) => GENERIC_DEVICE.test(m.replace(/\s+/g, " ").trim());
 /** The model Zoom reports for a device (`device_model`, or `model` on older rows), or "" when it gives none. A
- *  placeholder in one field never hides a real model in the other (Codex review of 1d5c655, 12/7). */
-export const deviceModel = (d: Record<string, unknown>): string =>
-  [str(d.device_model), str(d.model)].find((m) => m && !NO_MODEL.test(m)) ?? "";
+ *  placeholder or a generic word in one field never hides a real model in the other (Codex review of 1d5c655; Sonnet
+ *  review of 14f3f0d, 12/7). */
+export const deviceModel = (d: Record<string, unknown>): string => {
+  const both = [str(d.device_model), str(d.model)].filter((m) => m && !NO_MODEL.test(m));
+  return both.find((m) => !isGeneric(m)) ?? both[0] ?? "";
+};

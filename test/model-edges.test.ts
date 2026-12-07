@@ -47,3 +47,12 @@ test("a kept same-problem group lists every failing device of that kind in each 
   assert.ok(sp, show(ps));
   assert.ok(sp.evidence.some((e: string) => e.includes("Camera 2")), sp.evidence.join(" | "));
 });
+
+test("review: a generic device_model never hides a real `model`; spaced placeholders are placeholders", async () => {
+  const both = await kinds({ a: [dev("H1", "Camera", "1.0", { model: "Rally Bar", device_type: "Camera" })], b: [dev("H2", "Camera", "2.0", { model: "Rally Bar", device_type: "Camera" })] });
+  assert.ok(both.some((p) => p.kind === "same-model" && p.title.startsWith("Rally Bar ")), show(both));
+  for (const ph of ["N / A", "Not available", "TBD"]) {
+    const ps = await kinds({ a: [dev("H1", ph, "1.0")], b: [dev("H2", ph, "2.0")] });
+    assert.ok(!ps.some((p) => p.kind === "same-model"), `${ph}: ${show(ps)}`);
+  }
+});

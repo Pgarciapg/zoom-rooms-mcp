@@ -14,7 +14,7 @@ import { levelOf } from "./attention.ts";
 import { alertsNote, devicesClearLine, NO_ALERTS } from "./all-clear.ts";
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { PlaceNamer } from "./locations.ts";
-import { NO_MODEL } from "./device-fields.ts";
+import { GENERIC_DEVICE, NO_MODEL } from "./device-fields.ts";
 import { diagnoseRoom, FAILURE, UP_STATUS, type FindingLevel, type RoomDiagnosis } from "./diagnose.ts";
 
 export type PatternKind = "location-offline" | "same-model" | "same-firmware" | "same-problem";
@@ -84,7 +84,7 @@ const KIND_WORDS: [string, RegExp][] = [
 const kindOf = (text: string): string | null => KIND_WORDS.find(([, re]) => re.test(text))?.[0] ?? null;
 
 /** A name that only says what the device is ("Display", "Camera 1", "Zoom Rooms Controller") is not a model. */
-const GENERIC = /^(device|display|screen|tv|camera|cam|speaker|speakers|mic|microphone|controller|touch ?panel|zoom rooms controller|zoom rooms)$/i;
+const GENERIC = GENERIC_DEVICE;
 const isModel = (name: string) => {
   const base = name.replace(/[\s#-]*\d+$/, "").replace(/\s+/g, " ").trim();
   return base.length >= 4 && !GENERIC.test(base) && !NO_MODEL.test(base);
