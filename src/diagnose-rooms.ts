@@ -125,12 +125,16 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   }
 
   // Failing devices: a failure status only, and not in rooms whose computer is offline (likely a side effect).
-  type Failing = { roomId: string; room: string; name: string; type: string; firmware: string | null; status: string; level: FindingLevel };
+  // `model` is Zoom's device_model when it is a real model, else the device name when that reads as a model, else null.
+  // Zoom's documented rows name a device by its host name, so two hosts of one model only match through device_model
+  // (followup diagnose-rooms.ts:137, 12/7).
+  type Failing = { roomId: string; room: string; name: string; model: string | null; type: string; firmware: string | null; status: string; level: FindingLevel };
   const failing: Failing[] = [];
   for (const d of read.filter((x) => !isOffline(x)))
     for (const dev of d.devices.filter((x) => !x.ok && FAILURE.test(x.status))) {
       const finding = d.findings.find((f) => f.subject.startsWith(`${dev.name} (${dev.type}):`));
-      failing.push({ roomId: d.room!.id, room: d.room!.name, name: dev.name, type: dev.type, firmware: realFirmware(dev.firmware), status: dev.status, level: finding?.level ?? "warning" });
+      const model = dev.model ? (isModel(dev.model) ? dev.model : null) : isModel(dev.name) ? dev.name : null;
+      failing.push({ roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware: realFirmware(dev.firmware), status: dev.status, level: finding?.level ?? "warning" });
     }
   const roomsOf = (fs: Failing[]) => {
     const seen = new Map<string, string>();
@@ -140,8 +144,8 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
 
   // 2. The same device model failing in several rooms.
   const byModel = new Map<string, Failing[]>();
-  for (const f of failing.filter((x) => isModel(x.name))) {
-    const k = `${norm(f.name)}|${norm(f.type)}`;
+  for (const f of failing.filter((x) => x.model)) {
+    const k = `${norm(f.model!)}|${norm(f.type)}`;
     byModel.set(k, [...(byModel.get(k) ?? []), f]);
   }
   for (const fs of byModel.values()) {
@@ -152,11 +156,11 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     patterns.push({
       kind: "same-model",
       level: levelOfAll(fs.map((f) => f.level)),
-      title: `${fs[0]!.name} (${fs[0]!.type}) failing in ${plural(roomIds.length, "room")}${oneFirmware ? `, all on firmware ${fw}` : ""}`,
+      title: `${fs[0]!.model} (${fs[0]!.type}) failing in ${plural(roomIds.length, "room")}${oneFirmware ? `, all on firmware ${fw}` : ""}`,
       rooms,
       roomIds,
-      evidence: fs.map((f) => `${f.room}: ${f.status}${f.firmware ? `, firmware ${f.firmware}` : ""}`),
-      check: `Look for a known issue or a recent firmware change for the ${fs[0]!.name} before swapping hardware; fix one room first and confirm it holds.`,
+      evidence: fs.map((f) => `${f.room}: ${norm(f.name) === norm(f.model!) ? "" : `${f.name}, `}${f.status}${f.firmware ? `, firmware ${f.firmware}` : ""}`),
+      check: `Look for a known issue or a recent firmware change for the ${fs[0]!.model} before swapping hardware; fix one room first and confirm it holds.`,
     });
   }
 
@@ -168,7 +172,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   }
   for (const fs of byFirmware.values()) {
     const { roomIds, rooms } = roomsOf(fs);
-    const models = new Set(fs.map((f) => norm(f.name)));
+    const models = new Set(fs.map((f) => norm(f.model ?? f.name)));
     if (roomIds.length < 2 || models.size < 2) continue;
     const type = fs[0]!.type.toLowerCase();
     patterns.push({

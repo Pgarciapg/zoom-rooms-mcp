@@ -9,7 +9,7 @@ import { PlaceNamer } from "./locations.ts";
 import { besideRoom, cleanName, FIT_LOOKUP_LIMIT, readCapacity, FIT_ORDER, freeRoomsIn, lookUpFits, MOVE_TO_LIMIT, readAttendees, type RoomFit } from "./move-to.ts";
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { ago } from "./ago.ts";
-import { deviceFirmware, deviceName } from "./device-fields.ts";
+import { deviceFirmware, deviceModel, deviceName } from "./device-fields.ts";
 
 export type FindingLevel = "critical" | "warning";
 
@@ -28,6 +28,8 @@ export interface DeviceRow {
   type: string;
   status: string;
   firmware: string | null;
+  /** Zoom's `device_model`, when it gives one; the name is often only the host name. */
+  model?: string | null;
   ok: boolean;
 }
 
@@ -232,7 +234,7 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   if (deviceData && deviceRows.length < deviceData.length) couldNotCheck.push(`Devices: ${plural(deviceData.length - deviceRows.length, "entry")} in the device list could not be read.`.replace("entrys", "entries"));
   const devices: DeviceRow[] = deviceRows.map((d) => {
     const status = str(d.status) || "no status";
-    return { name: deviceName(d) || "Device", type: str(d.device_type) || "device", status, firmware: deviceFirmware(d) || null, ok: OK_DEVICE.test(status) };
+    return { name: deviceName(d) || "Device", type: str(d.device_type) || "device", status, firmware: deviceFirmware(d) || null, model: deviceModel(d) || null, ok: OK_DEVICE.test(status) };
   });
   // An empty device list usually means Zoom could not see the devices, not that the room has none.
   if (deviceData && deviceData.length === 0) couldNotCheck.push("Devices: Zoom listed no devices for this room, so none could be checked.");

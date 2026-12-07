@@ -6,3 +6,6 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == nul
 
 export const deviceName = (d: Record<string, unknown>): string => str(d.name) || str(d.device_hostname);
 export const deviceFirmware = (d: Record<string, unknown>): string => str(d.firmware) || str(d.device_firmware);
+
+/** The model Zoom reports for a device (`device_model`), or "" when it gives none. */
+export const deviceModel = (d: Record<string, unknown>): string => str(d.model) || str(d.device_model);
