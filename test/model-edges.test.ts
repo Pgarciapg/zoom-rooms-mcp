@@ -1,0 +1,49 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { diagnoseRooms } from "../src/diagnose-rooms.ts";
+import type { ZoomRoomsClient } from "../src/client.ts";
+
+// Codex review of 1d5c655 (12/7): edge cases where a model or firmware group claimed something untrue.
+const NOW = Date.parse("2026-03-28T17:00:00Z");
+const account = (devices: Record<string, any[]>): ZoomRoomsClient => ({
+  listRooms: async () => ({ rooms: Object.keys(devices).map((id) => ({ id, name: id.toUpperCase(), status: "Available", health: "Warning" })) }),
+  getRoom: async (id) => ({ id, name: id.toUpperCase(), issues: [] }),
+  getRoomDevices: async (id) => ({ devices: devices[id] ?? [] }),
+});
+const dev = (host: string, model: string | undefined, firmware: string, extra: Record<string, unknown> = {}) =>
+  ({ device_hostname: host, ...(model === undefined ? {} : { device_model: model }), device_type: "Controller", status: "Offline", device_firmware: firmware, ...extra });
+const kinds = async (devices: Record<string, any[]>) => (await diagnoseRooms(account(devices), NOW)).patterns;
+const show = (ps: any[]) => JSON.stringify(ps.map((p) => p.title));
+
+test("a placeholder in `model` does not hide a real `device_model`", async () => {
+  const ps = await kinds({ a: [dev("H1", "T7", "1.0", { model: "Unknown" })], b: [dev("H2", "T7", "1.0")] });
+  assert.ok(ps.some((p) => p.kind === "same-model" && p.title.startsWith("T7 ")), show(ps));
+});
+
+test("a generic model with extra spaces is still generic", async () => {
+  const ps = await kinds({ a: [dev("H1", "Touch  Panel", "1.0")], b: [dev("H2", "touch panel", "2.0")] });
+  assert.ok(!ps.some((p) => p.kind === "same-model"), show(ps));
+});
+
+test("a placeholder host name is never used as the model", async () => {
+  const ps = await kinds({ a: [dev("Unknown", "Unknown", "1.0")], b: [dev("Unknown", "Unknown", "2.0")] });
+  assert.ok(!ps.some((p) => p.kind === "same-model"), show(ps));
+});
+
+test("a device with no known model does not count as a second model for the firmware pattern", async () => {
+  const ps = await kinds({ a: [dev("panel-a", "T7", "1.0")], b: [dev("panel-b", "Unknown", "1.0")] });
+  assert.ok(!ps.some((p) => p.kind === "same-firmware"), show(ps));
+});
+
+test("two findings with the same text in one room are counted separately when deciding what a group covers", async () => {
+  const ps = await kinds({ a: [dev("panel", "T7", "1.0"), dev("panel", "T8", "2.0")], b: [dev("panel", "T7", "1.0")] });
+  assert.ok(ps.some((p) => p.kind === "same-problem"), show(ps));
+});
+
+test("a kept same-problem group lists every failing device of that kind in each room", async () => {
+  const rally = { name: "Logitech Rally", device_type: "Camera", status: "Offline", firmware: "1.0" };
+  const ps = await kinds({ a: [rally], b: [rally, { name: "Camera 2", device_type: "Camera", status: "Offline" }] });
+  const sp = ps.find((p) => p.kind === "same-problem");
+  assert.ok(sp, show(ps));
+  assert.ok(sp.evidence.some((e: string) => e.includes("Camera 2")), sp.evidence.join(" | "));
+});

@@ -14,6 +14,7 @@ import { levelOf } from "./attention.ts";
 import { alertsNote, devicesClearLine, NO_ALERTS } from "./all-clear.ts";
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { PlaceNamer } from "./locations.ts";
+import { NO_MODEL } from "./device-fields.ts";
 import { diagnoseRoom, FAILURE, UP_STATUS, type FindingLevel, type RoomDiagnosis } from "./diagnose.ts";
 
 export type PatternKind = "location-offline" | "same-model" | "same-firmware" | "same-problem";
@@ -85,13 +86,16 @@ const kindOf = (text: string): string | null => KIND_WORDS.find(([, re]) => re.t
 /** A name that only says what the device is ("Display", "Camera 1", "Zoom Rooms Controller") is not a model. */
 const GENERIC = /^(device|display|screen|tv|camera|cam|speaker|speakers|mic|microphone|controller|touch ?panel|zoom rooms controller|zoom rooms)$/i;
 const isModel = (name: string) => {
-  const base = name.replace(/[\s#-]*\d+$/, "").trim();
-  return base.length >= 4 && !GENERIC.test(base);
+  const base = name.replace(/[\s#-]*\d+$/, "").replace(/\s+/g, " ").trim();
+  return base.length >= 4 && !GENERIC.test(base) && !NO_MODEL.test(base);
 };
 /** Zoom's own `device_model` is a model unless it is a placeholder or only names the kind of device. Short models such
  *  as "T7" or "X50" count; the trailing-number rule above is for device names like "Camera 1" (Sonnet review, 12/7). */
-const NO_MODEL = /^(n\/?a|unknown|none|null|undefined|other|generic|-+|\?+|0)$/i;
-const isZoomModel = (model: string) => /[a-z0-9]/i.test(model) && !NO_MODEL.test(model.trim()) && !GENERIC.test(model.trim());
+// Spaces are folded first, so "Touch  Panel" is as generic as "Touch Panel" (Codex review of 1d5c655).
+const isZoomModel = (model: string) => {
+  const m = model.replace(/\s+/g, " ").trim();
+  return /[a-z0-9]/i.test(m) && !NO_MODEL.test(m) && !GENERIC.test(m);
+};
 /** Firmware strings that say nothing about the version. */
 const NO_FIRMWARE = /^(n\/?a|unknown|none|null|-|0|0\.0|0\.0\.0)$/i;
 const realFirmware = (f: string | null) => (f && !NO_FIRMWARE.test(f.trim()) ? f.trim() : null);
@@ -137,15 +141,18 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   for (const d of read.filter((x) => !isOffline(x)))
     for (const dev of d.devices.filter((x) => !x.ok && FAILURE.test(x.status))) {
       const finding = d.findings.find((f) => f.subject.startsWith(`${dev.name} (${dev.type}):`));
-      const model = dev.model && isZoomModel(dev.model) ? dev.model : isModel(dev.name) ? dev.name : null;
+      const said = dev.model ? dev.model.replace(/\s+/g, " ").trim() : "";
+      const model = said && NO_MODEL.test(said) ? null : said && isZoomModel(said) ? dev.model! : isModel(dev.name) ? dev.name : null;
       failing.push({ roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware: realFirmware(dev.firmware), status: dev.status, level: finding?.level ?? "warning" });
     }
   // What kind of problem each device group covers, read from the same "name (type): status" text step 4 reads, so a
   // model name such as "Poly Display Controller" never hides which kind the group is (Sonnet review, 12/7).
   // Keyed by room id and the exact finding text, so a second failure in one room that the group does not explain still
   // gets its own same-problem group (Sonnet review of ad9d0b4).
-  const covers = new Map<RoomPattern, Set<string>>();
-  const kindsOf = (fs: Failing[]) => new Set(fs.map((f) => `${f.roomId}\u0000${f.name} (${f.type}): ${f.status}`));
+  // Counted, so two findings with the same text in one room are two findings (Codex review of 1d5c655).
+  const covers = new Map<RoomPattern, Map<string, number>>();
+  const tally = (keys: string[]) => keys.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>());
+  const kindsOf = (fs: Failing[]) => tally(fs.map((f) => `${f.roomId}\u0000${f.name} (${f.type}): ${f.status}`));
   const roomsOf = (fs: Failing[]) => {
     const seen = new Map<string, string>();
     for (const f of fs) if (!seen.has(f.roomId)) seen.set(f.roomId, f.room);
@@ -184,7 +191,8 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   }
   for (const fs of byFirmware.values()) {
     const { roomIds, rooms } = roomsOf(fs);
-    const models = new Set(fs.map((f) => norm(f.model ?? f.name)));
+    // Only known models count; a device with no known model could be any of them (Codex review of 1d5c655).
+    const models = new Set(fs.filter((f) => f.model).map((f) => norm(f.model!)));
     if (roomIds.length < 2 || models.size < 2) continue;
     const type = fs[0]!.type.toLowerCase();
     const pattern: RoomPattern = {
@@ -213,12 +221,18 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       if (!kind) continue;
       allOfKind.set(kind, [...(allOfKind.get(kind) ?? []), `${d.room!.id}\u0000${f.subject}`]);
       const list = byKind.get(kind) ?? [];
-      if (!list.some((x) => x.roomId === d.room!.id)) list.push({ roomId: d.room!.id, room: d.room!.name, text: f.subject, level: f.level });
+      // Every failing device of this kind is listed, not only the room's first (Codex review of 1d5c655).
+      const mine = list.find((x) => x.roomId === d.room!.id);
+      if (!mine) list.push({ roomId: d.room!.id, room: d.room!.name, text: f.subject, level: f.level });
+      else {
+        mine.text += `; ${f.subject}`;
+        if (f.level === "critical") mine.level = "critical";
+      }
       byKind.set(kind, list);
     }
   for (const [kind, list] of byKind) {
     const roomIds = list.map((x) => x.roomId);
-    if (roomIds.length < 2 || patterns.some((p) => sameSet(p.roomIds, roomIds) && (covers.has(p) ? allOfKind.get(kind)!.every((x) => covers.get(p)!.has(x)) : kindOf(p.title) === kind))) continue;
+    if (roomIds.length < 2 || patterns.some((p) => sameSet(p.roomIds, roomIds) && (covers.has(p) ? [...tally(allOfKind.get(kind)!)].every(([k, n]) => (covers.get(p)!.get(k) ?? 0) >= n) : kindOf(p.title) === kind))) continue;
     patterns.push({
       kind: "same-problem",
       level: levelOfAll(list.map((x) => x.level)),
