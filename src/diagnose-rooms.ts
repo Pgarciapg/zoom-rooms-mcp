@@ -197,8 +197,11 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   for (const fs of byFirmware.values()) {
     const { roomIds, rooms } = roomsOf(fs);
     // Only known models count; a device with no known model could be any of them (Codex review of 1d5c655).
-    const models = new Set(fs.filter((f) => f.model && f.knownModel).map((f) => norm(f.model!)));
-    if (roomIds.length < 2 || models.size < 2) continue;
+    const known = fs.filter((f) => f.model && f.knownModel);
+    const models = new Set(known.map((f) => norm(f.model!)));
+    // The known models must come from at least two rooms; two models in one room plus an unknown elsewhere is no
+    // cross-room evidence (Codex review of d7fce6d).
+    if (roomIds.length < 2 || models.size < 2 || new Set(known.map((f) => f.roomId)).size < 2) continue;
     const type = fs[0]!.type.toLowerCase();
     const pattern: RoomPattern = {
       kind: "same-firmware",

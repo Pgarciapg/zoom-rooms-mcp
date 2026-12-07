@@ -90,3 +90,8 @@ test("review: a non-Latin model is a model, not a placeholder", async () => {
   const ps = await kinds({ a: [dev("H1", "罗技摄像头", "1.0")], b: [dev("H2", "罗技摄像头", "1.0")] });
   assert.ok(ps.some((p) => p.kind === "same-model" && p.title.startsWith("罗技摄像头 ")), show(ps));
 });
+
+test("two known models in one room plus an unknown elsewhere is no cross-room firmware claim", async () => {
+  const ps = await kinds({ a: [dev("H1", "T7", "1.0"), dev("H2", "T8", "1.0")], b: [dev("H3", "Unknown", "1.0")] });
+  assert.ok(!ps.some((p) => p.kind === "same-firmware"), show(ps));
+});
