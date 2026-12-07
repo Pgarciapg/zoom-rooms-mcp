@@ -61,3 +61,8 @@ test("review: the firmware pattern's evidence names the model next to the host",
   const d = await diagnoseRooms(account({ a: [dev("ROOMPC-01", "Logitech Tap", "1.4.2")], b: [dev("ROOMPC-02", "Poly TC8", "1.4.2")] }), NOW);
   assert.deepEqual(d.patterns.find((x) => x.kind === "same-firmware")?.evidence, ["A: ROOMPC-01 (Logitech Tap), Offline", "B: ROOMPC-02 (Poly TC8), Offline"]);
 });
+
+test("review: a model whose name contains another kind word does not add a repeat same-problem group", async () => {
+  const d = await diagnoseRooms(account({ a: [dev("H1", "Poly Display Controller", "1.0")], b: [dev("H2", "Poly Display Controller", "1.0")] }), NOW);
+  assert.deepEqual(d.patterns.map((x) => x.kind), ["same-model"], JSON.stringify(d.patterns.map((x) => x.title)));
+});

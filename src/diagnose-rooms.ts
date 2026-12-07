@@ -140,6 +140,10 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       const model = dev.model && isZoomModel(dev.model) ? dev.model : isModel(dev.name) ? dev.name : null;
       failing.push({ roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware: realFirmware(dev.firmware), status: dev.status, level: finding?.level ?? "warning" });
     }
+  // What kind of problem each device group covers, read from the same "name (type): status" text step 4 reads, so a
+  // model name such as "Poly Display Controller" never hides which kind the group is (Sonnet review, 12/7).
+  const covers = new Map<RoomPattern, Set<string | null>>();
+  const kindsOf = (fs: Failing[]) => new Set(fs.map((f) => kindOf(`${f.name} (${f.type}): ${f.status}`)));
   const roomsOf = (fs: Failing[]) => {
     const seen = new Map<string, string>();
     for (const f of fs) if (!seen.has(f.roomId)) seen.set(f.roomId, f.room);
@@ -157,7 +161,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     if (roomIds.length < 2) continue;
     const fw = fs[0]!.firmware;
     const oneFirmware = fw !== null && fs.every((f) => f.firmware === fw);
-    patterns.push({
+    const pattern: RoomPattern = {
       kind: "same-model",
       level: levelOfAll(fs.map((f) => f.level)),
       title: `${fs[0]!.model} (${fs[0]!.type}) failing in ${plural(roomIds.length, "room")}${oneFirmware ? `, all on firmware ${fw}` : ""}`,
@@ -165,7 +169,9 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       roomIds,
       evidence: fs.map((f) => `${f.room}: ${norm(f.name) === norm(f.model!) ? "" : `${f.name}, `}${f.status}${f.firmware ? `, firmware ${f.firmware}` : ""}`),
       check: `Look for a known issue or a recent firmware change for the ${fs[0]!.model} before swapping hardware; fix one room first and confirm it holds.`,
-    });
+    };
+    patterns.push(pattern);
+    covers.set(pattern, kindsOf(fs));
   }
 
   // 3. One kind of device failing on the same firmware across different models.
@@ -179,7 +185,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     const models = new Set(fs.map((f) => norm(f.model ?? f.name)));
     if (roomIds.length < 2 || models.size < 2) continue;
     const type = fs[0]!.type.toLowerCase();
-    patterns.push({
+    const pattern: RoomPattern = {
       kind: "same-firmware",
       level: levelOfAll(fs.map((f) => f.level)),
       title: `${plural(fs.length, `failing ${type}`)} on firmware ${fs[0]!.firmware} across ${plural(roomIds.length, "room")}`,
@@ -187,7 +193,9 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       roomIds,
       evidence: fs.map((f) => `${f.room}: ${f.model && norm(f.model) !== norm(f.name) ? `${f.name} (${f.model})` : f.name}, ${f.status}`),
       check: `Firmware ${fs[0]!.firmware} is the common factor: check its release notes and whether a newer or older version fixes it, in one room first.`,
-    });
+    };
+    patterns.push(pattern);
+    covers.set(pattern, kindsOf(fs));
   }
 
   // 4. The same kind of problem in several rooms (not counting offline rooms), unless a group above already covers that
@@ -206,7 +214,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     }
   for (const [kind, list] of byKind) {
     const roomIds = list.map((x) => x.roomId);
-    if (roomIds.length < 2 || patterns.some((p) => sameSet(p.roomIds, roomIds) && kindOf(p.title) === kind)) continue;
+    if (roomIds.length < 2 || patterns.some((p) => sameSet(p.roomIds, roomIds) && (covers.get(p)?.has(kind) ?? kindOf(p.title) === kind))) continue;
     patterns.push({
       kind: "same-problem",
       level: levelOfAll(list.map((x) => x.level)),
