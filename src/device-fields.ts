@@ -7,7 +7,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == nul
 export const deviceName = (d: Record<string, unknown>): string => str(d.name) || str(d.device_hostname);
 export const deviceFirmware = (d: Record<string, unknown>): string => str(d.firmware) || str(d.device_firmware);
 /** Firmware strings that say nothing about the version. */
-const NO_FIRMWARE = /^(n\/?a|unknown|none|null|-|0|0\.0|0\.0\.0)$/i;
+// Matched with spaces removed, so "Not available" and "N / A" are placeholders too (Codex review of 97c40a2).
+const NO_FIRMWARE = /^(n\/?a|unknown|none|null|undefined|notavailable|unavailable|notreported|notsupported|tbd|-|0|0\.0|0\.0\.0)$/i;
 /** The firmware as written, or null when it is missing or a placeholder. */
 // Spaces are ignored when spotting a placeholder, so "N / A" is one too (Codex review of 2e6e54d).
 export const realFirmware = (f: string | null | undefined): string | null => (f && /[\p{L}\p{N}]/u.test(f) && !NO_FIRMWARE.test(f.replace(/\s+/g, "")) ? f.trim() : null);

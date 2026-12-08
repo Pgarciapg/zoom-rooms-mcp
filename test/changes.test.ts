@@ -2214,9 +2214,15 @@ test("review (Codex, 30c9615): a placeholder firmware saved by an earlier releas
   const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
   await call(c);
   const old = store.load()!;
-  old.rooms.r2!.detail!.firmware = { "id:c1": "N / A" };
-  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
-  const c2 = await connect(client, { snapshots: new MemorySnapshotStore(old), source: "zoom", account: "acct" });
-  const text = (await call(c2)).content[0]!.text;
-  assert.doesNotMatch(text, /firmware now/, text);
+  for (const ph of ["N / A", "Not available", "Unavailable"]) {
+    old.rooms.r2!.detail!.firmware = { "id:c1": ph };
+    state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
+    const c2 = await connect(client, { snapshots: new MemorySnapshotStore(old), source: "zoom", account: "acct" });
+    const r = await call(c2);
+    const text = r.content[0]!.text;
+    // A real comparison ran (no error), and it named no firmware change.
+    assert.ok(!r.isError, text);
+    assert.match(text, /Room Two|Nothing changed|changed since the last check/, text);
+    assert.doesNotMatch(text, /firmware now/, `${ph}: ${text}`);
+  }
 });
