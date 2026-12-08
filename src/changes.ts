@@ -798,8 +798,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const fwNow = detailNow.firmware ?? {};
     const idKey = new Map(Object.entries(detailNow.ids ?? {}).map(([k, id]) => [id, k]));
     for (const [ref, fw] of Object.entries(fwNow)) {
-      const before = fwWas[ref];
-      if (before === undefined || firmwareKey(before) === firmwareKey(fw)) continue;
+      // A placeholder saved by an earlier release ("N / A") is no version to compare with (Codex review of 30c9615).
+      const before = realFirmware(fwWas[ref]);
+      if (before === null || firmwareKey(before) === firmwareKey(fw)) continue;
       const label = ref.startsWith("id:") ? idKey.get(ref.slice(3)) ?? `Device (Zoom device ${ref.slice(3)})` : ref.slice(4);
       if (ref.startsWith("key:") && (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label))) continue;
       // A version kept across readings with no firmware says when it was last seen (Codex review of 2e6e54d).

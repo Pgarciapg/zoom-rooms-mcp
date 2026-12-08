@@ -172,7 +172,8 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     const { roomIds, rooms } = roomsOf(fs);
     if (roomIds.length < 2) continue;
     const fw = fs[0]!.firmware;
-    const oneFirmware = fw !== null && fs.every((f) => f.firmware === fw);
+    // One version written two ways ("V 1.8", "v1.8") is still one firmware (Codex review of 30c9615).
+    const oneFirmware = fw !== null && fs.every((f) => f.firmware !== null && firmwareKey(f.firmware) === firmwareKey(fw));
     const pattern: RoomPattern = {
       kind: "same-model",
       level: levelOfAll(fs.map((f) => f.level)),
@@ -189,7 +190,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   // 3. One kind of device failing on the same firmware across different models.
   const byFirmware = new Map<string, Failing[]>();
   for (const f of failing.filter((x) => x.firmware)) {
-    const k = `${norm(f.type)}|${f.firmware}`;
+    const k = `${norm(f.type)}|${firmwareKey(f.firmware!)}`;
     byFirmware.set(k, [...(byFirmware.get(k) ?? []), f]);
   }
   for (const fs of byFirmware.values()) {

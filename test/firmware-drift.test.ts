@@ -144,3 +144,10 @@ test("review (Sonnet, 2b62a7a): versions that differ by a space between digits a
   const d = await run({ a: [dev("cam-a", "Rally Bar", "1.81", "Offline")], b: [dev("cam-b", "Rally Bar", "1.8 1", "Online"), mic("Offline")] });
   assert.equal(drift(d).length, 1, show(d));
 });
+
+test("review (Codex, 30c9615): one version written two ways still groups in the same-model and same-firmware patterns", async () => {
+  const same = await run({ a: [dev("cam-a", "Rally Bar", "V 1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "v1.8", "Offline")] });
+  assert.ok(same.patterns.some((p) => p.kind === "same-model" && /all on firmware V 1\.8/.test(p.title)), show(same));
+  const cross = await run({ a: [dev("cam-a", "Rally Bar", "V 1.8", "Offline")], b: [dev("cam-b", "Studio X50", "v1.8", "Offline")] });
+  assert.ok(cross.patterns.some((p) => p.kind === "same-firmware"), show(cross));
+});

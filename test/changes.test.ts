@@ -2206,3 +2206,17 @@ test("review (Codex, 2e6e54d): a name's firmware is not carried through a readin
   const text = (await call(c)).content[0]!.text;
   assert.doesNotMatch(text, /firmware now 1\.9 \(was 1\.8/, text);
 });
+
+test("review (Codex, 30c9615): a placeholder firmware saved by an earlier release is not compared", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  state.devices.r2 = [cam("c1", "1.8"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  await call(c);
+  const old = store.load()!;
+  old.rooms.r2!.detail!.firmware = { "id:c1": "N / A" };
+  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
+  const c2 = await connect(client, { snapshots: new MemorySnapshotStore(old), source: "zoom", account: "acct" });
+  const text = (await call(c2)).content[0]!.text;
+  assert.doesNotMatch(text, /firmware now/, text);
+});
