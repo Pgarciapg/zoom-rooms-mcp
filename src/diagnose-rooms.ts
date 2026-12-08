@@ -4,6 +4,7 @@
 // - room computers offline in the same place (building and floor both known, or the same location id),
 // - the same device model failing in several rooms,
 // - failing devices of one kind on the same firmware, across different models,
+// - firmware drift: failing units of one model on one firmware while working units of that model run another,
 // - the same kind of problem (camera, microphone, ...) in several rooms when no group above already covers it.
 // Only real failures count (a device that is "Updating" is not failing), and devices in a room whose computer is offline
 // are left out of the device groups: they are most likely a side effect. Groups come worst first, each with one check,
@@ -17,7 +18,7 @@ import { PlaceNamer } from "./locations.ts";
 import { GENERIC_DEVICE, NO_MODEL } from "./device-fields.ts";
 import { diagnoseRoom, FAILURE, UP_STATUS, type FindingLevel, type RoomDiagnosis } from "./diagnose.ts";
 
-export type PatternKind = "location-offline" | "same-model" | "same-firmware" | "same-problem";
+export type PatternKind = "location-offline" | "same-model" | "same-firmware" | "firmware-drift" | "same-problem";
 
 export interface RoomPattern {
   kind: PatternKind;
@@ -157,8 +158,8 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   // Counted, so two findings with the same text in one room are two findings (Codex review of 1d5c655).
   const covers = new Map<RoomPattern, Map<string, number>>();
   const tally = (keys: string[]) => keys.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map<string, number>());
-  const kindsOf = (fs: Failing[]) => tally(fs.map((f) => `${f.roomId}\u0000${f.name} (${f.type}): ${f.status}`));
-  const roomsOf = (fs: Failing[]) => {
+  const kindsOf = (fs: Pick<Failing, "roomId" | "name" | "type" | "status">[]) => tally(fs.map((f) => `${f.roomId}\u0000${f.name} (${f.type}): ${f.status}`));
+  const roomsOf = (fs: Pick<Failing, "roomId" | "room">[]) => {
     const seen = new Map<string, string>();
     for (const f of fs) if (!seen.has(f.roomId)) seen.set(f.roomId, f.room);
     return { roomIds: [...seen.keys()], rooms: [...seen.values()] };
@@ -216,6 +217,45 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     covers.set(pattern, kindsOf(fs));
   }
 
+  // 3b. Firmware drift (Muse assignment 12/7, built 12/8): units of one model, as Zoom reports it in device_model, where
+  // every failing unit runs a firmware no working unit runs. Host names and placeholder or generic models never make two
+  // units the same model, units with no real firmware and units that are neither failing nor up ("Updating") are left
+  // out, and rooms whose computer is offline are skipped because their device statuses are a side effect.
+  type Unit = { roomId: string; room: string; name: string; model: string; type: string; firmware: string; status: string; failing: boolean; level: FindingLevel };
+  const units = new Map<string, Unit[]>();
+  for (const d of read.filter((x) => !isOffline(x)))
+    for (const dev of d.devices) {
+      const model = dev.model ? dev.model.replace(/\s+/g, " ").trim() : "";
+      const firmware = realFirmware(dev.firmware);
+      if (!model || !isZoomModel(model) || !firmware) continue;
+      const isFailing = !dev.ok && FAILURE.test(dev.status);
+      if (!isFailing && !dev.ok) continue;
+      const finding = d.findings.find((f) => f.subject.startsWith(`${dev.name} (${dev.type}):`));
+      const k = `${norm(model)}|${norm(dev.type)}`;
+      units.set(k, [...(units.get(k) ?? []), { roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware, status: dev.status, failing: isFailing, level: finding?.level ?? "warning" }]);
+    }
+  for (const us of units.values()) {
+    const bad = us.filter((u) => u.failing);
+    const good = us.filter((u) => !u.failing);
+    const badFw = [...new Set(bad.map((u) => u.firmware))];
+    const goodFw = [...new Set(good.map((u) => u.firmware))];
+    const { roomIds, rooms } = roomsOf(us);
+    if (!bad.length || !good.length || roomIds.length < 2 || badFw.some((f) => goodFw.includes(f))) continue;
+    const or = (fws: string[]) => (fws.length === 1 ? fws[0]! : `${fws.slice(0, -1).join(", ")} or ${fws.at(-1)}`);
+    const unitWord = (n: number, what: string) => `the ${n === 1 ? `1 ${what} unit` : `${n} ${what} units`}`;
+    const pattern: RoomPattern = {
+      kind: "firmware-drift",
+      level: levelOfAll(bad.map((u) => u.level)),
+      title: `${us[0]!.model} (${us[0]!.type}): ${unitWord(bad.length, "failing")} ${bad.length === 1 ? "runs" : "run"} firmware ${or(badFw)}; ${unitWord(good.length, "working")} ${good.length === 1 ? "runs" : "run"} ${or(goodFw)}`,
+      rooms,
+      roomIds,
+      evidence: [...bad, ...good].map((u) => `${u.room}: ${u.name}, ${u.status}, firmware ${u.firmware}`),
+      check: `Move one failing ${us[0]!.model} to firmware ${or(goodFw)}, the version the working units run, and confirm it holds before updating the rest.`,
+    };
+    patterns.push(pattern);
+    covers.set(pattern, kindsOf(bad));
+  }
+
   // 4. The same kind of problem in several rooms (not counting offline rooms), unless a group above already covers that
   // kind of problem in exactly these rooms.
   const byKind = new Map<string, { roomId: string; room: string; text: string; level: FindingLevel }[]>();
@@ -252,7 +292,7 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     });
   }
 
-  const order: Record<PatternKind, number> = { "location-offline": 0, "same-model": 1, "same-firmware": 2, "same-problem": 3 };
+  const order: Record<PatternKind, number> = { "location-offline": 0, "same-model": 1, "same-firmware": 2, "firmware-drift": 3, "same-problem": 4 };
   return patterns.sort((a, b) => (a.level === b.level ? 0 : a.level === "critical" ? -1 : 1) || order[a.kind] - order[b.kind] || b.roomIds.length - a.roomIds.length);
 };
 

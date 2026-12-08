@@ -1,0 +1,103 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { diagnoseRooms } from "../src/diagnose-rooms.ts";
+import type { ZoomRoomsClient } from "../src/client.ts";
+
+// Firmware drift (Muse assignment, 12/7; built 12/8): units of one model Zoom reports, where the failing units run one
+// firmware and the working units another. Same model means Zoom's device_model only, never a host name.
+const NOW = Date.parse("2026-03-28T17:00:00Z");
+const account = (devices: Record<string, any[]>, status: Record<string, string> = {}): ZoomRoomsClient => ({
+  listRooms: async () => ({ rooms: Object.keys(devices).map((id) => ({ id, name: id.toUpperCase(), status: status[id] ?? "Available", health: "Warning" })) }),
+  getRoom: async (id) => ({ id, name: id.toUpperCase(), issues: [] }),
+  getRoomDevices: async (id) => ({ devices: devices[id] ?? [] }),
+});
+const dev = (host: string, model: string | undefined, firmware: string | undefined, status: string, type = "Camera") => ({
+  device_hostname: host,
+  ...(model === undefined ? {} : { device_model: model }),
+  ...(firmware === undefined ? {} : { device_firmware: firmware }),
+  device_type: type,
+  status,
+});
+const mic = (status: string) => dev("mic", "MXA920", "1.0", status, "Microphone"); // keeps a room a problem room
+const run = async (devices: Record<string, any[]>, status: Record<string, string> = {}) => diagnoseRooms(account(devices, status), NOW);
+const drift = (d: Awaited<ReturnType<typeof run>>) => d.patterns.filter((p) => p.kind === "firmware-drift");
+const show = (d: Awaited<ReturnType<typeof run>>) => JSON.stringify(d.patterns.map((p) => p.title));
+
+test("failing units on one firmware and working units of the same model on another become a firmware-drift finding", async () => {
+  const d = await run({
+    a: [dev("cam-a", "Rally Bar", "1.8.230", "Offline")],
+    b: [dev("cam-b", "Rally Bar", "1.8.230", "Offline")],
+    c: [dev("cam-c", "Rally Bar", "1.9.0", "Online"), mic("Offline")],
+  });
+  const [p] = drift(d);
+  assert.ok(p, show(d));
+  assert.equal(p.title, "Rally Bar (Camera): the 2 failing units run firmware 1.8.230; the 1 working unit runs 1.9.0");
+  assert.deepEqual(p.roomIds.sort(), ["a", "b", "c"]);
+  assert.ok(p.evidence.some((e) => e.startsWith("C: cam-c, Online, firmware 1.9.0")), p.evidence.join(" | "));
+  assert.match(p.check, /1\.9\.0/);
+  assert.match(d.summary, /firmware 1\.8\.230/);
+});
+
+test("one failing unit and one working unit in another room are enough", async () => {
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(d).length, 1, show(d));
+});
+
+test("no finding when the failing and working units share a firmware", async () => {
+  const d = await run({
+    a: [dev("cam-a", "Rally Bar", "1.8", "Offline")],
+    b: [dev("cam-b", "Rally Bar", "1.9", "Offline")],
+    c: [dev("cam-c", "Rally Bar", "1.8", "Online"), mic("Offline")],
+  });
+  assert.equal(drift(d).length, 0, show(d));
+});
+
+test("no finding when every unit is working, or every unit is failing", async () => {
+  const up = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Online"), mic("Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(up).length, 0, show(up));
+  const down = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Offline")] });
+  assert.equal(drift(down).length, 0, show(down));
+});
+
+test("host names never make two units the same model", async () => {
+  const d = await run({ a: [dev("Logitech Rally", undefined, "1.8", "Offline")], b: [dev("Logitech Rally", undefined, "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(d).length, 0, show(d));
+  const ph = await run({ a: [dev("cam-a", "Unknown", "1.8", "Offline")], b: [dev("cam-b", "Unknown", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(ph).length, 0, show(ph));
+  const generic = await run({ a: [dev("cam-a", "Camera", "1.8", "Offline")], b: [dev("cam-b", "Camera", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(generic).length, 0, show(generic));
+});
+
+test("units with no real firmware are left out, and a unit that is only updating is neither failing nor working", async () => {
+  const d = await run({
+    a: [dev("cam-a", "Rally Bar", "1.8", "Offline")],
+    b: [dev("cam-b", "Rally Bar", undefined, "Online"), dev("cam-b2", "Rally Bar", "N/A", "Online"), dev("cam-b3", "Rally Bar", "1.9", "Updating"), mic("Offline")],
+  });
+  assert.equal(drift(d).length, 0, show(d));
+});
+
+test("one room alone is not a pattern", async () => {
+  const d = await run({ a: [dev("cam-1", "Rally Bar", "1.8", "Offline"), dev("cam-2", "Rally Bar", "1.9", "Online")] });
+  assert.equal(drift(d).length, 0, show(d));
+});
+
+test("units in a room whose computer is offline are left out (their status is a side effect)", async () => {
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online")] }, { a: "Offline" });
+  assert.equal(drift(d).length, 0, show(d));
+});
+
+test("different device types of one model are separate groups", async () => {
+  const d = await run({ a: [dev("x-a", "Rally Bar", "1.8", "Offline", "Camera")], b: [dev("x-b", "Rally Bar", "1.9", "Online", "Speaker"), mic("Offline")] });
+  assert.equal(drift(d).length, 0, show(d));
+});
+
+test("several working firmwares are all named, and the model is matched across case and spacing", async () => {
+  const d = await run({
+    a: [dev("cam-a", "Rally  Bar", "1.8", "Offline")],
+    b: [dev("cam-b", "rally bar", "1.9", "Online"), mic("Offline")],
+    c: [dev("cam-c", "Rally Bar", "2.0", "Online"), mic("Offline")],
+  });
+  const [p] = drift(d);
+  assert.ok(p, show(d));
+  assert.match(p.title, /the 2 working units run 1\.9 or 2\.0$/);
+});
