@@ -106,3 +106,15 @@ test("different models on different firmware are not drift", async () => {
   const d = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Studio X50", "4.1", "Online"), mic("Offline")] });
   assert.equal(drift(d).length, 0, show(d));
 });
+
+test("review: a unit of the model with unknown firmware means no drift is claimed", async () => {
+  const failingUnknown = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", undefined, "Offline")], c: [dev("cam-c", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(failingUnknown).length, 0, show(failingUnknown));
+  const workingUnknown = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), dev("cam-b2", "Rally Bar", "N/A", "Online"), mic("Offline")] });
+  assert.equal(drift(workingUnknown).length, 0, show(workingUnknown));
+});
+
+test("review: firmware versions that differ only in case or spacing are the same version", async () => {
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "V1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "v1.8", "Online"), mic("Offline")] });
+  assert.equal(drift(d).length, 0, show(d));
+});

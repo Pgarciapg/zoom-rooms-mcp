@@ -223,10 +223,11 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   for (const d of read.filter((x) => !isOffline(x)))
     for (const dev of d.devices) {
       const model = dev.model ? dev.model.replace(/\s+/g, " ").trim() : "";
-      const firmware = realFirmware(dev.firmware);
-      if (!model || !isZoomModel(model) || !firmware) continue;
+      if (!model || !isZoomModel(model)) continue;
       const isFailing = !dev.ok && FAILURE.test(dev.status);
       if (!isFailing && !dev.ok) continue;
+      // A unit with no real firmware is kept as "" so the group knows its split is unproven (Sonnet review of 07d12d1).
+      const firmware = realFirmware(dev.firmware) ?? "";
       const finding = d.findings.find((f) => f.subject.startsWith(`${dev.name} (${dev.type}):`));
       const k = `${norm(model)}|${norm(dev.type)}`;
       units.set(k, [...(units.get(k) ?? []), { roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware, status: dev.status, failing: isFailing, level: finding?.level ?? "warning" }]);
@@ -234,10 +235,13 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
   for (const us of units.values()) {
     const bad = us.filter((u) => u.failing);
     const good = us.filter((u) => !u.failing);
-    const badFw = [...new Set(bad.map((u) => u.firmware))];
-    const goodFw = [...new Set(good.map((u) => u.firmware))];
+    // Versions are compared ignoring case and spacing ("V1.8" is "v1.8"), and shown as Zoom first wrote them.
+    const versions = (xs: Unit[]) => [...new Map(xs.map((u) => [norm(u.firmware), u.firmware] as const)).values()];
+    const badFw = versions(bad);
+    const goodFw = versions(good);
     const { roomIds, rooms } = roomsOf(us);
-    if (!bad.length || !good.length || roomIds.length < 2 || badFw.some((f) => goodFw.includes(f))) continue;
+    // Any unit of the model with unknown firmware could be on either side, so no split is claimed.
+    if (!bad.length || !good.length || roomIds.length < 2 || us.some((u) => !u.firmware) || badFw.some((f) => goodFw.some((g) => norm(g) === norm(f)))) continue;
     const or = (fws: string[]) => (fws.length === 1 ? fws[0]! : `${fws.slice(0, -1).join(", ")} or ${fws.at(-1)}`);
     const unitWord = (n: number, what: string) => `the ${n === 1 ? `1 ${what} unit` : `${n} ${what} units`}`;
     const pattern: RoomPattern = {

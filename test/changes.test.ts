@@ -2148,3 +2148,27 @@ test("firmware is saved per device and a snapshot saved before firmware was kept
   const text = (await call(c2)).content[0]!.text;
   assert.doesNotMatch(text, /firmware now/, text);
 });
+
+test("review: a firmware change across a reading with placeholder firmware is still reported", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  state.devices.r2 = [cam("c1", "1.8"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  await call(c);
+  state.devices.r2 = [cam("c1", "N/A"), panel("p1", "Offline")];
+  assert.doesNotMatch((await call(c)).content[0]!.text, /firmware now/);
+  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /cam-1 \(Camera\): firmware now 1\.9 \(was 1\.8\)/, text);
+});
+
+test("review: a removed device's firmware is not kept", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  state.devices.r2 = [cam("c1", "1.8"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  await call(c);
+  state.devices.r2 = [panel("p1", "Offline")];
+  await call(c);
+  assert.equal(store.load()!.rooms.r2!.detail!.firmware, undefined);
+});

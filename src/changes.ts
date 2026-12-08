@@ -96,7 +96,8 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.issuesAt === undefined || isTime(r.detail.issuesAt)) &&
     (r.detail.triedAt === undefined || isTime(r.detail.triedAt)) &&
     (r.detail.ids === undefined || (isObj(r.detail.ids) && Object.values(r.detail.ids).every(isStr))) &&
-    (r.detail.shared === undefined || (Array.isArray(r.detail.shared) && r.detail.shared.every(isStr)))));
+    (r.detail.shared === undefined || (Array.isArray(r.detail.shared) && r.detail.shared.every(isStr))) &&
+    (r.detail.firmware === undefined || (isObj(r.detail.firmware) && Object.values(r.detail.firmware).every(isStr)))));
 export const isSnapshot = (x: unknown): x is Snapshot =>
   isObj(x) && x.version === 1 && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
@@ -881,6 +882,25 @@ const keepIssues = (now_: RoomDetailFacts, before: (RoomDetailFacts & { at: stri
 };
 
 /** The next snapshot: this reading, with every part not read this time kept from the last one. */
+/**
+ * A device still listed whose firmware Zoom left out or gave as a placeholder this time keeps its last known firmware,
+ * so 1.8, then "N/A", then 1.9 is still reported as a change (Sonnet review of 07d12d1).
+ */
+const keepFirmware = <T extends RoomDetailFacts>(now_: T, was: RoomDetailFacts | undefined): T => {
+  if (!was?.firmware) return now_;
+  const ids = new Set(Object.values(now_.ids ?? {}));
+  const idKeys = new Set(Object.keys(now_.ids ?? {}));
+  const seen = new Set(now_.seen ?? []);
+  const shared = new Set(now_.shared ?? []);
+  const firmware = { ...(now_.firmware ?? {}) };
+  for (const [ref, fw] of Object.entries(was.firmware)) {
+    if (ref in firmware) continue;
+    const present = ref.startsWith("id:") ? ids.has(ref.slice(3)) : seen.has(ref.slice(4)) && !idKeys.has(ref.slice(4)) && !shared.has(ref.slice(4));
+    if (present) firmware[ref] = fw;
+  }
+  return Object.keys(firmware).length ? { ...now_, firmware } : now_;
+};
+
 export const nextSnapshot = (reading: Reading, previous: Snapshot | null, account: string, now: number): Snapshot => {
   const at = new Date(now).toISOString();
   const rooms: Record<string, RoomSnapshot> = Object.create(null);
@@ -905,7 +925,7 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     rooms[id] = {
       list: { ...kept, at, ...(statusAt ? { statusAt } : {}), ...(healthAt ? { healthAt } : {}), ...(detailTriedAt ? { detailTriedAt } : {}), ...(unconfirmed ? { unconfirmed: true } : {}) },
       // Only what was actually read is saved; a part not read keeps its last reading (or stays unknown).
-      ...(detail ? { detail: { ...keepIssues(detail, before?.detail), at } } : before?.detail ? { detail: { ...structuredClone(before.detail), ...(reading.detailNoted?.has(id) ? { triedAt: at } : {}) } } : {}),
+      ...(detail ? { detail: { ...keepFirmware(keepIssues(detail, before?.detail), before?.detail), at } } : before?.detail ? { detail: { ...structuredClone(before.detail), ...(reading.detailNoted?.has(id) ? { triedAt: at } : {}) } } : {}),
     };
   }
   return {
