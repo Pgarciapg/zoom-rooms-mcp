@@ -2091,3 +2091,60 @@ test("review: a reading later than now is never phrased 'from at a time' or with
   assert.doesNotMatch(text, /from at a|\([^)]*;[^)]*\)/, text);
   assert.match(text, /since the last check \(at a later time by this computer's clock, which may have changed\)/, text);
 });
+
+// Firmware drift follow-through (Muse assignment, 12/7; built 12/8): a device's firmware change shows in what_changed.
+const cam = (id: string | undefined, firmware: string | undefined, status = "Online", host = "cam-1") =>
+  ({ ...(id ? { id } : {}), device_hostname: host, device_model: "Rally Bar", device_type: "Camera", status, ...(firmware === undefined ? {} : { device_firmware: firmware }) });
+const fwRun = async (first: any[], second: any[]) => {
+  const { state, client } = fakeAccount();
+  state.devices.r2 = first;
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.devices.r2 = second;
+  return (await call(c)).content[0]!.text;
+};
+
+test("a device whose firmware changed between checks is reported, matched by Zoom device id", async () => {
+  const text = await fwRun([cam("c1", "1.8.230"), panel("p1", "Offline")], [cam("c1", "1.9.0"), panel("p1", "Offline")]);
+  assert.match(text, /\[changed\] cam-1 \(Camera\): firmware now 1\.9\.0 \(was 1\.8\.230\)\./, text);
+});
+
+test("a firmware change is found by device id even when the device was renamed", async () => {
+  const text = await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [cam("c1", "1.9", "Online", "cam-renamed"), panel("p1", "Offline")]);
+  assert.match(text, /cam-renamed \(Camera\): firmware now 1\.9 \(was 1\.8\)/, text);
+});
+
+test("a device with no Zoom id is compared by name, unless the name covers more than one device", async () => {
+  const one = await fwRun([cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
+  assert.match(one, /cam-1 \(Camera\): firmware now 1\.9 \(was 1\.8\)/, one);
+  const two = await fwRun([cam(undefined, "1.8"), cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "1.9"), cam(undefined, "1.8"), panel("p1", "Offline")]);
+  assert.doesNotMatch(two, /firmware now/, two);
+});
+
+test("same firmware, placeholder firmware, a missing firmware, or a replaced device is not a firmware change", async () => {
+  for (const [a, b] of [
+    [cam("c1", "1.8"), cam("c1", "1.8")],
+    [cam("c1", "1.8"), cam("c1", "N/A")],
+    [cam("c1", "Unknown"), cam("c1", "1.9")],
+    [cam("c1", "1.8"), cam("c1", undefined)],
+    [cam("c1", "1.8"), cam("c2", "1.9")],
+  ] as const) {
+    const text = await fwRun([a, panel("p1", "Offline")], [b, panel("p1", "Offline")]);
+    assert.doesNotMatch(text, /firmware now/, `${JSON.stringify([a, b])}\n${text}`);
+  }
+});
+
+test("firmware is saved per device and a snapshot saved before firmware was kept is read without a change", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  state.devices.r2 = [cam("c1", "1.8"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  await call(c);
+  assert.deepEqual(store.load()!.rooms.r2!.detail!.firmware, { "id:c1": "1.8" });
+  const old = store.load()!;
+  delete old.rooms.r2!.detail!.firmware;
+  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
+  const c2 = await connect(client, { snapshots: new MemorySnapshotStore(old), source: "zoom", account: "acct" });
+  const text = (await call(c2)).content[0]!.text;
+  assert.doesNotMatch(text, /firmware now/, text);
+});

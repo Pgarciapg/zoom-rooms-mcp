@@ -101,3 +101,8 @@ test("several working firmwares are all named, and the model is matched across c
   assert.ok(p, show(d));
   assert.match(p.title, /the 2 working units run 1\.9 or 2\.0$/);
 });
+
+test("different models on different firmware are not drift", async () => {
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Studio X50", "4.1", "Online"), mic("Offline")] });
+  assert.equal(drift(d).length, 0, show(d));
+});

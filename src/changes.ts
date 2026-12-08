@@ -1,7 +1,7 @@
 // "What changed since the last check?" (2026-11-20). The other tools see only the account as it is now; this one keeps a
 // small snapshot of every room (status, health, open issues, devices that are not online) and compares the next check
 // with it: rooms that went offline or came back, health that got worse or better, issues opened or closed, devices that
-// dropped or recovered, rooms added or removed. Worst first. Read-only toward Zoom; it writes only its own snapshot file.
+// dropped or recovered, device firmware that changed, rooms added or removed. Worst first. Read-only toward Zoom; it writes only its own snapshot file.
 // Anything not read this time keeps its last good reading and is listed as not compared, never as fixed or cleared.
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -11,7 +11,7 @@ export const LOCK_STALE_MS = 30_000;
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { roomCount, type ZoomRoomsClient } from "./client.ts";
-import { deviceName } from "./device-fields.ts";
+import { deviceFirmware, deviceName, realFirmware } from "./device-fields.ts";
 
 /** Rooms read in detail (issues and devices) per check: rooms that look unhappy now or did last time. */
 export const DETAIL_LIMIT = 25;
@@ -50,6 +50,9 @@ export interface RoomDetailFacts {
   ids?: Record<string, string>;
   /** Keys that stand for more than one device: same name and type, and Zoom gave no device id to tell them apart. */
   shared?: string[];
+  /** Firmware per device (saved since 2026-12-08): "id:<Zoom device id>" when Zoom gives one, else "key:<device key>".
+   *  Placeholder firmware ("N/A", "Unknown") and keys shared by several devices are left out. */
+  firmware?: Record<string, string>;
 }
 export interface RoomSnapshot {
   /** `unconfirmed`: first seen in a partial list after a full one, so the next full read still reports it added. */
@@ -257,7 +260,7 @@ const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDeta
     if (!isObj(d)) throw new Error("a device came back in a shape that could not be read");
     const nm = deviceName(d) || "Unnamed device";
     const type = str(d.device_type) || "device";
-    return { nm, type, base: `${nm} (${type})`, id: str(d.id) || str(d.device_id), status: str(d.status) };
+    return { nm, type, base: `${nm} (${type})`, id: str(d.id) || str(d.device_id), status: str(d.status), firmware: realFirmware(deviceFirmware(d)) };
   });
   const perBase = new Map<string, number>();
   for (const r of rows) perBase.set(r.base, (perBase.get(r.base) ?? 0) + 1);
@@ -276,6 +279,20 @@ const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDeta
     if (!(key in down) || st.localeCompare(down[key]!) < 0) down[key] = st;
   }
   for (const k of shared) delete ids[k];
+  // Firmware by Zoom device id when there is one, so a renamed or re-keyed device keeps its firmware history; by key
+  // only for a key that stands for one device. Two rows with one id are left out, never guessed between.
+  const firmware: Record<string, string> = {};
+  const idCount = new Map<string, number>();
+  for (const r of rows) if (r.id) idCount.set(r.id, (idCount.get(r.id) ?? 0) + 1);
+  for (const r of rows) {
+    if (!r.firmware) continue;
+    if (r.id) {
+      if (idCount.get(r.id) === 1) firmware[`id:${r.id}`] = r.firmware;
+      continue;
+    }
+    const key = r.base;
+    if ((perBase.get(key) ?? 0) === 1 && !shared.has(key)) firmware[`key:${key}`] = r.firmware;
+  }
   return {
     issues,
     down,
@@ -283,6 +300,7 @@ const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDeta
     ...(issuesRead ? {} : { issuesRead: false }),
     ...(Object.keys(ids).length ? { ids } : {}),
     ...(shared.size ? { shared: [...shared].sort() } : {}),
+    ...(Object.keys(firmware).length ? { firmware } : {}),
   };
 };
 
@@ -769,6 +787,18 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // A device the last check never listed was not online then; it is new (Codex review, 11/24 and 11/27).
       if (prev === undefined) add(nm, "worse", detailWas.seen && !detailWas.seen.includes(d) ? `${d}: ${s} (new in the room's device list ${sinceWhen}).` : `${d}: ${s} (was online).`);
       else if (prev.toLowerCase() !== s.toLowerCase()) add(nm, "changed", `${d}: now ${s} (was ${prev}).`);
+    }
+    // Firmware changes (12/8): a device read in both checks whose firmware differs. Matched by Zoom device id, or by key
+    // when neither check had an id for it; a key that was re-keyed, split, or is new this time is never compared by name.
+    const fwWas = detailWas.firmware ?? {};
+    const fwNow = detailNow.firmware ?? {};
+    const idKey = new Map(Object.entries(detailNow.ids ?? {}).map(([k, id]) => [id, k]));
+    for (const [ref, fw] of Object.entries(fwNow)) {
+      const before = fwWas[ref];
+      if (before === undefined || before === fw) continue;
+      const label = ref.startsWith("id:") ? idKey.get(ref.slice(3)) ?? `Device (Zoom device ${ref.slice(3)})` : ref.slice(4);
+      if (ref.startsWith("key:") && (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label))) continue;
+      add(nm, "changed", `${label}: firmware now ${fw} (was ${before}).`);
     }
     // Back online only when the device is still listed; one that is gone from the list was never seen recover.
     for (const [d, s] of Object.entries(detailWas.down)) {

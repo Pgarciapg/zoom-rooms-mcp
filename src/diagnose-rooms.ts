@@ -15,7 +15,7 @@ import { levelOf } from "./attention.ts";
 import { alertsNote, devicesClearLine, NO_ALERTS } from "./all-clear.ts";
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { PlaceNamer } from "./locations.ts";
-import { GENERIC_DEVICE, NO_MODEL } from "./device-fields.ts";
+import { GENERIC_DEVICE, NO_MODEL, realFirmware } from "./device-fields.ts";
 import { diagnoseRoom, FAILURE, UP_STATUS, type FindingLevel, type RoomDiagnosis } from "./diagnose.ts";
 
 export type PatternKind = "location-offline" | "same-model" | "same-firmware" | "firmware-drift" | "same-problem";
@@ -97,9 +97,6 @@ const isZoomModel = (model: string) => {
   const m = model.replace(/\s+/g, " ").trim();
   return !NO_MODEL.test(m) && !GENERIC.test(m);
 };
-/** Firmware strings that say nothing about the version. */
-const NO_FIRMWARE = /^(n\/?a|unknown|none|null|-|0|0\.0|0\.0\.0)$/i;
-const realFirmware = (f: string | null) => (f && !NO_FIRMWARE.test(f.trim()) ? f.trim() : null);
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 const levelOfAll = (levels: FindingLevel[]): FindingLevel => (levels.includes("critical") ? "critical" : "warning");

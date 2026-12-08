@@ -6,6 +6,10 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == nul
 
 export const deviceName = (d: Record<string, unknown>): string => str(d.name) || str(d.device_hostname);
 export const deviceFirmware = (d: Record<string, unknown>): string => str(d.firmware) || str(d.device_firmware);
+/** Firmware strings that say nothing about the version. */
+const NO_FIRMWARE = /^(n\/?a|unknown|none|null|-|0|0\.0|0\.0\.0)$/i;
+/** The firmware as written, or null when it is missing or a placeholder. */
+export const realFirmware = (f: string | null | undefined): string | null => (f && !NO_FIRMWARE.test(f.trim()) ? f.trim() : null);
 
 /** Model text that says nothing about the model ("Unknown", "N / A", "Not available"); spaces are ignored. */
 const PLACEHOLDER = /^(n\/?a|unknown|none|null|undefined|other|generic|notavailable|tbd|-+|\?+|0)$/i;
