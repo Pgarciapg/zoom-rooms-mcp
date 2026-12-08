@@ -11,7 +11,9 @@ export const deviceFirmware = (d: Record<string, unknown>): string => str(d.firm
 const NO_FIRMWARE = /^(n\/?a|unknown|none|null|undefined|notavailable|unavailable|notreported|notsupported|tbd|-|0|0\.0|0\.0\.0)$/i;
 /** The firmware as written, or null when it is missing or a placeholder. */
 // Spaces are ignored when spotting a placeholder, so "N / A" is one too (Codex review of 2e6e54d).
-export const realFirmware = (f: string | null | undefined): string | null => (f && /[\p{L}\p{N}]/u.test(f) && !NO_FIRMWARE.test(f.replace(/\s+/g, "")) ? f.trim() : null);
+// A version has a digit that is not zero: "N.A.", "not_available", "00" and "0.0.0.0" are placeholders (Sonnet, 9e5bcc9).
+export const realFirmware = (f: string | null | undefined): string | null =>
+  f && /[1-9]/.test(f) && !NO_FIRMWARE.test(f.replace(/\s+/g, "")) ? f.trim() : null;
 /** Two firmware strings name the same version when they differ only in case or spacing ("V 1.8" is "v1.8"). */
 // Runs of spaces count as one and a space after a leading "v" is dropped; "1.8 1" and "1.81" stay apart (Sonnet, 2b62a7a).
 export const firmwareKey = (f: string): string => f.toLowerCase().replace(/\s+/g, " ").trim().replace(/^v /, "v");
