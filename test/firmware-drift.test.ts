@@ -139,3 +139,8 @@ test("review: a unit's level comes from its own finding, not a same-named device
   const own = (await run({ a: [dev("cam", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] }));
   assert.equal(p.level, drift(own)[0]!.level);
 });
+
+test("review (Sonnet, 2b62a7a): versions that differ by a space between digits are different versions", async () => {
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "1.81", "Offline")], b: [dev("cam-b", "Rally Bar", "1.8 1", "Online"), mic("Offline")] });
+  assert.equal(drift(d).length, 1, show(d));
+});
