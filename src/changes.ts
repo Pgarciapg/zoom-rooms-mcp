@@ -11,7 +11,7 @@ export const LOCK_STALE_MS = 30_000;
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { roomCount, type ZoomRoomsClient } from "./client.ts";
-import { deviceFirmware, deviceName, realFirmware } from "./device-fields.ts";
+import { deviceFirmware, deviceName, firmwareKey, realFirmware } from "./device-fields.ts";
 
 /** Rooms read in detail (issues and devices) per check: rooms that look unhappy now or did last time. */
 export const DETAIL_LIMIT = 25;
@@ -53,6 +53,8 @@ export interface RoomDetailFacts {
   /** Firmware per device (saved since 2026-12-08): "id:<Zoom device id>" when Zoom gives one, else "key:<device key>".
    *  Placeholder firmware ("N/A", "Unknown") and keys shared by several devices are left out. */
   firmware?: Record<string, string>;
+  /** For a firmware kept from an earlier reading (Zoom gave none since), when it was last actually read. */
+  firmwareAt?: Record<string, string>;
 }
 export interface RoomSnapshot {
   /** `unconfirmed`: first seen in a partial list after a full one, so the next full read still reports it added. */
@@ -97,7 +99,8 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.triedAt === undefined || isTime(r.detail.triedAt)) &&
     (r.detail.ids === undefined || (isObj(r.detail.ids) && Object.values(r.detail.ids).every(isStr))) &&
     (r.detail.shared === undefined || (Array.isArray(r.detail.shared) && r.detail.shared.every(isStr))) &&
-    (r.detail.firmware === undefined || (isObj(r.detail.firmware) && Object.values(r.detail.firmware).every(isStr)))));
+    (r.detail.firmware === undefined || (isObj(r.detail.firmware) && Object.values(r.detail.firmware).every(isStr))) &&
+    (r.detail.firmwareAt === undefined || (isObj(r.detail.firmwareAt) && Object.values(r.detail.firmwareAt).every(isTime)))));
 export const isSnapshot = (x: unknown): x is Snapshot =>
   isObj(x) && x.version === 1 && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
@@ -796,10 +799,12 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const idKey = new Map(Object.entries(detailNow.ids ?? {}).map(([k, id]) => [id, k]));
     for (const [ref, fw] of Object.entries(fwNow)) {
       const before = fwWas[ref];
-      if (before === undefined || before === fw) continue;
+      if (before === undefined || firmwareKey(before) === firmwareKey(fw)) continue;
       const label = ref.startsWith("id:") ? idKey.get(ref.slice(3)) ?? `Device (Zoom device ${ref.slice(3)})` : ref.slice(4);
       if (ref.startsWith("key:") && (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label))) continue;
-      add(nm, "changed", `${label}: firmware now ${fw} (was ${before}).`);
+      // A version kept across readings with no firmware says when it was last seen (Codex review of 2e6e54d).
+      const lastSeen = detailWas.firmwareAt?.[ref];
+      add(nm, "changed", `${label}: firmware now ${fw} (was ${before}${lastSeen ? `, last read ${ago(lastSeen, now)}` : ""}).`);
     }
     // Back online only when the device is still listed; one that is gone from the list was never seen recover.
     for (const [d, s] of Object.entries(detailWas.down)) {
@@ -886,19 +891,25 @@ const keepIssues = (now_: RoomDetailFacts, before: (RoomDetailFacts & { at: stri
  * A device still listed whose firmware Zoom left out or gave as a placeholder this time keeps its last known firmware,
  * so 1.8, then "N/A", then 1.9 is still reported as a change (Sonnet review of 07d12d1).
  */
-const keepFirmware = <T extends RoomDetailFacts>(now_: T, was: RoomDetailFacts | undefined): T => {
+const keepFirmware = <T extends RoomDetailFacts>(now_: T, was: (RoomDetailFacts & { at: string }) | undefined): T => {
   if (!was?.firmware) return now_;
   const ids = new Set(Object.values(now_.ids ?? {}));
   const idKeys = new Set(Object.keys(now_.ids ?? {}));
   const seen = new Set(now_.seen ?? []);
   const shared = new Set(now_.shared ?? []);
   const firmware = { ...(now_.firmware ?? {}) };
+  const firmwareAt: Record<string, string> = {};
+  // A name that now also covers a device told apart by id is ambiguous: its firmware is not carried (Codex, 2e6e54d).
+  const alsoById = (key: string) => key.endsWith(")") && [...seen].some((k) => k.startsWith(`${key.slice(0, -1)}, Zoom device `));
   for (const [ref, fw] of Object.entries(was.firmware)) {
     if (ref in firmware) continue;
-    const present = ref.startsWith("id:") ? ids.has(ref.slice(3)) : seen.has(ref.slice(4)) && !idKeys.has(ref.slice(4)) && !shared.has(ref.slice(4));
-    if (present) firmware[ref] = fw;
+    const key = ref.slice(4);
+    const present = ref.startsWith("id:") ? ids.has(ref.slice(3)) : seen.has(key) && !idKeys.has(key) && !shared.has(key) && !alsoById(key);
+    if (!present) continue;
+    firmware[ref] = fw;
+    firmwareAt[ref] = was.firmwareAt?.[ref] ?? was.at;
   }
-  return Object.keys(firmware).length ? { ...now_, firmware } : now_;
+  return Object.keys(firmware).length ? { ...now_, firmware, ...(Object.keys(firmwareAt).length ? { firmwareAt } : {}) } : now_;
 };
 
 export const nextSnapshot = (reading: Reading, previous: Snapshot | null, account: string, now: number): Snapshot => {

@@ -82,8 +82,11 @@ test("one room alone is not a pattern", async () => {
 });
 
 test("units in a room whose computer is offline are left out (their status is a side effect)", async () => {
-  const d = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online")] }, { a: "Offline" });
+  // Room b is a problem room (its mic is down), so only room a's offline computer keeps this from being drift.
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] }, { a: "Offline" });
   assert.equal(drift(d).length, 0, show(d));
+  const up = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(up).length, 1, show(up));
 });
 
 test("different device types of one model are separate groups", async () => {
@@ -117,4 +120,22 @@ test("review: a unit of the model with unknown firmware means no drift is claime
 test("review: firmware versions that differ only in case or spacing are the same version", async () => {
   const d = await run({ a: [dev("cam-a", "Rally Bar", "V1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "v1.8", "Online"), mic("Offline")] });
   assert.equal(drift(d).length, 0, show(d));
+});
+
+test("review: versions differing only by inner spacing are the same, and a spaced placeholder is not a version", async () => {
+  const spaced = await run({ a: [dev("cam-a", "Rally Bar", "V  1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "v1.8", "Online"), mic("Offline")] });
+  assert.equal(drift(spaced).length, 0, show(spaced));
+  const na = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "N / A", "Online"), dev("cam-b2", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(na).length, 0, show(na));
+});
+
+test("review: a unit's level comes from its own finding, not a same-named device's", async () => {
+  const d = await run({
+    a: [dev("cam", "Rally Bar", "1.8", "Offline"), { device_hostname: "cam", device_type: "Camera", status: "Disconnected" }],
+    b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")],
+  });
+  const [p] = drift(d);
+  assert.ok(p, show(d));
+  const own = (await run({ a: [dev("cam", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] }));
+  assert.equal(p.level, drift(own)[0]!.level);
 });

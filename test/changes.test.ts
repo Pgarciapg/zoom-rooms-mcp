@@ -2159,7 +2159,7 @@ test("review: a firmware change across a reading with placeholder firmware is st
   assert.doesNotMatch((await call(c)).content[0]!.text, /firmware now/);
   state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
   const text = (await call(c)).content[0]!.text;
-  assert.match(text, /cam-1 \(Camera\): firmware now 1\.9 \(was 1\.8\)/, text);
+  assert.match(text, /cam-1 \(Camera\): firmware now 1\.9 \(was 1\.8, last read /, text);
 });
 
 test("review: a removed device's firmware is not kept", async () => {
@@ -2171,4 +2171,38 @@ test("review: a removed device's firmware is not kept", async () => {
   state.devices.r2 = [panel("p1", "Offline")];
   await call(c);
   assert.equal(store.load()!.rooms.r2!.detail!.firmware, undefined);
+});
+
+test("review (Codex, 2e6e54d): case-only firmware differences and spaced placeholders are not changes", async () => {
+  assert.doesNotMatch(await fwRun([cam("c1", "V1.8"), panel("p1", "Offline")], [cam("c1", "v1.8"), panel("p1", "Offline")]), /firmware now/);
+  assert.doesNotMatch(await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [cam("c1", "N / A"), panel("p1", "Offline")]), /firmware now/);
+});
+
+test("review (Codex, 2e6e54d): a version kept across a reading with no firmware says when it was last read", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  let t = NOW;
+  state.devices.r2 = [cam("c1", "1.8"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct", now: () => t });
+  await call(c);
+  t += DAY;
+  state.devices.r2 = [cam("c1", "N/A"), panel("p1", "Offline")];
+  await call(c);
+  t += DAY;
+  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
+  const text = (await call(c)).content[0]!.text;
+  assert.match(text, /firmware now 1\.9 \(was 1\.8, last read 2 days ago\)/, text);
+});
+
+test("review (Codex, 2e6e54d): a name's firmware is not carried through a reading where the name also covers a device with an id", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  state.devices.r2 = [cam(undefined, "1.8"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  await call(c);
+  state.devices.r2 = [cam(undefined, undefined), cam("c9", "2.0"), panel("p1", "Offline")];
+  await call(c);
+  state.devices.r2 = [cam(undefined, "1.9"), panel("p1", "Offline")];
+  const text = (await call(c)).content[0]!.text;
+  assert.doesNotMatch(text, /firmware now 1\.9 \(was 1\.8/, text);
 });

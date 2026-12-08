@@ -9,7 +9,10 @@ export const deviceFirmware = (d: Record<string, unknown>): string => str(d.firm
 /** Firmware strings that say nothing about the version. */
 const NO_FIRMWARE = /^(n\/?a|unknown|none|null|-|0|0\.0|0\.0\.0)$/i;
 /** The firmware as written, or null when it is missing or a placeholder. */
-export const realFirmware = (f: string | null | undefined): string | null => (f && !NO_FIRMWARE.test(f.trim()) ? f.trim() : null);
+// Spaces are ignored when spotting a placeholder, so "N / A" is one too (Codex review of 2e6e54d).
+export const realFirmware = (f: string | null | undefined): string | null => (f && /[\p{L}\p{N}]/u.test(f) && !NO_FIRMWARE.test(f.replace(/\s+/g, "")) ? f.trim() : null);
+/** Two firmware strings name the same version when they differ only in case or spacing ("V 1.8" is "v1.8"). */
+export const firmwareKey = (f: string): string => f.toLowerCase().replace(/\s+/g, "");
 
 /** Model text that says nothing about the model ("Unknown", "N / A", "Not available"); spaces are ignored. */
 const PLACEHOLDER = /^(n\/?a|unknown|none|null|undefined|other|generic|notavailable|tbd|-+|\?+|0)$/i;

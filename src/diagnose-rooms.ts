@@ -15,7 +15,7 @@ import { levelOf } from "./attention.ts";
 import { alertsNote, devicesClearLine, NO_ALERTS } from "./all-clear.ts";
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { PlaceNamer } from "./locations.ts";
-import { GENERIC_DEVICE, NO_MODEL, realFirmware } from "./device-fields.ts";
+import { firmwareKey, GENERIC_DEVICE, NO_MODEL, realFirmware } from "./device-fields.ts";
 import { diagnoseRoom, FAILURE, UP_STATUS, type FindingLevel, type RoomDiagnosis } from "./diagnose.ts";
 
 export type PatternKind = "location-offline" | "same-model" | "same-firmware" | "firmware-drift" | "same-problem";
@@ -228,7 +228,8 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
       if (!isFailing && !dev.ok) continue;
       // A unit with no real firmware is kept as "" so the group knows its split is unproven (Sonnet review of 07d12d1).
       const firmware = realFirmware(dev.firmware) ?? "";
-      const finding = d.findings.find((f) => f.subject.startsWith(`${dev.name} (${dev.type}):`));
+      // This unit's own finding, by its status too, so a same-named device's alert never sets its level (Codex, 2e6e54d).
+      const finding = d.findings.find((f) => f.subject === `${dev.name} (${dev.type}): ${dev.status}`);
       const k = `${norm(model)}|${norm(dev.type)}`;
       units.set(k, [...(units.get(k) ?? []), { roomId: d.room!.id, room: d.room!.name, name: dev.name, model, type: dev.type, firmware, status: dev.status, failing: isFailing, level: finding?.level ?? "warning" }]);
     }
@@ -236,12 +237,12 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     const bad = us.filter((u) => u.failing);
     const good = us.filter((u) => !u.failing);
     // Versions are compared ignoring case and spacing ("V1.8" is "v1.8"), and shown as Zoom first wrote them.
-    const versions = (xs: Unit[]) => [...new Map(xs.map((u) => [norm(u.firmware), u.firmware] as const)).values()];
+    const versions = (xs: Unit[]) => [...new Map(xs.map((u) => [firmwareKey(u.firmware), u.firmware] as const)).values()];
     const badFw = versions(bad);
     const goodFw = versions(good);
     const { roomIds, rooms } = roomsOf(us);
     // Any unit of the model with unknown firmware could be on either side, so no split is claimed.
-    if (!bad.length || !good.length || roomIds.length < 2 || us.some((u) => !u.firmware) || badFw.some((f) => goodFw.some((g) => norm(g) === norm(f)))) continue;
+    if (!bad.length || !good.length || roomIds.length < 2 || us.some((u) => !u.firmware) || badFw.some((f) => goodFw.some((g) => firmwareKey(g) === firmwareKey(f)))) continue;
     const or = (fws: string[]) => (fws.length === 1 ? fws[0]! : `${fws.slice(0, -1).join(", ")} or ${fws.at(-1)}`);
     const unitWord = (n: number, what: string) => `the ${n === 1 ? `1 ${what} unit` : `${n} ${what} units`}`;
     const pattern: RoomPattern = {
