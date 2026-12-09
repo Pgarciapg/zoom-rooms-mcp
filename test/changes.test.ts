@@ -2267,9 +2267,10 @@ test("a reading saved before firmware was kept is not read as unknown firmware",
   state.devices.r2 = [cam("c1", "N/A"), panel("p1", "Offline")];
   const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
   await call(c);
-  assert.equal(store.load()!.rooms.r2!.detail!.firmwareRead, true);
+  assert.deepEqual(store.load()!.rooms.r2!.detail!.firmwareUnknown, ["id:c1", "id:p1"]);
   const old = store.load()!;
-  delete old.rooms.r2!.detail!.firmwareRead;
+  delete old.rooms.r2!.detail!.firmwareUnknown;
+  old.rooms.r2!.detail!.firmwareRead = true; // the 12/9 morning marker alone is not evidence
   state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
   const c2 = await connect(client, { snapshots: new MemorySnapshotStore(old), source: "zoom", account: "acct" });
   const text = (await call(c2)).content[0]!.text;
@@ -2291,5 +2292,18 @@ test("first-reported firmware is saved, so the next check compares it as known-t
 
 test("review: a no-id device that shared its name with an id'd device is never 'first reported'", async () => {
   const text = await fwRun([cam("c1", "1.8"), cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
+  assert.doesNotMatch(text, /first time/, text);
+});
+
+// Codex review of af0f058: only a device saved as unknown is ever "first reported".
+test("review: a device whose id two rows shared last time is never 'first reported'", async () => {
+  const camB = (fw: string) => ({ ...cam("c1", fw, "Online", "cam-b") });
+  const text = await fwRun([cam("c1", "1.8"), camB("1.8"), camB("1.8"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
+  assert.doesNotMatch(text, /first time/, text);
+});
+
+test("review: an unnamed no-id device replaced by a named one is never 'first reported'", async () => {
+  const unnamed = { device_model: "Rally Bar", device_type: "Camera", status: "Online", device_firmware: "1.8" };
+  const text = await fwRun([unnamed, panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
   assert.doesNotMatch(text, /first time/, text);
 });

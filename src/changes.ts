@@ -55,9 +55,12 @@ export interface RoomDetailFacts {
   firmware?: Record<string, string>;
   /** For a firmware kept from an earlier reading (Zoom gave none since), when it was last actually read. */
   firmwareAt?: Record<string, string>;
-  /** True on readings saved since 2026-12-09: a device with no `firmware` entry had no real firmware from Zoom then. An
-   *  older reading without it never says that, so its devices are never called "first reported". */
+  /** Saved by the 12/9 morning release only; no longer read (firmwareUnknown replaced it). */
   firmwareRead?: boolean;
+  /** Devices read with no real firmware from Zoom (missing or a placeholder), by the same refs as `firmware`, and only
+   *  devices that ref stands for alone (saved since 2026-12-09, Codex review of af0f058). Only a device listed here can
+   *  later be called "first reported"; a reading without it never says a device's firmware was unknown. */
+  firmwareUnknown?: string[];
 }
 export interface RoomSnapshot {
   /** `unconfirmed`: first seen in a partial list after a full one, so the next full read still reports it added. */
@@ -104,7 +107,8 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.shared === undefined || (Array.isArray(r.detail.shared) && r.detail.shared.every(isStr))) &&
     (r.detail.firmware === undefined || (isObj(r.detail.firmware) && Object.values(r.detail.firmware).every(isStr))) &&
     (r.detail.firmwareAt === undefined || (isObj(r.detail.firmwareAt) && Object.values(r.detail.firmwareAt).every(isTime))) &&
-    (r.detail.firmwareRead === undefined || typeof r.detail.firmwareRead === "boolean")));
+    (r.detail.firmwareRead === undefined || typeof r.detail.firmwareRead === "boolean") &&
+    (r.detail.firmwareUnknown === undefined || (Array.isArray(r.detail.firmwareUnknown) && r.detail.firmwareUnknown.every(isStr)))));
 export const isSnapshot = (x: unknown): x is Snapshot =>
   isObj(x) && x.version === 1 && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
@@ -292,14 +296,13 @@ const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDeta
   const firmware: Record<string, string> = {};
   const idCount = new Map<string, number>();
   for (const r of rows) if (r.id) idCount.set(r.id, (idCount.get(r.id) ?? 0) + 1);
+  const firmwareUnknown: string[] = [];
   for (const r of rows) {
-    if (!r.firmware) continue;
-    if (r.id) {
-      if (idCount.get(r.id) === 1) firmware[`id:${r.id}`] = r.firmware;
-      continue;
-    }
-    const key = r.base;
-    if ((perBase.get(key) ?? 0) === 1 && !shared.has(key)) firmware[`key:${key}`] = r.firmware;
+    // The one ref this device alone stands for, or none (an id two rows share, a name several devices share).
+    const ref = r.id ? (idCount.get(r.id) === 1 ? `id:${r.id}` : null) : (perBase.get(r.base) ?? 0) === 1 && !shared.has(r.base) ? `key:${r.base}` : null;
+    if (!ref) continue;
+    if (r.firmware) firmware[ref] = r.firmware;
+    else firmwareUnknown.push(ref);
   }
   return {
     issues,
@@ -309,7 +312,7 @@ const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDeta
     ...(Object.keys(ids).length ? { ids } : {}),
     ...(shared.size ? { shared: [...shared].sort() } : {}),
     ...(Object.keys(firmware).length ? { firmware } : {}),
-    firmwareRead: true,
+    ...(firmwareUnknown.length ? { firmwareUnknown: firmwareUnknown.sort() } : {}),
   };
 };
 
@@ -812,29 +815,16 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       const lastSeen = detailWas.firmwareAt?.[ref];
       add(nm, "changed", `${label}: firmware now ${fw} (was ${before}${lastSeen ? `, last read ${ago(lastSeen, now)}` : ""}).`);
     }
-    // Unknown-to-known (Muse assignment, 12/9): a device in the last reading that Zoom gave no real firmware for then,
-    // and a version now, is said as first reported, never as a firmware change. Only against a reading that kept
-    // firmware (firmwareRead, or a firmware list from 12/8), and only for the same device: by a Zoom id held by one
-    // device then, or by a name that stood for one device then and was not re-keyed, split or new this time.
-    if (detailWas.firmwareRead === true || detailWas.firmware !== undefined) {
-      const wasIds = Object.values(detailWas.ids ?? {});
-      for (const [ref, fw] of Object.entries(fwNow)) {
-        if (realFirmware(fwWas[ref]) !== null) continue;
-        let label: string;
-        if (ref.startsWith("id:")) {
-          const id = ref.slice(3);
-          if (wasIds.filter((x) => x === id).length !== 1) continue;
-          label = idKey.get(id) ?? `Device (Zoom device ${id})`;
-        } else {
-          label = ref.slice(4);
-          if (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label)) continue;
-          if (!detailWas.seen?.includes(label) || (detailWas.shared ?? []).includes(label) || detailWas.ids?.[label]) continue;
-          // A name that also covered a device with an id then stood for more than one device, so its firmware was never
-          // saved, real or not (Sonnet review of 653f4c0).
-          if (detailWas.seen.some((k) => k.startsWith(`${label.slice(0, -1)}, Zoom device `))) continue;
-        }
-        notCompared.push(`${nm}: ${label}: firmware reported for the first time (${fw}); ${sinceWhen === "since the last check" ? "the last check" : `its last device reading, ${ago(detailWas.at, now)},`} had no firmware for it, so this is not counted as a firmware change`);
-      }
+    // Unknown-to-known (Muse assignment, 12/9): a device the last reading read with no real firmware, and a version now,
+    // is said as first reported, never as a firmware change. Only on positive evidence: the same ref (Zoom device id, or a
+    // name that stood for one device) saved in that reading's firmwareUnknown, so a device whose firmware was simply not
+    // saved (a shared id or name, a reading from an older release) is never called unknown (Codex review of af0f058).
+    const unknownWas = new Set(detailWas.firmwareUnknown ?? []);
+    for (const [ref, fw] of Object.entries(fwNow)) {
+      if (!unknownWas.has(ref) || realFirmware(fwWas[ref]) !== null) continue;
+      const label = ref.startsWith("id:") ? idKey.get(ref.slice(3)) ?? `Device (Zoom device ${ref.slice(3)})` : ref.slice(4);
+      if (ref.startsWith("key:") && (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label))) continue;
+      notCompared.push(`${nm}: ${label}: firmware reported for the first time (${fw}); ${sinceWhen === "since the last check" ? "the last check" : `its last device reading, ${ago(detailWas.at, now)},`} had no firmware for it, so this is not counted as a firmware change`);
     }
     // Back online only when the device is still listed; one that is gone from the list was never seen recover.
     for (const [d, s] of Object.entries(detailWas.down)) {
