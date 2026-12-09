@@ -55,6 +55,9 @@ export interface RoomDetailFacts {
   firmware?: Record<string, string>;
   /** For a firmware kept from an earlier reading (Zoom gave none since), when it was last actually read. */
   firmwareAt?: Record<string, string>;
+  /** True on readings saved since 2026-12-09: a device with no `firmware` entry had no real firmware from Zoom then. An
+   *  older reading without it never says that, so its devices are never called "first reported". */
+  firmwareRead?: boolean;
 }
 export interface RoomSnapshot {
   /** `unconfirmed`: first seen in a partial list after a full one, so the next full read still reports it added. */
@@ -100,7 +103,8 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.ids === undefined || (isObj(r.detail.ids) && Object.values(r.detail.ids).every(isStr))) &&
     (r.detail.shared === undefined || (Array.isArray(r.detail.shared) && r.detail.shared.every(isStr))) &&
     (r.detail.firmware === undefined || (isObj(r.detail.firmware) && Object.values(r.detail.firmware).every(isStr))) &&
-    (r.detail.firmwareAt === undefined || (isObj(r.detail.firmwareAt) && Object.values(r.detail.firmwareAt).every(isTime)))));
+    (r.detail.firmwareAt === undefined || (isObj(r.detail.firmwareAt) && Object.values(r.detail.firmwareAt).every(isTime))) &&
+    (r.detail.firmwareRead === undefined || typeof r.detail.firmwareRead === "boolean")));
 export const isSnapshot = (x: unknown): x is Snapshot =>
   isObj(x) && x.version === 1 && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
@@ -305,6 +309,7 @@ const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDeta
     ...(Object.keys(ids).length ? { ids } : {}),
     ...(shared.size ? { shared: [...shared].sort() } : {}),
     ...(Object.keys(firmware).length ? { firmware } : {}),
+    firmwareRead: true,
   };
 };
 
@@ -806,6 +811,27 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // A version kept across readings with no firmware says when it was last seen (Codex review of 2e6e54d).
       const lastSeen = detailWas.firmwareAt?.[ref];
       add(nm, "changed", `${label}: firmware now ${fw} (was ${before}${lastSeen ? `, last read ${ago(lastSeen, now)}` : ""}).`);
+    }
+    // Unknown-to-known (Muse assignment, 12/9): a device in the last reading that Zoom gave no real firmware for then,
+    // and a version now, is said as first reported, never as a firmware change. Only against a reading that kept
+    // firmware (firmwareRead, or a firmware list from 12/8), and only for the same device: by a Zoom id held by one
+    // device then, or by a name that stood for one device then and was not re-keyed, split or new this time.
+    if (detailWas.firmwareRead === true || detailWas.firmware !== undefined) {
+      const wasIds = Object.values(detailWas.ids ?? {});
+      for (const [ref, fw] of Object.entries(fwNow)) {
+        if (realFirmware(fwWas[ref]) !== null) continue;
+        let label: string;
+        if (ref.startsWith("id:")) {
+          const id = ref.slice(3);
+          if (wasIds.filter((x) => x === id).length !== 1) continue;
+          label = idKey.get(id) ?? `Device (Zoom device ${id})`;
+        } else {
+          label = ref.slice(4);
+          if (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label)) continue;
+          if (!detailWas.seen?.includes(label) || (detailWas.shared ?? []).includes(label) || detailWas.ids?.[label]) continue;
+        }
+        notCompared.push(`${nm}: ${label}: firmware reported for the first time (${fw}); ${sinceWhen === "since the last check" ? "the last check" : `its last device reading, ${ago(detailWas.at, now)},`} had no firmware for it, so this is not counted as a firmware change`);
+      }
     }
     // Back online only when the device is still listed; one that is gone from the list was never seen recover.
     for (const [d, s] of Object.entries(detailWas.down)) {

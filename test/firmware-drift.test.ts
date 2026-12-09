@@ -151,3 +151,18 @@ test("review (Codex, 30c9615): one version written two ways still groups in the 
   const cross = await run({ a: [dev("cam-a", "Rally Bar", "V 1.8", "Offline")], b: [dev("cam-b", "Studio X50", "v1.8", "Offline")] });
   assert.ok(cross.patterns.some((p) => p.kind === "same-firmware"), show(cross));
 });
+
+// Unknown firmware (Muse assignment, 12/9): a drift check held back because some units' firmware is unknown is said,
+// never claimed as a finding; with every unit's firmware known, nothing extra is said.
+test("drift held back by unknown firmware is said in couldNotCheck, not as a finding", async () => {
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "N/A", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(d).length, 0, show(d));
+  assert.ok(d.couldNotCheck.some((c) => /^Rally Bar \(Camera\): Zoom gives no firmware for 1 of its 2 units/.test(c)), d.couldNotCheck.join("|"));
+  assert.match(d.summary, /Zoom gives no firmware for 1 of its 2 units/);
+  const known = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.equal(drift(known).length, 1, show(known));
+  assert.ok(!known.couldNotCheck.some((c) => /gives no firmware/.test(c)), known.couldNotCheck.join("|"));
+  // All units working (or all failing): no drift question, so nothing is said.
+  const allUp = await run({ a: [dev("cam-a", "Rally Bar", "N/A", "Online"), mic("Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] });
+  assert.ok(!allUp.couldNotCheck.some((c) => /gives no firmware/.test(c)), allUp.couldNotCheck.join("|"));
+});

@@ -102,7 +102,8 @@ const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((
 const levelOfAll = (levels: FindingLevel[]): FindingLevel => (levels.includes("critical") ? "critical" : "warning");
 
 /** Build the shared-cause groups from per-room diagnoses. Exported for tests. */
-export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
+/** `notes` (optional) receives what a pattern check could not decide, such as drift held back by unknown firmware. */
+export const findPatterns = (diagnoses: RoomDiagnosis[], notes?: string[]): RoomPattern[] => {
   const patterns: RoomPattern[] = [];
   const read = diagnoses.filter((d) => d.room);
   const isOffline = (d: RoomDiagnosis) => d.findings.some((f) => f.subject === "Room computer offline");
@@ -242,7 +243,11 @@ export const findPatterns = (diagnoses: RoomDiagnosis[]): RoomPattern[] => {
     const badFw = versions(bad);
     const goodFw = versions(good);
     const { roomIds, rooms } = roomsOf(us);
-    // Any unit of the model with unknown firmware could be on either side, so no split is claimed.
+    // Any unit of the model with unknown firmware could be on either side, so no split is claimed; it is said, so a split
+    // is not read as ruled out (Muse assignment, 12/9: unknown firmware is surfaced, never counted as a finding).
+    const unknownFw = us.filter((u) => !u.firmware).length;
+    if (bad.length && good.length && roomIds.length >= 2 && unknownFw)
+      notes?.push(`${us[0]!.model} (${us[0]!.type}): Zoom gives no firmware for ${unknownFw} of its ${us.length} units, so whether the failing units run a different firmware from the working ones was not checked.`);
     if (!bad.length || !good.length || roomIds.length < 2 || us.some((u) => !u.firmware) || badFw.some((f) => goodFw.some((g) => firmwareKey(g) === firmwareKey(f)))) continue;
     const or = (fws: string[]) => (fws.length === 1 ? fws[0]! : `${fws.slice(0, -1).join(", ")} or ${fws.at(-1)}`);
     const unitWord = (n: number, what: string) => `the ${n === 1 ? `1 ${what} unit` : `${n} ${what} units`}`;
@@ -408,7 +413,9 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   if (alertsUnread.length) couldNotCheck.push(alertsNote(alertsUnread.length));
   couldNotCheck.push(...probeNotes);
   const notDiagnosed = problems.slice(limit).map(({ r }) => labels.get(idOf(r))!);
-  const patterns = findPatterns(diagnoses);
+  const patternNotes: string[] = [];
+  const patterns = findPatterns(diagnoses, patternNotes);
+  couldNotCheck.push(...patternNotes);
 
   const rows: RoomRow[] = diagnoses.map((d, i) => {
     const r = problems[i]!.r;

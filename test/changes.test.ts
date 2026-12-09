@@ -2227,3 +2227,64 @@ test("review (Codex, 30c9615): a placeholder firmware saved by an earlier releas
     assert.doesNotMatch(text, /cam-1 \(Camera\): firmware now/, `${ph}: ${text}`);
   }
 });
+
+// Unknown-to-known firmware (Muse assignment, 12/9): a device Zoom gave no real firmware for at the last reading, and a
+// real version now, is said as first reported, never as a firmware change; unknown-to-unknown says nothing.
+const FIRST = /cam-1 \(Camera\): firmware reported for the first time \(1\.9\)/;
+test("unknown-to-known firmware is said as first reported, not as a change", async () => {
+  for (const before of [cam("c1", "N/A"), cam("c1", undefined), cam("c1", "Not available")]) {
+    const text = await fwRun([before, panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
+    assert.match(text, FIRST, `${JSON.stringify(before)}\n${text}`);
+    assert.doesNotMatch(text, /firmware now|\[changed\][^\n]*firmware/, text);
+  }
+  // By name, for a device with no Zoom id.
+  const byName = await fwRun([cam(undefined, "N/A"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
+  assert.match(byName, FIRST, byName);
+});
+
+test("unknown-to-unknown firmware says nothing; known-to-known same says nothing, different is a change", async () => {
+  const unk = await fwRun([cam("c1", "N/A"), panel("p1", "Offline")], [cam("c1", "Unknown"), panel("p1", "Offline")]);
+  assert.doesNotMatch(unk, /firmware/i, unk);
+  const same = await fwRun([cam("c1", "1.9"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
+  assert.doesNotMatch(same, /firmware/i, same);
+  const diff = await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
+  assert.match(diff, /firmware now 1\.9 \(was 1\.8\)/, diff);
+  assert.doesNotMatch(diff, /first time/, diff);
+});
+
+test("a device new to the room, replaced, or under a name shared by two devices is not 'first reported'", async () => {
+  const added = await fwRun([panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
+  assert.doesNotMatch(added, /first time/, added);
+  const replaced = await fwRun([cam("c1", "N/A"), panel("p1", "Offline")], [cam("c2", "1.9"), panel("p1", "Offline")]);
+  assert.doesNotMatch(replaced, /first time/, replaced);
+  const twins = await fwRun([cam(undefined, "N/A"), cam(undefined, "N/A"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
+  assert.doesNotMatch(twins, /first time/, twins);
+});
+
+test("a reading saved before firmware was kept is not read as unknown firmware", async () => {
+  const { state, client } = fakeAccount();
+  const store = new MemorySnapshotStore();
+  state.devices.r2 = [cam("c1", "N/A"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: store, source: "zoom", account: "acct" });
+  await call(c);
+  assert.equal(store.load()!.rooms.r2!.detail!.firmwareRead, true);
+  const old = store.load()!;
+  delete old.rooms.r2!.detail!.firmwareRead;
+  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
+  const c2 = await connect(client, { snapshots: new MemorySnapshotStore(old), source: "zoom", account: "acct" });
+  const text = (await call(c2)).content[0]!.text;
+  assert.doesNotMatch(text, /first time/, text);
+});
+
+test("first-reported firmware is saved, so the next check compares it as known-to-known", async () => {
+  const { state, client } = fakeAccount();
+  state.devices.r2 = [cam("c1", "N/A"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
+  assert.match((await call(c)).content[0]!.text, FIRST);
+  state.devices.r2 = [cam("c1", "2.0"), panel("p1", "Offline")];
+  const third = (await call(c)).content[0]!.text;
+  assert.match(third, /firmware now 2\.0 \(was 1\.9\)/, third);
+  assert.doesNotMatch(third, /first time/, third);
+});
