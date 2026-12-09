@@ -472,3 +472,36 @@ test("an offline room with an empty profile or no issues list is not called loca
   assert.match(noIssues.summary, /A: Open issues: the room detail has no issues list/, noIssues.summary);
   assert.doesNotMatch(noIssues.summary, /each problem looks local/, noIssues.summary);
 });
+
+// Triage order (Muse assignment, 12/9): rooms with something offline first, then other faults, then rooms whose data
+// could not be read; each with its first check; healthy rooms as a count; never an all-clear with data unread.
+test("rooms are triaged: offline devices first, then faults, then rooms that could not be read, each with a first check", async () => {
+  const rows = [row("crit", "Available", "Critical"), row("mic", "Available", "Warning"), row("gone", "Offline", "Critical"), row("unread", "Available", "Critical"), row("fine1", "Available", "Healthy"), row("fine2", "In Meeting", "Healthy")];
+  const details = {
+    crit: detail("crit", { issues: [{ issue: "Controller high CPU (97%)", severity: "critical" }] }),
+    mic: detail("mic"),
+    gone: detail("gone"),
+  };
+  const devices = { crit: ok, mic: [...ok, { name: "Shure MXA920", device_type: "Microphone", status: "Offline", firmware: "4.6" }], gone: ok };
+  const d = await diagnoseRooms(account(rows, details, devices), NOW);
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.triage]), [["gone", "offline"], ["mic", "offline"], ["crit", "faulted"], ["unread", "unread"]]);
+  // Every room has a first check, the unread one too (open it in the Zoom admin portal).
+  for (const r of d.rooms) assert.ok(r.firstCheck && r.firstCheck.length > 10, `${r.id}: ${r.firstCheck}`);
+  const lines = d.summary.split("\n").filter((l) => /^- [A-Z]+ \(id /.test(l));
+  assert.deepEqual(lines.map((l) => l.match(/\(id (\w+)\)/)![1]), ["gone", "mic", "crit", "unread"]);
+  assert.match(lines[0]!, /^- GONE \(id gone\): critical, .*; check first: /);
+  assert.match(d.summary, /Offline \(the room computer or a device\):\n- GONE[\s\S]*Other faults:\n- CRIT[\s\S]*Could not be read:\n- UNREAD/);
+  assert.match(lines[2]!, /^- CRIT \(id crit\): critical, .*; check first: /);
+  assert.match(lines[3]!, /^- UNREAD \(id unread\): .*could not be read/);
+  assert.match(d.summary, /2 other rooms report no problem \(not listed\)\./);
+  assert.equal(d.allClear, false);
+});
+
+test("triage with partial data: an unread room is listed last and the answer is never an all-clear", async () => {
+  const rows = [row("unread", "Available", "Warning"), row("fine", "Available", "Healthy")];
+  const d = await diagnoseRooms(account(rows, {}, {}), NOW);
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.triage]), [["unread", "unread"]]);
+  assert.equal(d.allClear, false);
+  assert.doesNotMatch(d.summary, /healthy and none is offline|all-clear\./i);
+  assert.match(d.summary, /1 other room reports no problem \(not listed\)\./);
+});

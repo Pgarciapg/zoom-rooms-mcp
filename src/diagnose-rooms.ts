@@ -40,6 +40,11 @@ export interface RoomRow {
   findings: number;
   top: string | null;
   couldNotCheck: number;
+  /** Triage class (12/9): "offline" (the room computer or a device offline or disconnected), "faulted" (any other
+   *  problem), "unread" (the room's data could not be read). Rooms are listed in this order. */
+  triage: "offline" | "faulted" | "unread";
+  /** What to check first: the top finding's check, or null when the room could not be read. */
+  firstCheck: string | null;
 }
 
 export interface RoomsDiagnosis {
@@ -103,6 +108,9 @@ const levelOfAll = (levels: FindingLevel[]): FindingLevel => (levels.includes("c
 
 /** Build the shared-cause groups from per-room diagnoses. Exported for tests. */
 /** `notes` (optional) receives what a pattern check could not decide, such as drift held back by unknown firmware. */
+/** Device statuses that mean the device is not there at all, for triage (12/9). */
+const OFFLINE_DEVICE = /offline|disconnected|not ?connected|unplugged/i;
+
 export const findPatterns = (diagnoses: RoomDiagnosis[], notes?: string[]): RoomPattern[] => {
   const patterns: RoomPattern[] = [];
   const read = diagnoses.filter((d) => d.room);
@@ -421,10 +429,19 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
 
   const rows: RoomRow[] = diagnoses.map((d, i) => {
     const r = problems[i]!.r;
-    if (!d.room) return { id: str(r.id) || str(r.room_id), name: str(r.name) || str(r.id) || str(r.room_id), level: "could_not_check", findings: 0, top: null, couldNotCheck: d.couldNotCheck.length };
+    if (!d.room) return { id: str(r.id) || str(r.room_id), name: str(r.name) || str(r.id) || str(r.room_id), level: "could_not_check", findings: 0, top: null, couldNotCheck: d.couldNotCheck.length, triage: "unread", firstCheck: null };
     const level: FindingLevel = d.findings.some((f) => f.level === "critical") ? "critical" : "warning";
-    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: d.findings[0]?.subject ?? null, couldNotCheck: d.couldNotCheck.length };
+    const offline = d.findings.some((f) => f.subject === "Room computer offline") || d.devices.some((dev) => !dev.ok && OFFLINE_DEVICE.test(dev.status));
+    // A room whose details could not be read (its only findings come from the room list's health word), or a problem
+    // room read with no finding but with parts unread, is triaged with the unread rooms, never as a fault.
+    const detailsUnread = d.couldNotCheck.some((c) => /^Room details:/.test(c));
+    const triage = offline ? "offline" : !detailsUnread && (d.findings.length || !d.couldNotCheck.length) ? "faulted" : "unread";
+    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: d.findings[0]?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: d.findings[0]?.check ?? null };
   });
+  // Triage order (Muse assignment, 12/9): offline first, then faults, then unread; within each, the order above
+  // (critical before warning, offline room computers first). Array sort is stable.
+  const TRIAGE_RANK = { offline: 0, faulted: 1, unread: 2 } as const;
+  rows.sort((a, b) => TRIAGE_RANK[a.triage] - TRIAGE_RANK[b.triage]);
   diagnoses.forEach((d, i) => {
     // By the room's row in the list, not the detail's id, which Zoom could give differently.
     const label = labels.get(idOf(problems[i]!.r)) ?? d.room?.name ?? "A room";
@@ -475,9 +492,16 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
       lines.push("", "Shared causes, worst first:");
       patterns.forEach((p, i) => lines.push(`${i + 1}. [${p.level}] ${p.title}`, ...p.evidence.map((e) => `   - ${e}`), `   Check: ${p.check}`));
     }
-    lines.push("", "Per room (diagnose_room with its id for the full answer):");
-    for (const row of rows)
-      lines.push(`- ${row.name} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}`);
+    lines.push("", "Per room, worst first (diagnose_room with its id for the full answer):");
+    const HEAD = { offline: "Offline (the room computer or a device):", faulted: "Other faults:", unread: "Could not be read:" } as const;
+    let group: RoomRow["triage"] | null = null;
+    for (const row of rows) {
+      if (row.triage !== group) lines.push(HEAD[(group = row.triage)]);
+      lines.push(`- ${row.name} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}`);
+    }
+    // Healthy rooms as a count, not a list (Muse, 12/9): rooms Zoom reports no problem for, minus those it could not class.
+    const quietRooms = rooms.length - problems.length - unclassed.length;
+    if (quietRooms > 0) lines.push(`${quietRooms === 1 ? "1 other room reports" : `${quietRooms} other rooms report`} no problem (not listed).`);
     if (notDiagnosed.length) lines.push(`${plural(notDiagnosed.length, "more problem room")} not diagnosed in this call: ${names(notDiagnosed, 10)}.`);
   }
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
