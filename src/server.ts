@@ -233,7 +233,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "diagnose_rooms",
     {
       title: "Shared causes across Zoom Rooms",
-      description: `Runs diagnose_room on every problem room and looks for causes they share: room computers offline on the same floor (often one switch or power circuit), the same device model failing in several rooms, failing devices of one kind on the same firmware, firmware drift (failing units of one model, as Zoom reports it, on a firmware none of the working units run), or the same kind of problem in several rooms. Shared causes come worst first with one check each, then a short per-room list. Rooms it could not read are listed apart, and it never reports all clear while something could not be read${note}.`,
+      description: `Runs diagnose_room on every problem room and looks for causes they share: room computers offline on the same floor (often one switch or power circuit), the same device model failing in several rooms, failing devices of one kind on the same firmware, firmware drift (failing units of one model, as Zoom reports it, on a firmware none of the working units run), or the same kind of problem in several rooms. Shared causes come worst first with one check each, then a short per-room list grouped worst first (something offline, then other faults, then rooms that could not be read), each with what to check first; the other rooms are given as a count. Rooms it could not read are listed apart, and it never reports all clear while something could not be read${note}.`,
       inputSchema: {},
       annotations: READ_ONLY,
     },
