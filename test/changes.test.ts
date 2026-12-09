@@ -2230,7 +2230,7 @@ test("review (Codex, 30c9615): a placeholder firmware saved by an earlier releas
 
 // Unknown-to-known firmware (Muse assignment, 12/9): a device Zoom gave no real firmware for at the last reading, and a
 // real version now, is said as first reported, never as a firmware change; unknown-to-unknown says nothing.
-const FIRST = /cam-1 \(Camera\): Zoom now reports firmware 1\.9; the last check had none for it/;
+const FIRST = /cam-1 \(Camera\): Zoom now reports firmware 1\.9; its last device reading, [^;]*, had none for it/;
 test("unknown-to-known firmware is said as first reported, not as a change", async () => {
   for (const before of [cam("c1", "N/A"), cam("c1", undefined), cam("c1", "Not available")]) {
     const text = await fwRun([before, panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
@@ -2291,14 +2291,16 @@ test("first-reported firmware is saved, so the next check compares it as known-t
 });
 
 test("review: a no-id device that shared its name with an id'd device is never 'first reported'", async () => {
-  const text = await fwRun([cam("c1", "1.8"), cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
+  const text = await fwRun([cam("c1", "1.8"), cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Online")]);
+  assert.match(text, /Panel \(Controller\): back online/, text); // the comparison ran (Codex review of 6dcc495)
   assert.doesNotMatch(text, /now reports firmware/, text);
 });
 
 // Codex review of af0f058: only a device saved as unknown is ever "first reported".
 test("review: a device whose id two rows shared last time is never 'first reported'", async () => {
   const camB = (fw: string) => ({ ...cam("c1", fw, "Online", "cam-b") });
-  const text = await fwRun([cam("c1", "1.8"), camB("1.8"), camB("1.8"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
+  const text = await fwRun([cam("c1", "1.8"), camB("1.8"), camB("1.8"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Online")]);
+  assert.match(text, /Panel \(Controller\): back online/, text); // the comparison ran (Codex review of 6dcc495)
   assert.doesNotMatch(text, /now reports firmware/, text);
 });
 
