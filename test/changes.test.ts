@@ -2309,3 +2309,57 @@ test("review: an unnamed no-id device replaced by a named one is never 'first re
   const text = await fwRun([unnamed, panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
   assert.doesNotMatch(text, /now reports firmware/, text);
 });
+
+// Known-to-unknown (Muse assignment, 12/9 second item): a device that had a real version and now reads unknown is said
+// once as "firmware no longer reported" with its last known version, never as a firmware change.
+const GONE = /cam-1 \(Camera\): firmware no longer reported \(last known 1\.8, read [^)]*\); Zoom gives none for it now/;
+test("known-to-unknown firmware is said as no longer reported, with the last known version, not as a change", async () => {
+  for (const after of [cam("c1", "N/A"), cam("c1", undefined), cam("c1", "Not available")]) {
+    const text = await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [after, panel("p1", "Online")]);
+    assert.match(text, /Panel \(Controller\): back online/, text);
+    assert.match(text, GONE, `${JSON.stringify(after)}\n${text}`);
+    assert.doesNotMatch(text, /firmware now|\[changed\][^\n]*firmware/, text);
+  }
+  const byName = await fwRun([cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "N/A"), panel("p1", "Online")]);
+  assert.match(byName, GONE, byName);
+});
+
+test("no longer reported is said once, and the version is compared again when Zoom reports one", async () => {
+  const { state, client } = fakeAccount();
+  state.devices.r2 = [cam("c1", "1.8"), panel("p1", "Offline")];
+  const c = await connect(client, { snapshots: new MemorySnapshotStore(), source: "zoom", account: "acct" });
+  await call(c);
+  state.devices.r2 = [cam("c1", "N/A"), panel("p1", "Offline")];
+  assert.match((await call(c)).content[0]!.text, GONE);
+  state.devices.r2 = [cam("c1", "N/A"), panel("p1", "Online")];
+  const again = (await call(c)).content[0]!.text;
+  assert.match(again, /back online/, again);
+  assert.doesNotMatch(again, /no longer reported/, again);
+  state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Online")];
+  const back = (await call(c)).content[0]!.text;
+  assert.match(back, /firmware now 1\.9 \(was 1\.8, last read /, back);
+  assert.doesNotMatch(back, /no longer reported|now reports firmware/, back);
+});
+
+test("a removed or replaced device, or one under a shared name, is never 'no longer reported'", async () => {
+  const removed = await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [panel("p1", "Online")]);
+  assert.match(removed, /back online/, removed);
+  assert.doesNotMatch(removed, /no longer reported/, removed);
+  const replaced = await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [cam("c2", "N/A"), panel("p1", "Online")]);
+  assert.match(replaced, /back online/, replaced);
+  assert.doesNotMatch(replaced, /no longer reported/, replaced);
+  const twins = await fwRun([cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "N/A"), cam(undefined, "N/A"), panel("p1", "Online")]);
+  assert.match(twins, /back online/, twins);
+  assert.doesNotMatch(twins, /no longer reported/, twins);
+});
+
+test("unknown-to-unknown and known-to-known stay as shipped alongside known-to-unknown", async () => {
+  const unk = await fwRun([cam("c1", "N/A"), panel("p1", "Offline")], [cam("c1", "Unknown"), panel("p1", "Online")]);
+  assert.match(unk, /back online/, unk);
+  assert.doesNotMatch(unk, /firmware/i, unk);
+  const same = await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [cam("c1", "1.8"), panel("p1", "Online")]);
+  assert.doesNotMatch(same, /firmware/i, same);
+  const up = await fwRun([cam("c1", "N/A"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Online")]);
+  assert.match(up, /Zoom now reports firmware 1\.9/, up);
+  assert.doesNotMatch(up, /no longer reported/, up);
+});

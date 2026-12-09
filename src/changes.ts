@@ -829,6 +829,18 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // a skipped detail read or a clock change can make untrue (Codex review of 6dcc495).
       notCompared.push(`${nm}: ${label}: Zoom now reports firmware ${fw}; its last device reading, ${ago(detailWas.at, now)}, had none for it, so it was not compared as a firmware change`);
     }
+    // Known-to-unknown (Muse assignment, 12/9): a device this reading read with no real firmware (saved as unknown, by the
+    // same ref), that the last reading had a real version for, is said once as no longer reported, with that version;
+    // never a firmware change. A version already carried across an earlier unknown reading is not said again.
+    const unknownNow = detailNow.firmwareUnknown ?? [];
+    for (const ref of unknownNow) {
+      const before = realFirmware(fwWas[ref]);
+      if (before === null || unknownWas.has(ref)) continue;
+      const label = ref.startsWith("id:") ? idKey.get(ref.slice(3)) ?? `Device (Zoom device ${ref.slice(3)})` : ref.slice(4);
+      if (ref.startsWith("key:") && (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label))) continue;
+      const lastSeen = detailWas.firmwareAt?.[ref] ?? detailWas.at;
+      notCompared.push(`${nm}: ${label}: firmware no longer reported (last known ${before}, read ${ago(lastSeen, now)}); Zoom gives none for it now, so it was not compared as a firmware change`);
+    }
     // Back online only when the device is still listed; one that is gone from the list was never seen recover.
     for (const [d, s] of Object.entries(detailWas.down)) {
       if (d in detailNow.down) continue;
