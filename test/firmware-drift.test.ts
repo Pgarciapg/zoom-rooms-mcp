@@ -166,3 +166,8 @@ test("drift held back by unknown firmware is said in couldNotCheck, not as a fin
   const allUp = await run({ a: [dev("cam-a", "Rally Bar", "N/A", "Online"), mic("Offline")], b: [dev("cam-b", "Rally Bar", "1.9", "Online"), mic("Offline")] });
   assert.ok(!allUp.couldNotCheck.some((c) => /gives no firmware/.test(c)), allUp.couldNotCheck.join("|"));
 });
+
+test("review: no unknown-firmware note when a failing and a working unit already share a version", async () => {
+  const d = await run({ a: [dev("cam-a", "Rally Bar", "1.8", "Offline")], b: [dev("cam-b", "Rally Bar", "1.8", "Online"), mic("Offline")], c: [dev("cam-c", "Rally Bar", "N/A", "Online"), mic("Offline")] });
+  assert.ok(!d.couldNotCheck.some((c) => /gives no firmware/.test(c)), d.couldNotCheck.join("|"));
+});

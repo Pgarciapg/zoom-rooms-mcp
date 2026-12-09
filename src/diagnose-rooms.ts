@@ -246,7 +246,9 @@ export const findPatterns = (diagnoses: RoomDiagnosis[], notes?: string[]): Room
     // Any unit of the model with unknown firmware could be on either side, so no split is claimed; it is said, so a split
     // is not read as ruled out (Muse assignment, 12/9: unknown firmware is surfaced, never counted as a finding).
     const unknownFw = us.filter((u) => !u.firmware).length;
-    if (bad.length && good.length && roomIds.length >= 2 && unknownFw)
+    // Not when a failing and a working unit already share a known version: that rules drift out whatever the rest run.
+    const sharedKnown = badFw.some((f) => f && goodFw.some((g) => g && firmwareKey(g) === firmwareKey(f)));
+    if (bad.length && good.length && roomIds.length >= 2 && unknownFw && !sharedKnown)
       notes?.push(`${us[0]!.model} (${us[0]!.type}): Zoom gives no firmware for ${unknownFw} of its ${us.length} units, so whether the failing units run a different firmware from the working ones was not checked.`);
     if (!bad.length || !good.length || roomIds.length < 2 || us.some((u) => !u.firmware) || badFw.some((f) => goodFw.some((g) => firmwareKey(g) === firmwareKey(f)))) continue;
     const or = (fws: string[]) => (fws.length === 1 ? fws[0]! : `${fws.slice(0, -1).join(", ")} or ${fws.at(-1)}`);

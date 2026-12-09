@@ -829,6 +829,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
           label = ref.slice(4);
           if (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label)) continue;
           if (!detailWas.seen?.includes(label) || (detailWas.shared ?? []).includes(label) || detailWas.ids?.[label]) continue;
+          // A name that also covered a device with an id then stood for more than one device, so its firmware was never
+          // saved, real or not (Sonnet review of 653f4c0).
+          if (detailWas.seen.some((k) => k.startsWith(`${label.slice(0, -1)}, Zoom device `))) continue;
         }
         notCompared.push(`${nm}: ${label}: firmware reported for the first time (${fw}); ${sinceWhen === "since the last check" ? "the last check" : `its last device reading, ${ago(detailWas.at, now)},`} had no firmware for it, so this is not counted as a firmware change`);
       }

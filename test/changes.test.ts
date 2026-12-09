@@ -2288,3 +2288,8 @@ test("first-reported firmware is saved, so the next check compares it as known-t
   assert.match(third, /firmware now 2\.0 \(was 1\.9\)/, third);
   assert.doesNotMatch(third, /first time/, third);
 });
+
+test("review: a no-id device that shared its name with an id'd device is never 'first reported'", async () => {
+  const text = await fwRun([cam("c1", "1.8"), cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
+  assert.doesNotMatch(text, /first time/, text);
+});
