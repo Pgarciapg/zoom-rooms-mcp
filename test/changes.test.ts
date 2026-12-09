@@ -2230,7 +2230,7 @@ test("review (Codex, 30c9615): a placeholder firmware saved by an earlier releas
 
 // Unknown-to-known firmware (Muse assignment, 12/9): a device Zoom gave no real firmware for at the last reading, and a
 // real version now, is said as first reported, never as a firmware change; unknown-to-unknown says nothing.
-const FIRST = /cam-1 \(Camera\): firmware reported for the first time \(1\.9\)/;
+const FIRST = /cam-1 \(Camera\): Zoom now reports firmware 1\.9; the last check had none for it/;
 test("unknown-to-known firmware is said as first reported, not as a change", async () => {
   for (const before of [cam("c1", "N/A"), cam("c1", undefined), cam("c1", "Not available")]) {
     const text = await fwRun([before, panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
@@ -2249,16 +2249,16 @@ test("unknown-to-unknown firmware says nothing; known-to-known same says nothing
   assert.doesNotMatch(same, /firmware/i, same);
   const diff = await fwRun([cam("c1", "1.8"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
   assert.match(diff, /firmware now 1\.9 \(was 1\.8\)/, diff);
-  assert.doesNotMatch(diff, /first time/, diff);
+  assert.doesNotMatch(diff, /now reports firmware/, diff);
 });
 
 test("a device new to the room, replaced, or under a name shared by two devices is not 'first reported'", async () => {
   const added = await fwRun([panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
-  assert.doesNotMatch(added, /first time/, added);
+  assert.doesNotMatch(added, /now reports firmware/, added);
   const replaced = await fwRun([cam("c1", "N/A"), panel("p1", "Offline")], [cam("c2", "1.9"), panel("p1", "Offline")]);
-  assert.doesNotMatch(replaced, /first time/, replaced);
+  assert.doesNotMatch(replaced, /now reports firmware/, replaced);
   const twins = await fwRun([cam(undefined, "N/A"), cam(undefined, "N/A"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
-  assert.doesNotMatch(twins, /first time/, twins);
+  assert.doesNotMatch(twins, /now reports firmware/, twins);
 });
 
 test("a reading saved before firmware was kept is not read as unknown firmware", async () => {
@@ -2274,7 +2274,7 @@ test("a reading saved before firmware was kept is not read as unknown firmware",
   state.devices.r2 = [cam("c1", "1.9"), panel("p1", "Offline")];
   const c2 = await connect(client, { snapshots: new MemorySnapshotStore(old), source: "zoom", account: "acct" });
   const text = (await call(c2)).content[0]!.text;
-  assert.doesNotMatch(text, /first time/, text);
+  assert.doesNotMatch(text, /now reports firmware/, text);
 });
 
 test("first-reported firmware is saved, so the next check compares it as known-to-known", async () => {
@@ -2287,23 +2287,23 @@ test("first-reported firmware is saved, so the next check compares it as known-t
   state.devices.r2 = [cam("c1", "2.0"), panel("p1", "Offline")];
   const third = (await call(c)).content[0]!.text;
   assert.match(third, /firmware now 2\.0 \(was 1\.9\)/, third);
-  assert.doesNotMatch(third, /first time/, third);
+  assert.doesNotMatch(third, /now reports firmware/, third);
 });
 
 test("review: a no-id device that shared its name with an id'd device is never 'first reported'", async () => {
   const text = await fwRun([cam("c1", "1.8"), cam(undefined, "1.8"), panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
-  assert.doesNotMatch(text, /first time/, text);
+  assert.doesNotMatch(text, /now reports firmware/, text);
 });
 
 // Codex review of af0f058: only a device saved as unknown is ever "first reported".
 test("review: a device whose id two rows shared last time is never 'first reported'", async () => {
   const camB = (fw: string) => ({ ...cam("c1", fw, "Online", "cam-b") });
   const text = await fwRun([cam("c1", "1.8"), camB("1.8"), camB("1.8"), panel("p1", "Offline")], [cam("c1", "1.9"), panel("p1", "Offline")]);
-  assert.doesNotMatch(text, /first time/, text);
+  assert.doesNotMatch(text, /now reports firmware/, text);
 });
 
 test("review: an unnamed no-id device replaced by a named one is never 'first reported'", async () => {
   const unnamed = { device_model: "Rally Bar", device_type: "Camera", status: "Online", device_firmware: "1.8" };
   const text = await fwRun([unnamed, panel("p1", "Offline")], [cam(undefined, "1.9"), panel("p1", "Offline")]);
-  assert.doesNotMatch(text, /first time/, text);
+  assert.doesNotMatch(text, /now reports firmware/, text);
 });

@@ -824,7 +824,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       if (!unknownWas.has(ref) || realFirmware(fwWas[ref]) !== null) continue;
       const label = ref.startsWith("id:") ? idKey.get(ref.slice(3)) ?? `Device (Zoom device ${ref.slice(3)})` : ref.slice(4);
       if (ref.startsWith("key:") && (lined.skip.has(label) || lined.fresh.has(label) || lined.newcomer.has(label))) continue;
-      notCompared.push(`${nm}: ${label}: firmware reported for the first time (${fw}); ${sinceWhen === "since the last check" ? "the last check" : `its last device reading, ${ago(detailWas.at, now)},`} had no firmware for it, so this is not counted as a firmware change`);
+      // Said as "now reported", never "for the first time": a device whose Zoom id came or went may have had a version
+      // under its other ref (Sonnet review of 1a96897).
+      notCompared.push(`${nm}: ${label}: Zoom now reports firmware ${fw}; ${sinceWhen === "since the last check" ? "the last check" : `its last device reading, ${ago(detailWas.at, now)},`} had none for it, so it was not compared as a firmware change`);
     }
     // Back online only when the device is still listed; one that is gone from the list was never seen recover.
     for (const [d, s] of Object.entries(detailWas.down)) {
