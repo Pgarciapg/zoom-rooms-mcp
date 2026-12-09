@@ -556,3 +556,21 @@ test("review: within a group, rooms go by their own reading's severity, not the 
   const d = await diagnoseRooms(account(rows, details, { mild: ok, severe: ok }), NOW);
   assert.deepEqual(d.rooms.map((r) => [r.id, r.level]), [["severe", "critical"], ["mild", "warning"]]);
 });
+
+// Codex review of 364a1e3.
+test("review: a device named 'Offline ...' in Error is a fault, and 'not  connected' (two spaces) is offline", async () => {
+  const rows = [row("a", "Available", "Warning"), row("b", "Available", "Warning")];
+  const details = { a: detail("a"), b: detail("b", { issues: [{ issue: "USB camera not  connected", severity: "warning" }] }) };
+  const d = await diagnoseRooms(account(rows, details, { a: [...ok, { name: "Offline Studio", device_type: "Camera", status: "Error", firmware: "1" }], b: ok }), NOW);
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.triage]), [["b", "offline"], ["a", "faulted"]]);
+});
+
+test("review: at one level, a room whose computer is offline goes first in the offline group", async () => {
+  const rows = [row("cam", "Available", "Critical"), row("pc", "Available", "Warning")];
+  const details = {
+    cam: detail("cam", { issues: [{ issue: "USB camera disconnected", severity: "critical" }] }),
+    pc: detail("pc", { status: "Offline", health: "Critical" }),
+  };
+  const d = await diagnoseRooms(account(rows, details, { cam: ok, pc: ok }), NOW);
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.level, r.top]), [["pc", "critical", "Room computer offline"], ["cam", "critical", "USB camera disconnected"]]);
+});

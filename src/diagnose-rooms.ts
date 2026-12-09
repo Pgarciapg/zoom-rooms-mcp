@@ -109,7 +109,7 @@ const levelOfAll = (levels: FindingLevel[]): FindingLevel => (levels.includes("c
 /** Build the shared-cause groups from per-room diagnoses. Exported for tests. */
 /** `notes` (optional) receives what a pattern check could not decide, such as drift held back by unknown firmware. */
 /** Device statuses that mean the device is not there at all, for triage (12/9). */
-const OFFLINE_DEVICE = /offline|disconnected|not ?connected|unplugged/i;
+const OFFLINE_DEVICE = /offline|disconnected|not\s*connected|unplugged/i;
 
 export const findPatterns = (diagnoses: RoomDiagnosis[], notes?: string[]): RoomPattern[] => {
   const patterns: RoomPattern[] = [];
@@ -434,7 +434,10 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     // Offline: the room computer, a device Zoom lists offline or disconnected, or an open alert saying a device is
     // (an alert counts even when the device list could not be read; Codex review of 80080f4).
     const offlineSubjects = new Set(["Room computer offline", ...d.devices.filter((dev) => !dev.ok && OFFLINE_DEVICE.test(dev.status)).map((dev) => `${dev.name} (${dev.type}): ${dev.status}`)]);
-    const isOffline = (f: { subject: string }) => offlineSubjects.has(f.subject) || OFFLINE_DEVICE.test(f.subject);
+    // Only the status part of a device finding ("Name (Type): Status") is read, never the device's name: a camera named
+    // "Offline Studio" in Error is not offline (Codex review of 364a1e3). An alert finding has no such part.
+    const statusPart = (subject: string) => subject.slice(subject.lastIndexOf("): ") >= 0 ? subject.lastIndexOf("): ") + 3 : 0);
+    const isOffline = (f: { subject: string }) => offlineSubjects.has(f.subject) || OFFLINE_DEVICE.test(statusPart(f.subject));
     const offline = d.findings.some(isOffline) || offlineSubjects.size > 1;
     // Unread: the room's details could not be read and its only findings are the room list's health word, or it was
     // read with no finding but with parts unread. A device fault read despite a failed profile stays a fault (Codex).
@@ -451,7 +454,9 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   const TRIAGE_RANK = { offline: 0, faulted: 1, unread: 2 } as const;
   // Within a group, critical before warning by the room's own reading, not the list's health word (Codex, 80080f4).
   const LEVEL_RANK = { critical: 0, warning: 1, could_not_check: 2 } as const;
-  rows.sort((a, b) => TRIAGE_RANK[a.triage] - TRIAGE_RANK[b.triage] || LEVEL_RANK[a.level] - LEVEL_RANK[b.level]);
+  // A room whose computer is offline goes before others at its level (Codex review of 364a1e3).
+  const computerDown = (r: RoomRow) => Number(r.top !== "Room computer offline");
+  rows.sort((a, b) => TRIAGE_RANK[a.triage] - TRIAGE_RANK[b.triage] || LEVEL_RANK[a.level] - LEVEL_RANK[b.level] || computerDown(a) - computerDown(b));
   diagnoses.forEach((d, i) => {
     // By the room's row in the list, not the detail's id, which Zoom could give differently.
     const label = labels.get(idOf(problems[i]!.r)) ?? d.room?.name ?? "A room";
