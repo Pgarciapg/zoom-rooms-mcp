@@ -505,3 +505,26 @@ test("triage with partial data: an unread room is listed last and the answer is 
   assert.doesNotMatch(d.summary, /healthy and none is offline|all-clear\./i);
   assert.match(d.summary, /1 other room reports no problem \(not listed\)\./);
 });
+
+// Sonnet review of b6ad4f3.
+test("review: rooms that could not be fully read are never counted as reporting no problem", async () => {
+  const nh = (id: string) => ({ id, name: id.toUpperCase(), status: "Available" });
+  const rows = [row("p", "Offline", "Critical"), nh("nh1"), nh("nh2")];
+  const d = await diagnoseRooms(account(rows, { p: detail("p") }, { p: ok }), NOW, 2);
+  // nh1 was probed and could not be read; nh2 was past the limit: neither is "no problem".
+  assert.doesNotMatch(d.summary, /other rooms? reports? no problem/, d.summary);
+});
+
+test("review: an offline room's first check is for what is offline, not a critical finding that sorts first", async () => {
+  const rows = [row("u", "Available", "Critical")];
+  const d = await diagnoseRooms(account(rows, {}, { u: [...ok, { name: "Rally", device_type: "Camera", status: "Offline", firmware: "1.8" }] }), NOW);
+  const r = d.rooms[0]!;
+  assert.equal(r.triage, "offline");
+  assert.doesNotMatch(r.firstCheck ?? "", /admin portal and read its full alert/, r.firstCheck ?? "");
+});
+
+test("review: with a partial room list the healthy count is a floor", async () => {
+  const rows = [row("p", "Offline", "Critical"), row("fine", "Available", "Healthy")];
+  const d = await diagnoseRooms(account(rows, { p: detail("p") }, { p: ok }, { listRooms: async () => ({ rooms: rows, next_page_token: "x" }) }), NOW);
+  assert.match(d.summary, /At least 1 other room reports no problem \(not listed\); Zoom has more rooms than were read\./, d.summary);
+});

@@ -436,7 +436,11 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     // room read with no finding but with parts unread, is triaged with the unread rooms, never as a fault.
     const detailsUnread = d.couldNotCheck.some((c) => /^Room details:/.test(c));
     const triage = offline ? "offline" : !detailsUnread && (d.findings.length || !d.couldNotCheck.length) ? "faulted" : "unread";
-    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: d.findings[0]?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: d.findings[0]?.check ?? null };
+    // An offline room is checked first for what is offline, never for another finding that sorts ahead of it (Sonnet
+    // review of b6ad4f3): the room computer, else the first offline device's finding.
+    const offlineSubjects = new Set(["Room computer offline", ...d.devices.filter((dev) => !dev.ok && OFFLINE_DEVICE.test(dev.status)).map((dev) => `${dev.name} (${dev.type}): ${dev.status}`)]);
+    const lead = (offline ? d.findings.find((f) => f.subject === "Room computer offline") ?? d.findings.find((f) => offlineSubjects.has(f.subject)) : undefined) ?? d.findings[0];
+    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: d.findings[0]?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: lead?.check ?? null };
   });
   // Triage order (Muse assignment, 12/9): offline first, then faults, then unread; within each, the order above
   // (critical before warning, offline room computers first). Array sort is stable.
@@ -500,8 +504,10 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
       lines.push(`- ${row.name} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}`);
     }
     // Healthy rooms as a count, not a list (Muse, 12/9): rooms Zoom reports no problem for, minus those it could not class.
-    const quietRooms = rooms.length - problems.length - unclassed.length;
-    if (quietRooms > 0) lines.push(`${quietRooms === 1 ? "1 other room reports" : `${quietRooms} other rooms report`} no problem (not listed).`);
+    // Rooms that could not be fully read (a failed probe, no alerts list) are named under "Could not check", never counted
+    // here (Sonnet review of b6ad4f3); with a partial room list the count is a floor.
+    const quietRooms = rooms.length - problems.length - unclassed.length - probeFailed.length - alertsUnread.length;
+    if (quietRooms > 0) lines.push(`${listPartial ? "At least " : ""}${quietRooms} other ${quietRooms === 1 ? "room reports" : "rooms report"} no problem (not listed)${listPartial ? "; Zoom has more rooms than were read" : ""}.`);
     if (notDiagnosed.length) lines.push(`${plural(notDiagnosed.length, "more problem room")} not diagnosed in this call: ${names(notDiagnosed, 10)}.`);
   }
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
