@@ -521,10 +521,38 @@ test("review: an offline room's first check is for what is offline, not a critic
   const r = d.rooms[0]!;
   assert.equal(r.triage, "offline");
   assert.doesNotMatch(r.firstCheck ?? "", /admin portal and read its full alert/, r.firstCheck ?? "");
+  // One starting point: the line names the camera, and its check is the camera's (Codex review of 80080f4).
+  assert.equal(r.top, "Rally (Camera): Offline");
+  assert.match(r.firstCheck ?? "", /camera/i, r.firstCheck ?? "");
 });
 
 test("review: with a partial room list the healthy count is a floor", async () => {
   const rows = [row("p", "Offline", "Critical"), row("fine", "Available", "Healthy")];
   const d = await diagnoseRooms(account(rows, { p: detail("p") }, { p: ok }, { listRooms: async () => ({ rooms: rows, next_page_token: "x" }) }), NOW);
   assert.match(d.summary, /At least 1 other room reports no problem \(not listed\); Zoom has more rooms than were read\./, d.summary);
+});
+
+// Codex review of 80080f4.
+test("review: a disconnected-device alert is offline even when the device list could not be read", async () => {
+  const rows = [row("a", "Available", "Critical")];
+  const d = await diagnoseRooms(account(rows, { a: detail("a", { issues: [{ issue: "USB camera disconnected", severity: "critical" }] }) }, {}, { getRoomDevices: async () => { throw new Error("Zoom API 500"); } }), NOW);
+  assert.equal(d.rooms[0]!.triage, "offline");
+  assert.match(d.rooms[0]!.top ?? "", /disconnected/i);
+});
+
+test("review: a device fault read despite a failed profile stays a fault, not unread", async () => {
+  const rows = [row("a", "Available", "Warning")];
+  const d = await diagnoseRooms(account(rows, {}, { a: [...ok, { name: "Rally", device_type: "Camera", status: "Error", firmware: "1.8" }] }), NOW);
+  assert.equal(d.rooms[0]!.triage, "faulted", JSON.stringify(d.rooms[0]));
+});
+
+test("review: within a group, rooms go by their own reading's severity, not the list's order", async () => {
+  // Both listed Warning; the second one's reading has a critical alert, so it comes first.
+  const rows = [row("mild", "Available", "Warning"), row("severe", "Available", "Warning")];
+  const details = {
+    mild: detail("mild", { issues: [{ issue: "Controller high CPU (90%)", severity: "warning" }] }),
+    severe: detail("severe", { issues: [{ issue: "Controller high CPU (99%)", severity: "critical" }] }),
+  };
+  const d = await diagnoseRooms(account(rows, details, { mild: ok, severe: ok }), NOW);
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.level]), [["severe", "critical"], ["mild", "warning"]]);
 });

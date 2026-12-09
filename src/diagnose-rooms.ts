@@ -431,21 +431,27 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     const r = problems[i]!.r;
     if (!d.room) return { id: str(r.id) || str(r.room_id), name: str(r.name) || str(r.id) || str(r.room_id), level: "could_not_check", findings: 0, top: null, couldNotCheck: d.couldNotCheck.length, triage: "unread", firstCheck: null };
     const level: FindingLevel = d.findings.some((f) => f.level === "critical") ? "critical" : "warning";
-    const offline = d.findings.some((f) => f.subject === "Room computer offline") || d.devices.some((dev) => !dev.ok && OFFLINE_DEVICE.test(dev.status));
-    // A room whose details could not be read (its only findings come from the room list's health word), or a problem
-    // room read with no finding but with parts unread, is triaged with the unread rooms, never as a fault.
-    const detailsUnread = d.couldNotCheck.some((c) => /^Room details:/.test(c));
-    const triage = offline ? "offline" : !detailsUnread && (d.findings.length || !d.couldNotCheck.length) ? "faulted" : "unread";
-    // An offline room is checked first for what is offline, never for another finding that sorts ahead of it (Sonnet
-    // review of b6ad4f3): the room computer, else the first offline device's finding.
+    // Offline: the room computer, a device Zoom lists offline or disconnected, or an open alert saying a device is
+    // (an alert counts even when the device list could not be read; Codex review of 80080f4).
     const offlineSubjects = new Set(["Room computer offline", ...d.devices.filter((dev) => !dev.ok && OFFLINE_DEVICE.test(dev.status)).map((dev) => `${dev.name} (${dev.type}): ${dev.status}`)]);
-    const lead = (offline ? d.findings.find((f) => f.subject === "Room computer offline") ?? d.findings.find((f) => offlineSubjects.has(f.subject)) : undefined) ?? d.findings[0];
-    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: d.findings[0]?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: lead?.check ?? null };
+    const isOffline = (f: { subject: string }) => offlineSubjects.has(f.subject) || OFFLINE_DEVICE.test(f.subject);
+    const offline = d.findings.some(isOffline) || offlineSubjects.size > 1;
+    // Unread: the room's details could not be read and its only findings are the room list's health word, or it was
+    // read with no finding but with parts unread. A device fault read despite a failed profile stays a fault (Codex).
+    const detailsUnread = d.couldNotCheck.some((c) => /^Room details:/.test(c));
+    const onlyListHealth = d.findings.every((f) => /^Health is /.test(f.subject));
+    const triage = offline ? "offline" : (detailsUnread && onlyListHealth) || (!d.findings.length && d.couldNotCheck.length) ? "unread" : "faulted";
+    // An offline room is checked first for what is offline, never for another finding that sorts ahead of it (Sonnet
+    // review of b6ad4f3); the room line names the same finding, so it gives one starting point (Codex review of 80080f4).
+    const lead = (offline ? d.findings.find((f) => f.subject === "Room computer offline") ?? d.findings.find(isOffline) : undefined) ?? d.findings[0];
+    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: lead?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: lead?.check ?? null };
   });
-  // Triage order (Muse assignment, 12/9): offline first, then faults, then unread; within each, the order above
-  // (critical before warning, offline room computers first). Array sort is stable.
+  // Triage order (Muse assignment, 12/9): offline first, then faults, then unread; ties keep the order above (offline
+  // room computers first). Array sort is stable.
   const TRIAGE_RANK = { offline: 0, faulted: 1, unread: 2 } as const;
-  rows.sort((a, b) => TRIAGE_RANK[a.triage] - TRIAGE_RANK[b.triage]);
+  // Within a group, critical before warning by the room's own reading, not the list's health word (Codex, 80080f4).
+  const LEVEL_RANK = { critical: 0, warning: 1, could_not_check: 2 } as const;
+  rows.sort((a, b) => TRIAGE_RANK[a.triage] - TRIAGE_RANK[b.triage] || LEVEL_RANK[a.level] - LEVEL_RANK[b.level]);
   diagnoses.forEach((d, i) => {
     // By the room's row in the list, not the detail's id, which Zoom could give differently.
     const label = labels.get(idOf(problems[i]!.r)) ?? d.room?.name ?? "A room";
