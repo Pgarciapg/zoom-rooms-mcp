@@ -197,15 +197,15 @@ const kinded = (...c: [string[], Record<string, string> | undefined][]) => ({ ch
 test("a streak of one kind names it", async () => {
   const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["a"], { a: "offline" }], [["a"], { a: "offline" }], [["a"], { a: "offline" }]) });
   assert.equal(d.rooms.find((r) => r.id === "a")!.streakKind, "offline");
-  assert.match(d.summary, /^- A, .*; repeat problem: a problem in each of the last 3 saved checks \(from about 3 h ago to about 1 h ago\), offline each time$/m);
+  assert.match(d.summary, /^- A, .*; repeat problem: a problem in each of the last 3 saved checks \(from about 3 h ago to about 1 h ago\), the room list showed offline each time$/m);
   const one = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["b"], { b: "warning" }]) });
-  assert.match(one.summary, /^- B, .*; a problem in the last saved check \(first seen about 1 h ago\), Warning health$/m);
+  assert.match(one.summary, /^- B, .*; a problem in the last saved check \(first seen about 1 h ago\), the room list showed Warning health$/m);
 });
 
 test("a streak whose kind changed says the problem varied", async () => {
   const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["a"], { a: "warning" }], [["a"], { a: "offline" }]) });
   assert.equal(d.rooms.find((r) => r.id === "a")!.streakKind, "varied");
-  assert.match(d.summary, /^- A, .*; a problem in the last 2 saved checks \(first seen about 2 h ago\), the problem varied$/m);
+  assert.match(d.summary, /^- A, .*; a problem in the last 2 saved checks \(first seen about 2 h ago\), the room list's problem varied$/m);
 });
 
 test("an older save with no kind still counts toward the streak but no kind is claimed", async () => {
@@ -214,4 +214,23 @@ test("an older save with no kind still counts toward the streak but no kind is c
   assert.equal(a.repeat, 3);
   assert.equal(a.streakKind, undefined);
   assert.match(d.summary, /^- A, .*saved checks \(from about 3 h ago to about 1 h ago\)$/m);
+});
+
+// Sonnet review of 432bcba (12/10).
+test("an unknown kind word keeps the saved file and claims no kind", async () => {
+  const reading: Reading = { rooms: new Map([["a", { name: "a", status: "Offline", health: "Critical" }]]), details: new Map(), fullList: true, couldNotCheck: [], skippedDetail: [] };
+  const snap = nextSnapshot(reading, null, "acct", NOW);
+  const odd = { ...snap, history: [{ ...snap.history![0]!, kinds: { a: "degraded" } }] };
+  assert.ok(isSnapshot(odd));
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["a"], { a: "degraded" }]) });
+  assert.equal(d.rooms.find((r) => r.id === "a")!.streakKind, undefined);
+});
+
+test("a room id like __proto__ keeps its kind as its own entry", async () => {
+  const reading: Reading = { rooms: new Map([["__proto__", { name: "p", status: "Offline", health: "Healthy" }]]), details: new Map(), fullList: true, couldNotCheck: [], skippedDetail: [] };
+  const snap = nextSnapshot(reading, null, "acct", NOW);
+  assert.ok(Object.hasOwn(snap.history![0]!.kinds!, "__proto__"));
+  assert.equal(snap.history![0]!.kinds!["__proto__"], "offline");
+  const back = JSON.parse(JSON.stringify(snap));
+  assert.ok(isSnapshot(back));
 });

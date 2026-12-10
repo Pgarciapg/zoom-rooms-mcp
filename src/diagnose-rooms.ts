@@ -524,7 +524,8 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
         row.streak = n;
         row.streakSince = checks[checks.length - n]!.at;
         // The kind only when every check in the streak recorded one; a save from before kinds claims none.
-        const kinds = checks.slice(checks.length - n).map((c) => c.kinds?.[id]);
+        // An unknown kind word (a later version, a hand edit) is no kind recorded, never a reason to drop the file.
+        const kinds = checks.slice(checks.length - n).map((c) => (c.kinds && Object.hasOwn(c.kinds, id) ? c.kinds[id] : undefined));
         if (kinds.every((k) => k && PROBLEM_KIND_WORDS[k])) row.streakKind = new Set(kinds).size === 1 ? kinds[0]! : "varied";
       }
       if (n >= REPEAT_MIN) {
@@ -605,8 +606,9 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     if (historyLine) lines.push("", historyLine);
     function kindWords(r: RoomRow) {
       if (!r.streakKind) return "";
-      if (r.streakKind === "varied") return ", the problem varied";
-      return `, ${PROBLEM_KIND_WORDS[r.streakKind]}${r.streak === 1 ? "" : " each time"}`;
+      // Said as what the room list showed, so it never reads as the row's device findings (Sonnet review of 432bcba).
+      if (r.streakKind === "varied") return ", the room list's problem varied";
+      return `, the room list showed ${PROBLEM_KIND_WORDS[r.streakKind]}${r.streak === 1 ? "" : " each time"}`;
     }
     function sinceWords(at: string) {
       const a = ago(at, now);

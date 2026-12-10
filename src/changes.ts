@@ -129,7 +129,7 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.firmwareAt === undefined || (isObj(r.detail.firmwareAt) && Object.values(r.detail.firmwareAt).every(isTime))) &&
     (r.detail.firmwareRead === undefined || typeof r.detail.firmwareRead === "boolean") &&
     (r.detail.firmwareUnknown === undefined || (Array.isArray(r.detail.firmwareUnknown) && r.detail.firmwareUnknown.every(isStr)))));
-const validHistory = (h: unknown) => h === undefined || (Array.isArray(h) && h.every((c) => isObj(c) && isTime(c.at) && Array.isArray(c.problems) && c.problems.every(isStr) && (c.full === undefined || typeof c.full === "boolean") && (c.kinds === undefined || (isObj(c.kinds) && Object.values(c.kinds).every((k) => k === "offline" || k === "critical" || k === "warning")))));
+const validHistory = (h: unknown) => h === undefined || (Array.isArray(h) && h.every((c) => isObj(c) && isTime(c.at) && Array.isArray(c.problems) && c.problems.every(isStr) && (c.full === undefined || typeof c.full === "boolean") && (c.kinds === undefined || (isObj(c.kinds) && Object.values(c.kinds).every(isStr)))));
 export const isSnapshot = (x: unknown): x is Snapshot =>
   isObj(x) && x.version === 1 && validHistory(x.history) && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
@@ -1009,8 +1009,8 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
       ...(previous?.history ?? []),
       (() => {
         const hit = [...reading.rooms].filter(([, f]) => listProblem(f)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-        const kinds: Record<string, ProblemKind> = {};
-        for (const [id, f] of hit) kinds[id] = problemKind(f)!;
+        // Own properties even for odd ids ("__proto__"), so no kind is dropped or inherited (Sonnet review of 432bcba).
+        const kinds: Record<string, ProblemKind> = Object.fromEntries(hit.map(([id, f]) => [id, problemKind(f)!]));
         return { at, full: reading.fullList && !reading.emptyList, problems: hit.map(([id]) => id), kinds };
       })(),
     ].slice(-HISTORY_KEEP),
