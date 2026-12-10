@@ -398,7 +398,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       for (let i = H.checks.length - 1; i >= 0 && id && H.checks[i]!.problems.includes(id); i--) n++;
       return n;
     };
-    for (const p of places) p.repeatProblems = p.problems.filter((x) => streak(x.id) >= REPEAT_MIN).length;
+    // A place whose problem rooms all lack a Zoom id gets no count: none of them could be checked (Codex review of 9c4261d).
+    for (const p of places) if (p.problems.some((x) => x.id)) p.repeatProblems = p.problems.filter((x) => streak(x.id) >= REPEAT_MIN).length;
     // When the newest saved check ran, so an old save is never read as live (Sonnet review of 438bce8).
     const last = ago(H.checks[H.checks.length - 1]!.at, Date.now());
     repeatNote = `Repeat problems are counted from the last ${plural(H.checks.length, "saved check")}${last ? `; the newest ran ${last} ago` : ""}.`;
