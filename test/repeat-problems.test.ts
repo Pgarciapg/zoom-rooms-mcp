@@ -25,7 +25,7 @@ test("a room with a problem in each of the last 3 saved checks is a repeat probl
   const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: checks(["a"], ["a", "b"], ["a"], ["a", "b"]) });
   const a = d.rooms.find((r) => r.id === "a")!;
   assert.equal(a.repeat, 4);
-  assert.match(d.summary, /^- A, location not reported \(id a\): .*; repeat problem: a problem in each of the last 4 saved checks$/m);
+  assert.match(d.summary, /^- A, location not reported \(id a\): .*; repeat problem: a problem in each of the last 4 saved checks \(from about 4 h ago to about 1 h ago\)$/m);
   assert.match(d.summary, /Repeat problems: 1 room had a problem in each of the last 3 or more saved checks \(marked below\)\./);
   assert.deepEqual(d.history, { checks: 4, note: null });
 });
@@ -45,9 +45,9 @@ test("a gap in the streak breaks it", async () => {
 test("fewer than 3 saved checks: the history is said to be too short", async () => {
   const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: checks(["a"], ["a"]) });
   assert.ok(d.rooms.every((r) => r.repeat === undefined));
-  assert.match(d.summary, /Repeat problems: not checked; only 2 saved checks; 3 are needed \(what_changed saves one each time it runs\)\./);
+  assert.match(d.summary, /Repeat problems: not checked; only 2 saved checks of the whole room list; 3 are needed \(each what_changed run that saves adds one\)\./);
   const none = await diagnoseRooms(account(ROWS), NOW, undefined, { history: { checks: [] } });
-  assert.match(none.summary, /only 0 saved checks; 3 are needed/);
+  assert.match(none.summary, /only 0 saved checks of the whole room list; 3 are needed/);
 });
 
 test("saved checks that could not be read are said, never guessed", async () => {
@@ -70,7 +70,7 @@ test("each saved check records its problem rooms, keeping the last few", async (
     skippedDetail: [],
   });
   let snap = nextSnapshot(reading([["a", "Offline", "Healthy"], ["b", "Available", "Warning"], ["c", "Available", "Healthy"], ["d", "unknown", "unknown"]]), null, "acct", NOW);
-  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), problems: ["a", "b"] }]);
+  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), full: true, problems: ["a", "b"] }]);
   assert.ok(isSnapshot(snap));
   for (let i = 1; i <= HISTORY_KEEP + 2; i++) snap = nextSnapshot(reading([["a", "Offline", "Healthy"]]), snap, "acct", NOW + i * 60_000);
   assert.equal(snap.history!.length, HISTORY_KEEP);
@@ -93,4 +93,25 @@ test("end to end on the demo: after 3 what_changed runs, diagnose_rooms marks th
   const text = await diag();
   assert.match(text, /Repeat problems: \d+ rooms? had a problem in each of the last 3 or more saved checks/);
   assert.match(text, /repeat problem: a problem in each of the last 3 saved checks/);
+});
+
+// Sonnet review of ade8a05 (12/10).
+test("the streak is looked up by the room list's id, even when the profile gives another id", async () => {
+  const client: ZoomRoomsClient = { ...account([row("a", "Offline", "Critical")]), getRoom: async () => ({ id: "other", name: "A", issues: [] }) };
+  const d = await diagnoseRooms(client, NOW, undefined, { history: checks(["a"], ["a"], ["a"]) });
+  assert.equal(d.rooms[0]!.repeat, 3);
+});
+
+test("a partly read check never counts toward a streak or the saved-check count", async () => {
+  const h = checks(["a"], ["a"], ["a"]);
+  h.checks[1] = { ...h.checks[1]!, full: false } as any;
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: h });
+  assert.match(d.summary, /only 2 saved checks of the whole room list \(1 more read only part of it\)/);
+});
+
+test("a status Zoom left out keeps the saved status in the history", async () => {
+  const reading = (status: string): Reading => ({ rooms: new Map([["a", { name: "a", status, health: "unknown" }]]), details: new Map(), fullList: true, couldNotCheck: [], skippedDetail: [] });
+  let snap = nextSnapshot(reading("Offline"), null, "acct", NOW);
+  snap = nextSnapshot(reading("unknown"), snap, "acct", NOW + 60_000);
+  assert.deepEqual(snap.history!.map((c) => c.problems), [["a"], ["a"]]);
 });

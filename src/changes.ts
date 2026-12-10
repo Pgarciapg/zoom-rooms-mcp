@@ -89,6 +89,8 @@ export interface Snapshot {
 export interface SavedCheck {
   at: string;
   problems: string[];
+  /** False when the room list was only partly read: such a check never counts toward a streak (Sonnet review of ade8a05). */
+  full?: boolean;
 }
 /** Saved checks kept for repeat problems. */
 export const HISTORY_KEEP = 5;
@@ -121,7 +123,7 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.firmwareAt === undefined || (isObj(r.detail.firmwareAt) && Object.values(r.detail.firmwareAt).every(isTime))) &&
     (r.detail.firmwareRead === undefined || typeof r.detail.firmwareRead === "boolean") &&
     (r.detail.firmwareUnknown === undefined || (Array.isArray(r.detail.firmwareUnknown) && r.detail.firmwareUnknown.every(isStr)))));
-const validHistory = (h: unknown) => h === undefined || (Array.isArray(h) && h.every((c) => isObj(c) && isTime(c.at) && Array.isArray(c.problems) && c.problems.every(isStr)));
+const validHistory = (h: unknown) => h === undefined || (Array.isArray(h) && h.every((c) => isObj(c) && isTime(c.at) && Array.isArray(c.problems) && c.problems.every(isStr) && (c.full === undefined || typeof c.full === "boolean")));
 export const isSnapshot = (x: unknown): x is Snapshot =>
   isObj(x) && x.version === 1 && validHistory(x.history) && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
@@ -995,8 +997,8 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     // Kept from the first empty read, so the confirming read is the next one with no rooms.
     ...(reading.emptyList && !reading.fullList ? { emptyListAt: reading.emptyHeldAt ?? at } : {}),
     rooms,
-    // This check's problem rooms, from what the room list said this time (a status or health Zoom left out is no
-    // problem here, so a streak is never made up). A room not read this time is not a problem in this check.
-    history: [...(previous?.history ?? []), { at, problems: [...reading.rooms].filter(([, f]) => listProblem(f)).map(([id]) => id).sort() }].slice(-HISTORY_KEEP),
+    // This check's problem rooms, read this time, with a status or health Zoom left out carried as the saved rooms carry
+    // it (Sonnet review of ade8a05). A partly read list is marked, and never counts toward a streak.
+    history: [...(previous?.history ?? []), { at, full: reading.fullList && !reading.emptyList, problems: [...reading.rooms.keys()].filter((id) => listProblem(rooms[id]!.list)).sort() }].slice(-HISTORY_KEEP),
   };
 };

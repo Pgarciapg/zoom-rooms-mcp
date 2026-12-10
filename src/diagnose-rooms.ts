@@ -15,6 +15,7 @@ import { levelOf } from "./attention.ts";
 import { alertsNote, devicesClearLine, NO_ALERTS } from "./all-clear.ts";
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { PlaceNamer } from "./locations.ts";
+import { ago } from "./ago.ts";
 import { firmwareKey, GENERIC_DEVICE, NO_MODEL, realFirmware } from "./device-fields.ts";
 import { diagnoseRoom, FAILURE, UP_STATUS, type FindingLevel, type RoomDiagnosis } from "./diagnose.ts";
 
@@ -48,6 +49,8 @@ export interface RoomRow {
   /** Saved checks in a row, newest first, in which the room list showed this room with a problem (12/10); set only
    *  when the saved history could be read and holds at least REPEAT_MIN checks. */
   repeat?: number;
+  /** The streak's span: when its oldest and newest saved checks ran. */
+  repeatSpan?: { from: string; to: string };
   /** Where the room is (12/10): building and floor from its profile, else its Zoom location from the room list; null
    *  when Zoom reports none (the line then says "location not reported"). */
   where: string | null;
@@ -78,7 +81,7 @@ export interface RoomsDiagnosis {
 /** Saved checks in a row a room must show a problem in to be a repeat problem (Muse assignment, 12/10). */
 export const REPEAT_MIN = 3;
 /** What diagnose_rooms is given about saved checks: the checks (oldest first), or why they could not be read. */
-export type CheckHistoryInput = { checks: { at: string; problems: string[] }[] } | { error: string };
+export type CheckHistoryInput = { checks: { at: string; problems: string[]; full?: boolean }[] } | { error: string };
 
 /** Problem rooms diagnosed per call, the same cap as get_rooms_needing_attention. */
 export const ROOMS_DETAIL_LIMIT = 15;
@@ -489,6 +492,8 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   const LEVEL_RANK = { critical: 0, warning: 1, could_not_check: 2 } as const;
   // A room whose computer is offline goes before others at its level (Codex review of 364a1e3).
   const computerDown = (r: RoomRow) => Number(r.top !== "Room computer offline");
+  // Each row's id in the room list, kept before sorting (repeat problems are keyed by it).
+  const listIdOf = new Map(rows.map((row, i) => [row, idOf(problems[i]!.r)]));
   rows.sort((a, b) => TRIAGE_RANK[a.triage] - TRIAGE_RANK[b.triage] || LEVEL_RANK[a.level] - LEVEL_RANK[b.level] || computerDown(a) - computerDown(b));
   // Repeat problems (Muse assignment, 12/10): a room the saved checks (what_changed saves one per run) showed with a
   // problem in each of the last REPEAT_MIN or more. Fewer saved checks: said too short, never guessed.
@@ -499,17 +504,24 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     history = { checks: 0, note: H.error };
     historyLine = `Repeat problems: not checked; the saved checks could not be read (${H.error}).`;
   } else if (H) {
-    const checks = H.checks;
+    // Only checks that read the whole room list count (Sonnet review of ade8a05).
+    const checks = H.checks.filter((c) => c.full !== false);
+    const partial = H.checks.length - checks.length;
     if (checks.length < REPEAT_MIN) {
-      const note = `only ${plural(checks.length, "saved check")}; ${REPEAT_MIN} are needed (what_changed saves one each time it runs)`;
+      const note = `only ${plural(checks.length, "saved check")} of the whole room list${partial ? ` (${partial} more read only part of it)` : ""}; ${REPEAT_MIN} are needed (each what_changed run that saves adds one)`;
       history = { checks: checks.length, note };
       historyLine = `Repeat problems: not checked; ${note}.`;
     } else {
       history = { checks: checks.length, note: null };
       for (const row of rows) {
+        // By the room's id in the room list, the key the saved checks use, never the profile's id (Sonnet review).
+        const id = listIdOf.get(row) ?? "";
         let n = 0;
-        for (let i = checks.length - 1; i >= 0 && row.id && checks[i]!.problems.includes(row.id); i--) n++;
-        if (n >= REPEAT_MIN) row.repeat = n;
+        for (let i = checks.length - 1; i >= 0 && id && checks[i]!.problems.includes(id); i--) n++;
+        if (n >= REPEAT_MIN) {
+          row.repeat = n;
+          row.repeatSpan = { from: checks[checks.length - n]!.at, to: checks[checks.length - 1]!.at };
+        }
       }
       const flagged = rows.filter((r) => r.repeat).length;
       historyLine = flagged
@@ -568,12 +580,17 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
       patterns.forEach((p, i) => lines.push(`${i + 1}. [${p.level}] ${p.title}`, ...p.evidence.map((e) => `   - ${e}`), `   Check: ${p.check}`));
     }
     if (historyLine) lines.push("", historyLine);
+    function spanWords(sp: { from: string; to: string }) {
+      const a = ago(sp.from, now);
+      const b = ago(sp.to, now);
+      return a && b ? ` (from ${a} ago to ${b} ago)` : "";
+    }
     lines.push("", "Per room, worst first (diagnose_room with its id for the full answer):");
     const HEAD = { offline: "Offline (the room computer or a device):", faulted: "Other faults:", unread: "Could not be read:" } as const;
     let group: RoomRow["triage"] | null = null;
     for (const row of rows) {
       if (row.triage !== group) lines.push(HEAD[(group = row.triage)]);
-      lines.push(`- ${flat(row.name)}, ${row.where ?? "location not reported"} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}${row.repeat ? `; repeat problem: a problem in each of the last ${row.repeat} saved checks` : ""}`);
+      lines.push(`- ${flat(row.name)}, ${row.where ?? "location not reported"} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}${row.repeat ? `; repeat problem: a problem in each of the last ${row.repeat} saved checks${spanWords(row.repeatSpan!)}` : ""}`);
     }
     // Healthy rooms as a count, not a list (Muse, 12/9): rooms Zoom reports no problem for, minus those it could not class.
     // Rooms that could not be fully read (a failed probe, no alerts list) are named under "Could not check", never counted
