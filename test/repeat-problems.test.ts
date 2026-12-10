@@ -124,3 +124,10 @@ test("a partly read check that lists the room with its problem keeps the streak"
   const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: h });
   assert.equal(d.rooms.find((r) => r.id === "a")!.repeat, 3);
 });
+
+// Codex review of 05ee3f1 (12/10).
+test("saving a partly read list keeps the strike of a problem room it did read", async () => {
+  const reading: Reading = { rooms: new Map([["b", { name: "b", status: "Available", health: "Warning" }]]), details: new Map(), fullList: false, couldNotCheck: [], skippedDetail: [] };
+  const snap = nextSnapshot(reading, null, "acct", NOW);
+  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), full: false, problems: ["b"] }]);
+});
