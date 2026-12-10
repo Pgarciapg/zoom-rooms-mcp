@@ -1,0 +1,96 @@
+// Repeat problems (Muse assignment, 12/10): diagnose_rooms marks a room that had a problem in each of the last 3 checks
+// what_changed saved, with the count. A problem only in the latest check is not marked; fewer than 3 saved checks is
+// said to be too short, never guessed.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { DemoZoomRoomsClient, type ZoomRoomsClient } from "../src/client.ts";
+import { diagnoseRooms } from "../src/diagnose-rooms.ts";
+import { HISTORY_KEEP, isSnapshot, MemorySnapshotStore, nextSnapshot, type Reading } from "../src/changes.ts";
+import { createServer } from "../src/server.ts";
+
+const NOW = Date.parse("2026-12-10T15:00:00Z");
+const ok = [{ name: "Zoom Rooms Controller", device_type: "Controller", status: "Online" }];
+const account = (rows: any[]): ZoomRoomsClient => ({
+  listRooms: async () => ({ rooms: rows }),
+  getRoom: async (id) => ({ id, name: id.toUpperCase(), issues: [] }),
+  getRoomDevices: async () => ({ devices: ok }),
+});
+const row = (id: string, status: string, health: string) => ({ id, name: id.toUpperCase(), status, health });
+const checks = (...problems: string[][]) => ({ checks: problems.map((p, i) => ({ at: new Date(NOW - (problems.length - i) * 3_600_000).toISOString(), problems: p })) });
+const ROWS = [row("a", "Offline", "Critical"), row("b", "Available", "Warning"), row("c", "Available", "Healthy")];
+
+test("a room with a problem in each of the last 3 saved checks is a repeat problem, with the streak", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: checks(["a"], ["a", "b"], ["a"], ["a", "b"]) });
+  const a = d.rooms.find((r) => r.id === "a")!;
+  assert.equal(a.repeat, 4);
+  assert.match(d.summary, /^- A, location not reported \(id a\): .*; repeat problem: a problem in each of the last 4 saved checks$/m);
+  assert.match(d.summary, /Repeat problems: 1 room had a problem in each of the last 3 or more saved checks \(marked below\)\./);
+  assert.deepEqual(d.history, { checks: 4, note: null });
+});
+
+test("a problem only in the latest saved check is not a repeat problem", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: checks([], [], ["b"]) });
+  assert.equal(d.rooms.find((r) => r.id === "b")!.repeat, undefined);
+  assert.doesNotMatch(d.summary, /repeat problem:/);
+  assert.match(d.summary, /Repeat problems: none of these rooms had a problem in each of the last 3 saved checks\./);
+});
+
+test("a gap in the streak breaks it", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: checks(["b"], ["b"], [], ["b"], ["b"]) });
+  assert.equal(d.rooms.find((r) => r.id === "b")!.repeat, undefined);
+});
+
+test("fewer than 3 saved checks: the history is said to be too short", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: checks(["a"], ["a"]) });
+  assert.ok(d.rooms.every((r) => r.repeat === undefined));
+  assert.match(d.summary, /Repeat problems: not checked; only 2 saved checks; 3 are needed \(what_changed saves one each time it runs\)\./);
+  const none = await diagnoseRooms(account(ROWS), NOW, undefined, { history: { checks: [] } });
+  assert.match(none.summary, /only 0 saved checks; 3 are needed/);
+});
+
+test("saved checks that could not be read are said, never guessed", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: { error: "bad file" } });
+  assert.match(d.summary, /Repeat problems: not checked; the saved checks could not be read \(bad file\)\./);
+});
+
+test("without history asked, diagnose_rooms says nothing about repeats", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW);
+  assert.doesNotMatch(d.summary, /Repeat problems/);
+  assert.equal(d.history, undefined);
+});
+
+test("each saved check records its problem rooms, keeping the last few", async () => {
+  const reading = (ids: [string, string, string][]): Reading => ({
+    rooms: new Map(ids.map(([id, status, health]) => [id, { name: id, status, health }])),
+    details: new Map(),
+    fullList: true,
+    couldNotCheck: [],
+    skippedDetail: [],
+  });
+  let snap = nextSnapshot(reading([["a", "Offline", "Healthy"], ["b", "Available", "Warning"], ["c", "Available", "Healthy"], ["d", "unknown", "unknown"]]), null, "acct", NOW);
+  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), problems: ["a", "b"] }]);
+  assert.ok(isSnapshot(snap));
+  for (let i = 1; i <= HISTORY_KEEP + 2; i++) snap = nextSnapshot(reading([["a", "Offline", "Healthy"]]), snap, "acct", NOW + i * 60_000);
+  assert.equal(snap.history!.length, HISTORY_KEEP);
+  assert.ok(!isSnapshot({ ...snap, history: [{ at: "nope", problems: [] }] }));
+});
+
+test("end to end on the demo: after 3 what_changed runs, diagnose_rooms marks the rooms that stayed broken", async () => {
+  let t = NOW;
+  const store = new MemorySnapshotStore();
+  const server = createServer({ client: new DemoZoomRoomsClient(), source: "demo", cardHtml: null, snapshots: store, account: "demo", now: () => t });
+  const c = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(x), server.connect(y)]);
+  const diag = async () => ((await c.callTool({ name: "diagnose_rooms", arguments: {} })) as any).content[0].text as string;
+  assert.match(await diag(), /Repeat problems: not checked; only 0 saved checks/);
+  for (let i = 0; i < 3; i++) {
+    t += 3_600_000;
+    await c.callTool({ name: "what_changed", arguments: {} });
+  }
+  const text = await diag();
+  assert.match(text, /Repeat problems: \d+ rooms? had a problem in each of the last 3 or more saved checks/);
+  assert.match(text, /repeat problem: a problem in each of the last 3 saved checks/);
+});

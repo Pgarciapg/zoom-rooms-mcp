@@ -5,7 +5,7 @@ import { roomsNeedingAttention } from "./attention.ts";
 import { attentionCard } from "./card-model.ts";
 import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
-import { diagnoseRooms } from "./diagnose-rooms.ts";
+import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
 import { findFreeRoom } from "./free-room.ts";
 import { locationSummary } from "./location-summary.ts";
 import { CARD_HTML } from "./generated/card.ts";
@@ -233,13 +233,24 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "diagnose_rooms",
     {
       title: "Shared causes across Zoom Rooms",
-      description: `Runs diagnose_room on every problem room and looks for causes they share: room computers offline on the same floor (often one switch or power circuit), the same device model failing in several rooms, failing devices of one kind on the same firmware, firmware drift (failing units of one model, as Zoom reports it, on a firmware none of the working units run), or the same kind of problem in several rooms. Shared causes come worst first with one check each, then a short per-room list grouped worst first (something offline, then other faults, then rooms that could not be read), each with what to check first; the other rooms are given as a count. Rooms it could not read are listed apart, and it never reports all clear while something could not be read${note}.`,
+      description: `Runs diagnose_room on every problem room and looks for causes they share: room computers offline on the same floor (often one switch or power circuit), the same device model failing in several rooms, failing devices of one kind on the same firmware, firmware drift (failing units of one model, as Zoom reports it, on a firmware none of the working units run), or the same kind of problem in several rooms. A room that had a problem in each of the last 3 checks what_changed saved is marked a repeat problem (fewer saved checks: said too short). Shared causes come worst first with one check each, then a short per-room list grouped worst first (something offline, then other faults, then rooms that could not be read), each with what to check first; the other rooms are given as a count. Rooms it could not read are listed apart, and it never reports all clear while something could not be read${note}.`,
       inputSchema: {},
       annotations: READ_ONLY,
     },
     inTime(budget, async (_args: unknown, _late, startedAt) => {
       try {
-        const result = await diagnoseRooms(zoomFor(startedAt));
+        // Repeat problems read the checks what_changed saved (12/10); read only, nothing is saved here.
+        let history: CheckHistoryInput;
+        try {
+          if (!accountKey) throw new Error("the Zoom account is not known");
+          store ??= source === "demo" ? new MemorySnapshotStore(await demoBaseline(now())) : new FileSnapshotStore(defaultSnapshotPath(accountKey));
+          const saved = store.load();
+          if (saved && saved.account !== accountKey) throw new Error("the saved checks belong to a different Zoom account");
+          history = { checks: saved?.history ?? [] };
+        } catch (error) {
+          history = { error: error instanceof Error ? error.message : String(error) };
+        }
+        const result = await diagnoseRooms(zoomFor(startedAt), undefined, undefined, { history });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
