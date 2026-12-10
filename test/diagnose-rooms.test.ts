@@ -644,4 +644,7 @@ test("two offline rooms on one building code with floor-only profiles are never 
   const tree = { locations: [{ id: "hq", name: "HQ", type: "building", parent_location_id: "" }] };
   const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok }, { listLocations: async () => tree }), NOW);
   assert.doesNotMatch(d.summary, /2nd Floor|4th Floor/);
+  // The shared outage is still found, titled by the building code's place (Codex review of 0670e7c).
+  assert.equal(d.patterns[0]?.kind, "location-offline");
+  assert.match(d.patterns[0]!.title, /offline on HQ\b/);
 });
