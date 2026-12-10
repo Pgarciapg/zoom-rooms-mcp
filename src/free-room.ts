@@ -32,6 +32,9 @@ export interface FreeRoomAnswer {
   rooms: FreeRoom[];
   /** Free rooms whose seats were not looked up (past the lookup limit). */
   notLookedUp: number;
+  /** With a meeting size no free room fits (12/10): the largest free room with known seats, too small for the group;
+   *  null otherwise. `where` is its Zoom place, or null when Zoom gives the room no location. */
+  largestTooSmall?: { id: string; name: string; seats: number; where: string | null } | null;
   couldNotCheck: string[];
 }
 
@@ -40,7 +43,7 @@ const CALENDAR = "Free here means not in a meeting in Zoom's room list right now
 
 export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: number | null; near?: string | null } = {}): Promise<FreeRoomAnswer> => {
   const attendees = opts.attendees ?? null;
-  const base = { view: "free-rooms" as const, attendees, near: null, rooms: [], notLookedUp: 0 };
+  const base = { view: "free-rooms" as const, attendees, near: null, rooms: [], notLookedUp: 0, largestTooSmall: null };
   const couldNotCheck: string[] = [];
   let rooms: Record<string, unknown>[];
   try {
@@ -215,6 +218,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   // Past the lookup limit only the first rooms by name have seats, so "smallest" and "largest" are of those, said so.
   const ofLooked = rest.length ? ` of the ${looked.length} looked up (the first by name)` : "";
   let head: string;
+  let largestTooSmall: FreeRoomAnswer["largestTooSmall"] = null;
   if (attendees == null) {
     // Rooms Zoom gives no health for are free, not known healthy (Codex review, 11/25).
     const noHealth = free.filter((r) => r.name.includes("(Zoom gives no health)")).length;
@@ -232,8 +236,14 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     if (ok.length) head = `${plural(ok.length, "free room fits", "free rooms fit")} ${people(attendees)}${where}; the smallest that fits${ofLooked} is ${ok[0]!.name} (seats ${ok[0]!.seats}).`;
     else if (!sized.length) head = `No free room${where} could be compared with ${people(attendees)}: none of the ${plural(looked.length, "room", "rooms")} looked up has readable seats.`;
     else {
-      const largest = sized.reduce<FreeRoom | null>((b, r) => (!b || r.seats! > b.seats! ? r : b), null);
-      head = `None of the ${itself ? "other " : ""}free rooms${where} that were looked up seats ${people(attendees)}; the largest${ofLooked} is ${largest!.name} (seats ${largest!.seats}).`;
+      const largest = sized.reduce<FreeRoom | null>((b, r) => (!b || r.seats! > b.seats! ? r : b), null)!;
+      // The fallback (Muse assignment, 12/10): the largest free room with its seats and place, plainly too small.
+      const loc = str(rooms.find((r) => idOf(r) === largest.id)?.location_id);
+      const placeName = loc ? cleanName(await placeNamer.name(loc)) || cleanName(loc) : null;
+      const note = loc ? placeNamer.note([loc]) : null;
+      if (note && !couldNotCheck.includes(note)) couldNotCheck.push(note);
+      largestTooSmall = { id: largest.id, name: largest.name, seats: largest.seats!, where: placeName };
+      head = `None of the ${itself ? "other " : ""}free rooms${where} that were looked up seats ${people(attendees)}; the largest${ofLooked} is ${largest.name} (seats ${largest.seats}, ${placeName ? `in ${placeName}` : "no Zoom location"}), too small for ${people(attendees)}.`;
     }
     if (!ok.length && (noSeats || failed)) {
       const parts = [noSeats && `${plural(noSeats, "room has", "rooms have")} no seats in Zoom`, failed && `${plural(failed, "room's", "rooms'")} seats could not be read`].filter(Boolean).join(" and ");
@@ -244,5 +254,5 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   head = `${itself}${head}`;
   const lines = [head, "", ...rooms_.map((r) => `- ${r.name}${r.name.includes("(Zoom room ") ? "" : ` (Zoom room ${cleanName(r.id)})`}: ${r.text}`), "", CALENDAR];
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
-  return { ...base, near: nearOut, ...placeOut, rooms: rooms_, notLookedUp: rest.length, couldNotCheck, summary: lines.join("\n") };
+  return { ...base, near: nearOut, ...placeOut, rooms: rooms_, notLookedUp: rest.length, largestTooSmall, couldNotCheck, summary: lines.join("\n") };
 };

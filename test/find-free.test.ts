@@ -51,7 +51,7 @@ test("near limits to the same Zoom location; without near, every location", asyn
 
 test("none fits: says so and names the largest; a room with no seats is not compared, never a fit", async () => {
   const a = await findFreeRoom(fake([...ROOMS, room("n", "No Seats", "L4")], SEATS), { attendees: 20, near: "b" });
-  assert.match(a.summary, /^None of the free rooms in the same Zoom location as Board Room that were looked up seats 20 people; the largest is Main Conf \(seats 14\)\. 1 room has no seats in Zoom, so it was not compared\./);
+  assert.match(a.summary, /^None of the free rooms in the same Zoom location as Board Room that were looked up seats 20 people; the largest is Main Conf \(seats 14, in L4\), too small for 20 people\. 1 room has no seats in Zoom, so it was not compared\./);
   assert.equal(a.rooms.find((r) => r.name === "No Seats")!.fit, "not_compared");
 });
 
@@ -104,7 +104,7 @@ test("review: past the lookup cap, smallest and largest are said to be of the ro
   const rooms = Array.from({ length: 12 }, (_, i) => room(`r${i + 1}`, `Room ${String(i + 1).padStart(2, "0")}`));
   const seats: Record<string, number> = Object.fromEntries(rooms.map((r) => [r.id, 4]));
   const none = await findFreeRoom(fake(rooms, { ...seats, r11: 20, r12: 8 }), { attendees: 6 });
-  assert.match(none.summary, /the largest of the 10 looked up \(the first by name\) is Room 01 \(seats 4\)\. 2 more free rooms were not looked up\./);
+  assert.match(none.summary, /the largest of the 10 looked up \(the first by name\) is Room 01 \(seats 4, in L4\), too small for 6 people\. 2 more free rooms were not looked up\./);
   const some = await findFreeRoom(fake(rooms, { ...seats, r1: 10, r12: 6 }), { attendees: 6 });
   assert.match(some.summary, /the smallest that fits of the 10 looked up \(the first by name\) is Room 01/);
   const plain = await findFreeRoom(fake(rooms, seats));
@@ -148,7 +148,7 @@ test("the named room itself, when free, is said first and never listed as nearby
 test("review: with a meeting size, the named room's own seats are checked, and the rest are 'other' rooms", async () => {
   const rooms = [room("b", "Board Room", "L4"), room("h", "Huddle", "L4")];
   const a = await findFreeRoom(fake(rooms, { b: 14, h: 4 }), { attendees: 12, near: "Board Room" });
-  assert.match(a.summary, /^Board Room itself is free and healthy right now \(seats 14, fits 12 people\)\. None of the other free rooms in the same Zoom location as Board Room that were looked up seats 12 people; the largest is Huddle \(seats 4\)\./);
+  assert.match(a.summary, /^Board Room itself is free and healthy right now \(seats 14, fits 12 people\)\. None of the other free rooms in the same Zoom location as Board Room that were looked up seats 12 people; the largest is Huddle \(seats 4, in L4\), too small for 12 people\./);
   const small = await findFreeRoom(fake([room("b", "Board Room", "L4")], { b: 6 }), { attendees: 8, near: "b" });
   assert.match(small.summary, /^Board Room itself is free and healthy right now \(seats 6, too small for 8 people\)\. No other room/);
   const noLoc = await findFreeRoom(fake([room("q", "Lonely", "")]), { near: "Lonely" });
@@ -451,4 +451,34 @@ test("named and nameless id-less free rooms: the named ones are named below, the
   const below = r.summary.split("\n\nCould not check:\n")[1] ?? "";
   assert.match(below, /^- Nook: looks free but has no Zoom id/m, r.summary);
   assert.match(below, /^- A room with no name and no Zoom id looks free/m, r.summary);
+});
+
+// No-fit fallback (Muse assignment, 12/10): when no free room fits, the largest free room is named with its seats and
+// place, plainly too small; a fit is unchanged; nothing free invents no fallback.
+const FIT_TREE = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }, { id: "L4", name: "4th Floor", type: "floor", parent_location_id: "b1" }, { id: "L9", name: "9th Floor", type: "floor", parent_location_id: "b1" }] };
+const withFitTree = (c: ZoomRoomsClient): ZoomRoomsClient => ({ ...c, listLocations: async () => FIT_TREE });
+
+test("no fit: the largest free room is named with seats and place, too small for the group", async () => {
+  const a = await findFreeRoom(withFitTree(fake([room("h", "Huddle", "L4"), room("m", "Main Conf", "L9")], { h: 4, m: 8 })), { attendees: 12 });
+  assert.match(a.summary, /^None of the free rooms that were looked up seats 12 people; the largest is Main Conf \(seats 8, in Building 1, 9th Floor\), too small for 12 people\./);
+  assert.deepEqual(a.largestTooSmall, { id: "m", name: "Main Conf", seats: 8, where: "Building 1, 9th Floor" });
+});
+
+test("exact fit: unchanged, no too-small fallback", async () => {
+  const a = await findFreeRoom(withFitTree(fake([room("h", "Huddle", "L4"), room("m", "Main Conf", "L9")], { h: 4, m: 12 })), { attendees: 12 });
+  assert.match(a.summary, /^1 free room fits 12 people; the smallest that fits is Main Conf \(seats 12\)\./);
+  assert.equal(a.largestTooSmall, null);
+  assert.doesNotMatch(a.summary, /too small for 12 people\./);
+});
+
+test("nothing free: says so, no fallback room", async () => {
+  const a = await findFreeRoom(withFitTree(fake([room("h", "Huddle", "L4", "In Meeting")], { h: 20 })), { attendees: 12 });
+  assert.match(a.summary, /^No room is free and healthy right now/);
+  assert.equal(a.largestTooSmall ?? null, null);
+  assert.doesNotMatch(a.summary, /largest|Huddle/);
+});
+
+test("no fit: a free room with no Zoom location says so", async () => {
+  const a = await findFreeRoom(withFitTree(fake([room("h", "Huddle", "")], { h: 4 })), { attendees: 6 });
+  assert.match(a.summary, /the largest is Huddle \(seats 4, no Zoom location\), too small for 6 people\./);
 });
