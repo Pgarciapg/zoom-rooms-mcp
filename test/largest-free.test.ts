@@ -185,3 +185,11 @@ test("a largest free room beside a room of unknown status says that room could b
   const a = await locationSummary(client);
   assert.match(line(a.summary, "Building 1, 1st Floor"), /Largest free now: Huddle \(seats 4\); 1 room here of unknown status or health could be free and larger\.$/);
 });
+
+// Codex review of 934dd1d (12/10).
+test("a room of unknown status with Warning or Critical health is never said to maybe be free", async () => {
+  const { client } = fake([room("a", "Huddle", "f1"), room("b", "Boardroom", "f1", "Weird", "Critical"), room("c", "Den", "f2", "Weird", "Warning")], { a: 4 });
+  const a = await locationSummary(client);
+  assert.match(line(a.summary, "Building 1, 1st Floor"), /Largest free now: Huddle \(seats 4\)\.$/);
+  assert.match(line(a.summary, "Building 1, 2nd Floor"), /None free now\.$/);
+});

@@ -347,7 +347,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const doubt = gaps || placeGap || treeGap || unsure.has(p.code);
     // Rooms here that might be free and larger: status unknown, or Available with a health word Zoom gives that is not
     // Healthy, Warning or Critical (Codex review of 576054c).
-    const unsureHere = (list: Room[]) => list.filter((r) => r.status === "unknown" || (r.status === "available" && r.health === "other")).length;
+    const unsureHere = (list: Room[]) => list.filter((r) => (r.status === "unknown" || r.status === "available") && r.health !== "warning" && r.health !== "critical" && (r.status === "unknown" || r.health === "other")).length;
     const maybe = unsureHere(byCode.get(p.code) ?? []);
     const read = seatsRead[i]!;
     const failed = read.filter((x) => x.failed);
