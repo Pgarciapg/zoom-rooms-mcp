@@ -343,6 +343,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     ),
   );
   plans.forEach(({ p, free, look, noId, skipped }, i) => {
+    // Rooms may be missing from this place (part of a list unread, loose or moved rooms): no "none free", and a caveat.
+    const doubt = gaps || placeGap || treeGap || unsure.has(p.code);
     const read = seatsRead[i]!;
     const failed = read.filter((x) => x.failed);
     for (const x of failed) failedSeats.push(`${x.f.label} in ${p.name}`);
@@ -350,7 +352,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     p.freeSeatsUnknown = read.length - sized.length + noId;
     p.freeNotLookedUp = skipped;
     if (!free.length) {
-      seatNote.set(p, p.unknownStatus ? " No room known to be free now." : gaps ? " No free room found in what was read." : " None free now.");
+      seatNote.set(p, p.unknownStatus ? " No room known to be free now." : doubt ? " No free room found in what was read." : " None free now.");
       return;
     }
     if (!sized.length) {
@@ -358,19 +360,19 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       const them = (n: number) => (n === 1 ? "it" : "them");
       const noCap = read.length - failed.length;
       const why = [noCap && `Zoom gives no capacity for ${them(noCap)}`, failed.length && `${failed.length === 1 ? "its size" : "their sizes"} could not be read`, noId && `no Zoom id to look ${them(noId)} up`].filter(Boolean);
-      const known = look.length || noId ? ` seats unknown for all (${why.join("; ")})` : " seats not looked up";
+      const known = look.length || noId ? ` seats unknown for ${skipped ? `the ${look.length + noId} checked` : "all"} (${why.join("; ")})` : " seats not looked up";
       seatNote.set(p, ` ${free.length} free now,${known}${skipped && (look.length || noId) ? `; ${plural(skipped, "more free room")} not looked up` : ""}, so no largest is named.`);
       return;
     }
     const top = Math.max(...sized.map((x) => x.seats));
     const best = sized.filter((x) => x.seats === top);
     const lead = best[0]!.f.room;
-    p.largestFree = { id: lead.id, name: lead.name, seats: top, noHealth: lead.health === "none" };
+    p.largestFree = { id: lead.id, name: best[0]!.f.label, seats: top, noHealth: lead.health === "none" };
     const names = best.length > 2 ? `${best[0]!.f.label}, ${best[1]!.f.label} or ${best.length - 2} more` : best.map((x) => x.f.label).join(" or ");
     const health = best.length === 1 && lead.health === "none" ? "; Zoom gives no health for it" : best.some((x) => x.f.room.health === "none") ? "; Zoom gives no health for some" : "";
     const of = skipped ? ` of the first ${look.length} looked up` : p.freeSeatsUnknown ? " with known seats" : "";
-    const extra = [p.freeSeatsUnknown && !skipped && `seats unknown for ${plural(p.freeSeatsUnknown, "other free room")}`, skipped && `${plural(skipped, "more free room")} not looked up`].filter(Boolean);
-    seatNote.set(p, ` Largest free now${of}: ${names} (seats ${top}${best.length > 1 ? " each" : ""}${health})${extra.length ? `; ${extra.join("; ")}` : ""}${gaps ? " (in what was read)" : ""}.`);
+    const extra = [p.freeSeatsUnknown && `seats unknown for ${plural(p.freeSeatsUnknown, "other free room")}`, skipped && `${plural(skipped, "more free room")} not looked up`].filter(Boolean);
+    seatNote.set(p, ` Largest free now${of}: ${names} (seats ${top}${best.length > 1 ? " each" : ""}${health})${extra.length ? `; ${extra.join("; ")}` : ""}${gaps ? " (in what was read)" : doubt ? " (some rooms may be missing here, see below)" : ""}.`);
   });
   if (failedSeats.length)
     couldNotCheck.push(`Seats: ${failedSeats.length === 1 ? "1 free room's size" : `${failedSeats.length} free rooms' sizes`} could not be read (${failedSeats.slice(0, 5).join("; ")}${failedSeats.length > 5 ? "; ..." : ""}), so a larger free room may be missed.`);

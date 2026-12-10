@@ -138,3 +138,37 @@ test("a room Zoom lists twice, once busy, is not free", async () => {
   assert.deepEqual(reads, []);
   assert.match(line(a.summary, "Building 1, 1st Floor"), /None free now\.$/);
 });
+
+// Sonnet review of 70413ec (12/10).
+test("a place with a loose free room that may be in it never says none free", async () => {
+  const { client } = fake([room("a", "A", "f1", "In Meeting"), room("z", "Z", "")]);
+  const a = await locationSummary(client, { place: "1st Floor" });
+  assert.match(line(a.summary, "Building 1, 1st Floor"), /No free room found in what was read\.$/);
+});
+
+test("past the lookup limit, looked-up rooms with unknown seats are still said", async () => {
+  const rooms = Array.from({ length: 12 }, (_, i) => room(`r${String(i).padStart(2, "0")}`, `Room ${String(i).padStart(2, "0")}`, "f1"));
+  const seats = Object.fromEntries(rooms.slice(1).map((r, i) => [r.id, i + 1]));
+  const { client } = fake(rooms, seats);
+  const a = await locationSummary(client);
+  assert.match(line(a.summary, "Building 1, 1st Floor"), /Largest free now of the first 10 looked up: Room 09 \(seats 9\); seats unknown for 1 other free room; 2 more free rooms not looked up\.$/);
+});
+
+test("all looked-up seats unknown with more past the limit never says unknown for all", async () => {
+  const rooms = Array.from({ length: 12 }, (_, i) => room(`r${String(i).padStart(2, "0")}`, `Room ${String(i).padStart(2, "0")}`, "f1"));
+  const { client } = fake(rooms);
+  const a = await locationSummary(client);
+  assert.match(line(a.summary, "Building 1, 1st Floor"), /12 free now, seats unknown for the 10 checked \(Zoom gives no capacity for them\); 2 more free rooms not looked up, so no largest is named\.$/);
+});
+
+test("a largest free room in a place that may be missing rooms carries a caveat", async () => {
+  const { client } = fake([room("a", "A", "f1"), room("z", "Z", "")], { a: 6 });
+  const a = await locationSummary(client, { place: "1st Floor" });
+  assert.match(line(a.summary, "Building 1, 1st Floor"), /Largest free now: A \(seats 6\) \(some rooms may be missing here, see below\)\.$/);
+});
+
+test("the structured largest free room carries the label that tells twins apart", async () => {
+  const { client } = fake([room("a", "Lab", "f1"), room("b", "Lab", "f1")], { a: 4, b: 8 });
+  const a = await locationSummary(client);
+  assert.equal(a.places[0]!.largestFree!.name, "Lab (Zoom room b)");
+});
