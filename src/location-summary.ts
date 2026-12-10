@@ -6,6 +6,7 @@
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, readCapacity } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
+import { REPEAT_MIN, type CheckHistoryInput } from "./diagnose-rooms.ts";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -72,6 +73,9 @@ export interface PlaceSummary {
   freeSeatsUnknown: number;
   /** Free rooms past the lookup limit, whose seats were not read. */
   freeNotLookedUp: number;
+  /** Problem rooms here with a problem in each of the last REPEAT_MIN or more saved checks (12/10); absent when the
+   *  saved history could not be read or is too short. */
+  repeatProblems?: number;
 }
 
 export interface LocationSummaryAnswer {
@@ -91,7 +95,7 @@ interface Room {
   healthText: string;
 }
 
-export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null } = {}): Promise<LocationSummaryAnswer> => {
+export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null; history?: CheckHistoryInput } = {}): Promise<LocationSummaryAnswer> => {
   const couldNotCheck: string[] = [];
   let rows: Record<string, unknown>[];
   let partial = false;
@@ -381,6 +385,31 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   if (failedSeats.length)
     couldNotCheck.push(`Seats: ${failedSeats.length === 1 ? "1 free room's size" : `${failedSeats.length} free rooms' sizes`} could not be read (${failedSeats.slice(0, 5).join("; ")}${failedSeats.length > 5 ? "; ..." : ""}), so a larger free room may be missed.`);
 
+  // Repeat problems per place (Muse assignment, 12/10): the same saved checks and rule as diagnose_rooms (a room in
+  // each of the last REPEAT_MIN or more, never bridged). Too short or unreadable: no count is claimed.
+  let repeatNote: string | null = null;
+  const H = opts.history;
+  if (H && "error" in H) repeatNote = `Repeat problems: not counted; the saved checks could not be read (${H.error}).`;
+  else if (H && H.checks.length < REPEAT_MIN) repeatNote = `Repeat problems: not counted; only ${plural(H.checks.length, "saved check")}, ${REPEAT_MIN} are needed (each what_changed run that saves adds one).`;
+  else if (H) {
+    const streak = (id: string) => {
+      let n = 0;
+      for (let i = H.checks.length - 1; i >= 0 && id && H.checks[i]!.problems.includes(id); i--) n++;
+      return n;
+    };
+    for (const p of places) p.repeatProblems = p.problems.filter((x) => streak(x.id) >= REPEAT_MIN).length;
+  }
+  const repeatWords = (p: PlaceSummary) => {
+    if (p.repeatProblems === undefined || !p.problems.length) return "";
+    // A room with no Zoom id is never in the saved checks, so it is never called a one-off.
+    const known = p.problems.filter((x) => x.id).length;
+    const noId = p.problems.length - known;
+    const skip = noId ? ` (${plural(noId, "problem room")} with no Zoom id not counted)` : "";
+    if (p.repeatProblems) return ` Repeat problems: ${p.repeatProblems} of ${plural(known, "problem room")} (a problem in each of the last ${REPEAT_MIN} or more saved checks)${skip}.`;
+    if (!known) return "";
+    return ` ${known === 1 ? "Its problem room is a one-off" : `All ${known} problem rooms are one-offs`} (not in each of the last ${REPEAT_MIN} saved checks)${skip}.`;
+  };
+
   const total = (k: keyof Pick<PlaceSummary, "rooms" | "inMeeting" | "available" | "offline" | "unknownStatus" | "noHealth">) => places.reduce((s, p) => s + p[k], 0);
   const counts = (p: { inMeeting: number; available: number; offline: number; unknownStatus: number }) =>
     [p.inMeeting && `${p.inMeeting} in a meeting`, p.available && `${p.available} available`, p.offline && `${p.offline} offline`, p.unknownStatus && `${p.unknownStatus} status unknown`].filter(Boolean).join(", ");
@@ -422,9 +451,10 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const more = p.problems.length > shown.length ? ` and ${p.problems.length - shown.length} more` : "";
     // "No problems" only when the whole list was read and every room here has a known status and health (Sonnet review, 12/3).
     const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || placeGap || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
-    return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}${seatNote.get(p) ?? ""}`;
+    return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`;
   });
   const out = [head, "", ...lines];
+  if (repeatNote && troubled.length) out.push("", repeatNote);
   if (couldNotCheck.length) out.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
   return { summary: out.join("\n"), view: "locations", places, couldNotCheck };
 };

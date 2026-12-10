@@ -180,6 +180,19 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     }),
   );
 
+  // Repeat problems read the checks what_changed saved (12/10); read only, nothing is saved here.
+  async function savedHistory(): Promise<CheckHistoryInput> {
+    try {
+      if (!accountKey) throw new Error("the Zoom account is not known");
+      store ??= source === "demo" ? new MemorySnapshotStore(await demoBaseline(now())) : new FileSnapshotStore(defaultSnapshotPath(accountKey));
+      const saved = store.load();
+      if (saved && saved.account !== accountKey) throw new Error("the saved checks belong to a different Zoom account");
+      return { checks: saved?.history ?? [] };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
   async function whatChanged(save: boolean, late: () => boolean, deadline: number) {
       try {
         const t = now();
@@ -239,17 +252,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     },
     inTime(budget, async (_args: unknown, _late, startedAt) => {
       try {
-        // Repeat problems read the checks what_changed saved (12/10); read only, nothing is saved here.
-        let history: CheckHistoryInput;
-        try {
-          if (!accountKey) throw new Error("the Zoom account is not known");
-          store ??= source === "demo" ? new MemorySnapshotStore(await demoBaseline(now())) : new FileSnapshotStore(defaultSnapshotPath(accountKey));
-          const saved = store.load();
-          if (saved && saved.account !== accountKey) throw new Error("the saved checks belong to a different Zoom account");
-          history = { checks: saved?.history ?? [] };
-        } catch (error) {
-          history = { error: error instanceof Error ? error.message : String(error) };
-        }
+        const history = await savedHistory();
         const result = await diagnoseRooms(zoomFor(startedAt), now(), undefined, { history });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
@@ -304,7 +307,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "rooms_by_location",
     {
       title: "Zoom Rooms by building and floor",
-      description: `How the rooms in each Zoom location (building, floor) are doing, in one answer: per place, how many rooms, how many are in a meeting, available, offline or of unknown status, which rooms have problems (offline, or Critical or Warning health), and the largest room free right now with its seats (from each free room's Zoom profile, up to 10 per place and 40 in all, worst place first; past that a place says its seats were not looked up; unknown seats are said as unknown, and a place with nothing free says none free), worst place first. Reads Zoom's room list, location names and free rooms' profiles, never devices. Rooms with no Zoom location are grouped apart. Pass place (a building, floor or campus by its Zoom location name or code) to see only the floors under it. It never says "no problems" while part of the list could not be read or Zoom gives no health for some rooms${note}.`,
+      description: `How the rooms in each Zoom location (building, floor) are doing, in one answer: per place, how many rooms, how many are in a meeting, available, offline or of unknown status, which rooms have problems (offline, or Critical or Warning health), how many problem rooms are repeat problems (a problem in each of the last 3 checks what_changed saved), and the largest room free right now with its seats (from each free room's Zoom profile, up to 10 per place and 40 in all, worst place first; past that a place says its seats were not looked up; unknown seats are said as unknown, and a place with nothing free says none free), worst place first. Reads Zoom's room list, location names and free rooms' profiles, never devices. Rooms with no Zoom location are grouped apart. Pass place (a building, floor or campus by its Zoom location name or code) to see only the floors under it. It never says "no problems" while part of the list could not be read or Zoom gives no health for some rooms${note}.`,
       inputSchema: {
         place: z.string().min(1).max(200).optional().describe('Only this place and the floors under it, by its Zoom location name or code, like "Building 1"'),
       },
@@ -312,7 +315,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     },
     inTime(budget, async ({ place }: { place?: string }, _late, startedAt) => {
       try {
-        const result = await locationSummary(zoomFor(startedAt), { place });
+        const result = await locationSummary(zoomFor(startedAt), { place, history: await savedHistory() });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
