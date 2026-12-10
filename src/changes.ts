@@ -89,7 +89,8 @@ export interface Snapshot {
 export interface SavedCheck {
   at: string;
   problems: string[];
-  /** False when the room list was only partly read: such a check never counts toward a streak (Sonnet review of ade8a05). */
+  /** False when the room list was only partly read. It still counts toward a streak: a room it lists with a problem
+   *  keeps the streak, and a room it does not list ends it (never bridged; Codex review of 2b58038). */
   full?: boolean;
   /** The kind of each problem room's problem (saved since 12/10 midmorning): offline first, else its health. */
   kinds?: Record<string, ProblemKind>;
@@ -741,7 +742,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const stillFaulty =
       (!!faultsNow && (Object.keys(faultsNow.down).length > 0 || faultsNow.issues.length > 0)) ||
       ((hadDown || hadIssues) && !faultsNow) ||
-      (hadIssues && faultsNow?.issuesRead === false);
+      (hadIssues && faultsNow?.issuesRead === false) ||
+      // A device that was down must be listed again (and not down) to count as cleared (Codex review of 31c90c2).
+      (hadDown && !!faultsNow && Object.keys(before.detail!.down).some((k) => !(faultsNow.seen ?? []).includes(k)));
     if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && !stillFaulty && previous.history) {
       const h = previous.history;
       let n = 0;

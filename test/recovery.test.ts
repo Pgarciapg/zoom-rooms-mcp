@@ -94,3 +94,14 @@ test("saved faults not read again this time block the recovery", () => {
   cleared.details.set("a", { issues: [], down: {}, issuesRead: true });
   assert.ok(compare(cleared, issue, NOW).changes.some((c) => c.text.startsWith("Recovered")));
 });
+
+// Codex review of 31c90c2 (12/10).
+test("a down device missing from this check's device list blocks the recovery", () => {
+  const camera = withDetail(OFF, { issues: [], down: { "Camera (Camera)": "Disconnected" } });
+  const gone = reading("Available", "Healthy");
+  gone.details.set("a", { issues: [], down: {}, seen: [] });
+  assert.ok(!compare(gone, camera, NOW).changes.some((c) => c.text.startsWith("Recovered")));
+  const back = reading("Available", "Healthy");
+  back.details.set("a", { issues: [], down: {}, seen: ["Camera (Camera)"] });
+  assert.ok(compare(back, camera, NOW).changes.some((c) => c.text.startsWith("Recovered")));
+});
