@@ -997,8 +997,8 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     // Kept from the first empty read, so the confirming read is the next one with no rooms.
     ...(reading.emptyList && !reading.fullList ? { emptyListAt: reading.emptyHeldAt ?? at } : {}),
     rooms,
-    // This check's problem rooms, read this time, with a status or health Zoom left out carried as the saved rooms carry
-    // it (Sonnet review of ade8a05). A partly read list is marked, and never counts toward a streak.
-    history: [...(previous?.history ?? []), { at, full: reading.fullList && !reading.emptyList, problems: [...reading.rooms.keys()].filter((id) => listProblem(rooms[id]!.list)).sort() }].slice(-HISTORY_KEEP),
+    // This check's problem rooms, only from what Zoom said this time: a status or health it left out is never a strike,
+    // so no streak is made up (Codex review of 753fcc0; a missed streak beats a false one). A partly read list is marked.
+    history: [...(previous?.history ?? []), { at, full: reading.fullList && !reading.emptyList, problems: [...reading.rooms].filter(([, f]) => listProblem(f)).map(([id]) => id).sort() }].slice(-HISTORY_KEEP),
   };
 };

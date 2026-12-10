@@ -92,7 +92,9 @@ test("end to end on the demo: after 3 what_changed runs, diagnose_rooms marks th
   }
   const text = await diag();
   assert.match(text, /Repeat problems: \d+ rooms? had a problem in each of the last 3 or more saved checks/);
-  assert.match(text, /repeat problem: a problem in each of the last 3 saved checks/);
+  // Ages from the server's clock (3 h, 2 h and 1 h before its "now"), never the wall clock (Codex review of 753fcc0).
+  t += 3_600_000;
+  assert.match(await diag(), /repeat problem: a problem in each of the last 3 saved checks \(from about 3 h ago to about 1 h ago\)/);
 });
 
 // Sonnet review of ade8a05 (12/10).
@@ -109,9 +111,16 @@ test("a partly read check without the room ends the streak; it is never bridged"
   assert.equal(d.rooms.find((r) => r.id === "a")!.repeat, undefined);
 });
 
-test("a status Zoom left out keeps the saved status in the history", async () => {
+test("a status Zoom left out is never a strike", async () => {
   const reading = (status: string): Reading => ({ rooms: new Map([["a", { name: "a", status, health: "unknown" }]]), details: new Map(), fullList: true, couldNotCheck: [], skippedDetail: [] });
   let snap = nextSnapshot(reading("Offline"), null, "acct", NOW);
   snap = nextSnapshot(reading("unknown"), snap, "acct", NOW + 60_000);
-  assert.deepEqual(snap.history!.map((c) => c.problems), [["a"], ["a"]]);
+  assert.deepEqual(snap.history!.map((c) => c.problems), [["a"], []]);
+});
+
+test("a partly read check that lists the room with its problem keeps the streak", async () => {
+  const h = checks(["a"], ["a"], ["a"]);
+  h.checks[1] = { ...h.checks[1]!, full: false } as any;
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: h });
+  assert.equal(d.rooms.find((r) => r.id === "a")!.repeat, 3);
 });
