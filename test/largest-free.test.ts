@@ -72,7 +72,7 @@ test("a free room with unknown seats beside a sized one is said, never hidden", 
 });
 
 test("rooms that are Available but Warning or Critical are not free", async () => {
-  const { client, reads } = fake([room("a", "Big", "f1", "Available", "Warning"), room("b", "Small", "f1")], { a: 20, b: 4 });
+  const { client, reads } = fake([room("a", "Big", "f1", "Available", "Warning"), room("c", "Huge", "f1", "Available", "Critical"), room("b", "Small", "f1")], { a: 20, b: 4, c: 30 });
   const a = await locationSummary(client);
   assert.match(line(a.summary, "Building 1, 1st Floor"), /Largest free now: Small \(seats 4\)\.$/);
   assert.deepEqual(reads, ["b"]);
@@ -171,4 +171,17 @@ test("the structured largest free room carries the label that tells twins apart"
   const { client } = fake([room("a", "Lab", "f1"), room("b", "Lab", "f1")], { a: 4, b: 8 });
   const a = await locationSummary(client);
   assert.equal(a.places[0]!.largestFree!.name, "Lab (Zoom room b)");
+});
+
+// Codex review of 576054c (12/10).
+test("an Available room with an unknown health word is never read as none free", async () => {
+  const { client } = fake([room("a", "A", "f1", "Available", "Unknown")]);
+  const a = await locationSummary(client);
+  assert.match(line(a.summary, "Building 1, 1st Floor"), /No room known to be free now\.$/);
+});
+
+test("a largest free room beside a room of unknown status says that room could be larger", async () => {
+  const { client } = fake([room("a", "Huddle", "f1"), room("b", "Boardroom", "f1", "Weird")], { a: 4, b: 20 });
+  const a = await locationSummary(client);
+  assert.match(line(a.summary, "Building 1, 1st Floor"), /Largest free now: Huddle \(seats 4\); 1 room here of unknown status or health could be free and larger\.$/);
 });

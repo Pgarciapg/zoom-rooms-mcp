@@ -345,6 +345,10 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   plans.forEach(({ p, free, look, noId, skipped }, i) => {
     // Rooms may be missing from this place (part of a list unread, loose or moved rooms): no "none free", and a caveat.
     const doubt = gaps || placeGap || treeGap || unsure.has(p.code);
+    // Rooms here that might be free and larger: status unknown, or Available with a health word Zoom gives that is not
+    // Healthy, Warning or Critical (Codex review of 576054c).
+    const unsureHere = (list: Room[]) => list.filter((r) => r.status === "unknown" || (r.status === "available" && r.health === "other")).length;
+    const maybe = unsureHere(byCode.get(p.code) ?? []);
     const read = seatsRead[i]!;
     const failed = read.filter((x) => x.failed);
     for (const x of failed) failedSeats.push(`${x.f.label} in ${p.name}`);
@@ -352,7 +356,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     p.freeSeatsUnknown = read.length - sized.length + noId;
     p.freeNotLookedUp = skipped;
     if (!free.length) {
-      seatNote.set(p, p.unknownStatus ? " No room known to be free now." : doubt ? " No free room found in what was read." : " None free now.");
+      seatNote.set(p, maybe ? " No room known to be free now." : doubt ? " No free room found in what was read." : " None free now.");
       return;
     }
     if (!sized.length) {
@@ -372,7 +376,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const health = best.length === 1 && lead.health === "none" ? "; Zoom gives no health for it" : best.some((x) => x.f.room.health === "none") ? "; Zoom gives no health for some" : "";
     const of = skipped ? ` of the first ${look.length} looked up` : p.freeSeatsUnknown ? " with known seats" : "";
     const extra = [p.freeSeatsUnknown && `seats unknown for ${plural(p.freeSeatsUnknown, "other free room")}`, skipped && `${plural(skipped, "more free room")} not looked up`].filter(Boolean);
-    seatNote.set(p, ` Largest free now${of}: ${names} (seats ${top}${best.length > 1 ? " each" : ""}${health})${extra.length ? `; ${extra.join("; ")}` : ""}${gaps ? " (in what was read)" : doubt ? " (some rooms may be missing here, see below)" : ""}.`);
+    seatNote.set(p, ` Largest free now${of}: ${names} (seats ${top}${best.length > 1 ? " each" : ""}${health})${extra.length ? `; ${extra.join("; ")}` : ""}${gaps ? " (in what was read)" : doubt ? " (some rooms may be missing here, see below)" : ""}${maybe ? `; ${plural(maybe, "room")} here of unknown status or health could be free and larger` : ""}.`);
   });
   if (failedSeats.length)
     couldNotCheck.push(`Seats: ${failedSeats.length === 1 ? "1 free room's size" : `${failedSeats.length} free rooms' sizes`} could not be read (${failedSeats.slice(0, 5).join("; ")}${failedSeats.length > 5 ? "; ..." : ""}), so a larger free room may be missed.`);
