@@ -178,3 +178,15 @@ test("the history line says when the newest saved check ran, so an old save is n
   assert.match(d.summary, /Repeat problems: not checked; only 1 saved check; .* The newest saved check ran about 5 days ago\./);
   assert.match(d.summary, /^- A, .*; a problem in the last saved check \(first seen about 5 days ago\)$/m);
 });
+
+// Codex review of d4da94a (12/10).
+test("a long-running warning never outranks a critical fault in the same group", async () => {
+  const rows = [row("w", "Available", "Warning"), row("c", "Available", "Critical")];
+  const client: ZoomRoomsClient = {
+    listRooms: async () => ({ rooms: rows }),
+    getRoom: async (id) => ({ id, name: id.toUpperCase(), issues: [{ issue: "Controller high CPU (92%)", severity: id === "c" ? "critical" : "warning" }] }),
+    getRoomDevices: async () => ({ devices: ok }),
+  };
+  const d = await diagnoseRooms(client, NOW, undefined, { history: checks(["w"], ["w"], ["w"]) });
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.triage, r.level]), [["c", "faulted", "critical"], ["w", "faulted", "warning"]]);
+});
