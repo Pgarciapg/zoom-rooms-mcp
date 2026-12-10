@@ -438,6 +438,11 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     const code = str(r.location_id);
     const listed = code ? flat((await places.lookup(code)).text || code) : "";
     const own = flat(d.room?.where ?? "");
+    // One place inside the other (a code for the whole building, a profile with the building only) agrees: the more
+    // exact one is shown (Codex review of 3b3df9f).
+    const within = (inner: string, outer: string) => inner.toLowerCase().startsWith(`${outer.toLowerCase()},`);
+    if (own && listed && within(own, listed)) return own;
+    if (own && listed && within(listed, own)) return listed;
     if (own && listed && own.toLowerCase() !== listed.toLowerCase()) return `${own} (the room list says ${listed})`;
     return own || listed || null;
   };

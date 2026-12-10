@@ -625,3 +625,13 @@ test("triage: a building or floor alone is said as partial, a list place that di
   assert.match(d.summary, /^- C, Building 1, 4th Floor \(the room list says Building 1, 2nd Floor\) \(id c\): /m);
   assert.match(d.summary, /^- D Fake: line, Building 1, 3rd Floor \(id d\): /m);
 });
+
+// Codex review of 3b3df9f (12/10).
+test("triage: a room-list code for the whole building agrees with the profile's floor; a floor-only profile keeps its floor", async () => {
+  const rows = [{ ...row("a", "Offline", "Critical"), location_id: "b1" }, { ...row("b", "Offline", "Critical"), location_id: "b1" }];
+  const details = { a: detail("a", { location: floor4 }), b: detail("b", { location: { floor: "4th Floor" }, location_id: "b1" }) };
+  const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }] };
+  const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok }, { listLocations: async () => tree }), NOW);
+  assert.match(d.summary, /^- A, Building 1, 4th Floor \(id a\): /m);
+  assert.match(d.summary, /^- B, Building 1, 4th Floor \(id b\): /m);
+});
