@@ -627,11 +627,21 @@ test("triage: a building or floor alone is said as partial, a list place that di
 });
 
 // Codex review of 3b3df9f (12/10).
-test("triage: a room-list code for the whole building agrees with the profile's floor; a floor-only profile keeps its floor", async () => {
+test("triage: a room-list code for the whole building agrees with the profile's floor; a floor-only profile shows the code's place", async () => {
   const rows = [{ ...row("a", "Offline", "Critical"), location_id: "b1" }, { ...row("b", "Offline", "Critical"), location_id: "b1" }];
   const details = { a: detail("a", { location: floor4 }), b: detail("b", { location: { floor: "4th Floor" }, location_id: "b1" }) };
   const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }] };
   const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok }, { listLocations: async () => tree }), NOW);
   assert.match(d.summary, /^- A, Building 1, 4th Floor \(id a\): /m);
-  assert.match(d.summary, /^- B, Building 1, 4th Floor \(id b\): /m);
+  // A floor-only profile under a building code shows the code's place, never a floor that could merge two rooms' titles.
+  assert.match(d.summary, /^- B, Building 1 \(id b\): /m);
+});
+
+// Codex review of d9179bd (12/10).
+test("two offline rooms on one building code with floor-only profiles are never titled as one floor", async () => {
+  const rows = [{ ...row("a", "Offline", "Critical"), location_id: "hq" }, { ...row("b", "Offline", "Critical"), location_id: "hq" }];
+  const details = { a: detail("a", { location: { floor: "2nd Floor" }, location_id: "hq" }), b: detail("b", { location: { floor: "4th Floor" }, location_id: "hq" }) };
+  const tree = { locations: [{ id: "hq", name: "HQ", type: "building", parent_location_id: "" }] };
+  const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok }, { listLocations: async () => tree }), NOW);
+  assert.doesNotMatch(d.summary, /2nd Floor|4th Floor/);
 });

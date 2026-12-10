@@ -224,9 +224,8 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
     else {
       const label = await places.lookup(locId);
       room.where = label.text;
-      // A profile floor with no building, under a code that names more than that floor: the floor is kept (Codex review
-      // of 3b3df9f). Shown only; the group key stays the code.
-      if (floorName && !building && label.text && !label.text.toLowerCase().includes(floorName.toLowerCase())) room.where = `${label.text}, ${floorName}`;
+      // A floor-only profile under a code stays the code's place: appending the floor made two rooms on one building
+      // code read as one floor in an outage title (Codex review of d9179bd). Settle with real Zoom profiles.
       // Only this room's own place: a namer shared across rooms keeps the call-wide note for diagnose_rooms.
       if (label.issue) placeNote = places.note([locId]);
     }
