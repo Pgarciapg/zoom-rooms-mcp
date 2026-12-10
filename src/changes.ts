@@ -730,10 +730,18 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // RECOVERY_MIN or more, that the room list now shows up and with no problem. Strict: its status must be read and up,
     // and its health read as Healthy (or not given, when the saved health was no problem either). A shorter problem
     // keeps the plain lines above; a room still showing a problem gets none.
-    const healthOk = /^healthy$/i.test(now_.health.trim()) || (unk(now_.health) && !/^(warning|critical)$/i.test(was.health.trim()));
+    // Health read as Healthy this time; a health Zoom left out is never a recovery (Codex review of 2437ea0).
+    const healthOk = /^healthy$/i.test(now_.health.trim());
     // Never while this check read a device down or an open issue in the room (Sonnet review of 3a1498e).
     const faultsNow = reading.details.get(id);
-    const stillFaulty = !!faultsNow && (Object.keys(faultsNow.down).length > 0 || faultsNow.issues.length > 0);
+    // Faults the last saved reading had must be read again as cleared: devices read this time, and issues too when
+    // there were open issues (Codex review of 2437ea0).
+    const hadDown = !!before.detail && Object.keys(before.detail.down).length > 0;
+    const hadIssues = !!before.detail && before.detail.issues.length > 0;
+    const stillFaulty =
+      (!!faultsNow && (Object.keys(faultsNow.down).length > 0 || faultsNow.issues.length > 0)) ||
+      ((hadDown || hadIssues) && !faultsNow) ||
+      (hadIssues && faultsNow?.issuesRead === false);
     if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && !stillFaulty && previous.history) {
       const h = previous.history;
       let n = 0;

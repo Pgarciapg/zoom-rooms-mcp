@@ -65,3 +65,32 @@ test("saved times later than now are said once, plainly", () => {
   const line = out.find((t) => t.startsWith("Recovered"))!;
   assert.equal(line, "Recovered: the room list showed a problem in each of the last 3 saved checks; their saved times are later than now, so this computer's clock may have changed; it now shows none.");
 });
+
+// Codex review of 2437ea0 (12/10).
+test("health not given now is never a recovery, even after offline-only checks", () => {
+  const prev = saved(["Offline", "Healthy"], ["Offline", "Healthy"], ["Offline", "Healthy"]);
+  assert.ok(!lines(prev, "Available", "unknown").some((t) => t.startsWith("Recovered")));
+});
+
+const withDetail = (steps: [string, string][], detail: { issues: string[]; down: Record<string, string> }): Snapshot => {
+  let snap: Snapshot | null = null;
+  steps.forEach(([st, h], i) => {
+    const r = reading(st, h);
+    r.details.set("a", detail);
+    snap = nextSnapshot(r, snap, "acct", NOW - (steps.length - i) * H);
+  });
+  return snap!;
+};
+const OFF: [string, string][] = [["Offline", "Critical"], ["Offline", "Critical"], ["Offline", "Critical"]];
+
+test("saved faults not read again this time block the recovery", () => {
+  const camera = withDetail(OFF, { issues: [], down: { "Camera (Camera)": "Disconnected" } });
+  assert.ok(!lines(camera, "Available", "Healthy").some((t) => t.startsWith("Recovered")));
+  const issue = withDetail(OFF, { issues: ["camera not detected"], down: {} });
+  const r = reading("Available", "Healthy");
+  r.details.set("a", { issues: [], down: {}, issuesRead: false });
+  assert.ok(!compare(r, issue, NOW).changes.some((c) => c.text.startsWith("Recovered")));
+  const cleared = reading("Available", "Healthy");
+  cleared.details.set("a", { issues: [], down: {}, issuesRead: true });
+  assert.ok(compare(cleared, issue, NOW).changes.some((c) => c.text.startsWith("Recovered")));
+});
