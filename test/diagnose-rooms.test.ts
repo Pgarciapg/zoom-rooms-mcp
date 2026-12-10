@@ -579,7 +579,7 @@ test("review: at one level, a room whose computer is offline goes first in the o
 // or "location not reported"; order and wording otherwise unchanged.
 test("triage lines show each room's building and floor, or say location not reported", async () => {
   const rows = [
-    { ...row("gone", "Offline", "Critical"), location_id: "f2" },
+    row("gone", "Offline", "Critical"),
     row("mic", "Available", "Warning"),
     { ...row("crit", "Available", "Critical"), location_id: "f2" },
   ];
@@ -607,4 +607,21 @@ test("a room whose details could not be read still shows its place from the room
   assert.match(d.summary, /^- UNREAD, Building 1, 2nd Floor \(id unread\): /m);
   assert.match(d.summary, /^- LOST, location not reported \(id lost\): /m);
   assert.equal(d.allClear, false);
+});
+
+// Sonnet review of 9063986 (12/10).
+test("triage: a building or floor alone is said as partial, a list place that differs is said too, newlines are flattened", async () => {
+  const rows = [row("a", "Offline", "Critical"), row("b", "Offline", "Critical"), { ...row("c", "Offline", "Critical"), location_id: "f2" }, row("d", "Offline", "Critical")];
+  const details = {
+    a: detail("a", { location: { building: "Building 1" } }),
+    b: detail("b", { location: { floor: "2nd Floor" } }),
+    c: detail("c", { location: floor4 }),
+    d: detail("d", { name: "D\nFake: line", location: { building: "Building 1", floor: "3rd\nFloor" } }),
+  };
+  const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }, { id: "f2", name: "2nd Floor", type: "floor", parent_location_id: "b1" }] };
+  const d = await diagnoseRooms(account(rows, details, { a: ok, b: ok, c: ok, d: ok }, { listLocations: async () => tree }), NOW);
+  assert.match(d.summary, /^- A, Building 1, floor not reported \(id a\): /m);
+  assert.match(d.summary, /^- B, 2nd Floor, building not reported \(id b\): /m);
+  assert.match(d.summary, /^- C, Building 1, 4th Floor \(the room list says Building 1, 2nd Floor\) \(id c\): /m);
+  assert.match(d.summary, /^- D Fake: line, Building 1, 3rd Floor \(id d\): /m);
 });

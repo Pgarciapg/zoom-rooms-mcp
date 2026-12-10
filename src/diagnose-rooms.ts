@@ -431,10 +431,15 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
 
   // A room's place (Muse assignment, 12/10): its profile's building and floor when read, else the room list's location
   // code named from Zoom's location list (shared namer), else null. Never a guess.
+  // Control characters out but never cut (a cut place could read as another); a profile place that differs from the
+  // room list's place says both (Sonnet review of 9063986).
+  const flat = (t: string) => t.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
   const whereOf = async (d: (typeof diagnoses)[number], r: any): Promise<string | null> => {
-    if (d.room?.where) return d.room.where;
     const code = str(r.location_id);
-    return code ? (await places.lookup(code)).text || code : null;
+    const listed = code ? flat((await places.lookup(code)).text || code) : "";
+    const own = flat(d.room?.where ?? "");
+    if (own && listed && own.toLowerCase() !== listed.toLowerCase()) return `${own} (the room list says ${listed})`;
+    return own || listed || null;
   };
   const wheres = await Promise.all(diagnoses.map((d, i) => whereOf(d, problems[i]!.r)));
   // After every place lookup, so a code named only for a triage line is covered too.
@@ -525,7 +530,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     let group: RoomRow["triage"] | null = null;
     for (const row of rows) {
       if (row.triage !== group) lines.push(HEAD[(group = row.triage)]);
-      lines.push(`- ${row.name}, ${row.where ?? "location not reported"} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}`);
+      lines.push(`- ${flat(row.name)}, ${row.where ?? "location not reported"} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}`);
     }
     // Healthy rooms as a count, not a list (Muse, 12/9): rooms Zoom reports no problem for, minus those it could not class.
     // Rooms that could not be fully read (a failed probe, no alerts list) are named under "Could not check", never counted

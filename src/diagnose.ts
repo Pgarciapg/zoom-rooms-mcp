@@ -227,7 +227,8 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
       // Only this room's own place: a namer shared across rooms keeps the call-wide note for diagnose_rooms.
       if (label.issue) placeNote = places.note([locId]);
     }
-  } else room.where = [building, floorName].filter(Boolean).join(", ") || null;
+  // Only one of building and floor: said as partial, never read as a full place (Sonnet review of 9063986).
+  } else room.where = building ? `${building}, floor not reported` : floorName ? `${floorName}, building not reported` : null;
   const offline = room.status.toLowerCase() === "offline";
   if (!offline && !UP_STATUS.test(room.status)) couldNotCheck.push(`Status: "${room.status || "not reported"}", so the room computer could not be classed as up.`);
   if (!KNOWN_HEALTH.test(room.health)) couldNotCheck.push(`Health: "${room.health || "not reported"}", so the room could not be classed as healthy.`);
