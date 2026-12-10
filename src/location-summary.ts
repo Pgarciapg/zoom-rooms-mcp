@@ -1,10 +1,10 @@
 // "How are the rooms in each building and floor doing?" (2026-12-03). rooms_by_location answers it in one reply from
 // Zoom's room list alone: per Zoom location, how many rooms, how many are in a meeting, available, offline or of unknown
-// status, and which have problems (offline, or Critical or Warning health), worst place first. It only reads, and reads
-// no room details or devices, so it stays fast on a big account. It never says "no problems" while part of the list
+// status, and which have problems (offline, or Critical or Warning health), worst place first. It only reads: the room
+// list, plus each free room's profile for its seats (capped), never devices, so it stays fast on a big account. It never says "no problems" while part of the list
 // could not be read, or while Zoom gives no health for some rooms (Zoom's documented room list often has none).
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
-import { cleanName } from "./move-to.ts";
+import { cleanName, FIT_LOOKUP_LIMIT, readCapacity } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
@@ -15,6 +15,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 /** How many problem rooms a place names before "and N more". */
 const NAMED_PROBLEMS = 3;
+/** Free rooms whose seats are read per place (each is one Zoom call), and in all, so a big account stays fast. */
+const SEAT_LOOKUP_PER_PLACE = FIT_LOOKUP_LIMIT;
+const SEAT_LOOKUP_TOTAL = 40;
 
 type Status = "offline" | "unknown" | "in_meeting" | "available";
 type Health = "critical" | "warning" | "other" | "healthy" | "none";
@@ -61,6 +64,14 @@ export interface PlaceSummary {
   otherHealth: string[];
   /** Problem rooms, worst first: offline or Critical first, then Warning. */
   problems: { id: string; name: string; text: string }[];
+  /** Rooms free right now: Available, and Healthy or no health from Zoom (like find_free_room). */
+  freeNow: number;
+  /** The largest free room with known seats (of those looked up); null when none has known seats or none is free. */
+  largestFree: { id: string; name: string; seats: number; noHealth: boolean } | null;
+  /** Free rooms looked up whose seats are unknown: no capacity in Zoom, a failed read, or no Zoom id. */
+  freeSeatsUnknown: number;
+  /** Free rooms past the lookup limit, whose seats were not read. */
+  freeNotLookedUp: number;
 }
 
 export interface LocationSummaryAnswer {
@@ -177,6 +188,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   const places: PlaceSummary[] = [];
   let looseRooms = 0;
   const hardCount = new Map<PlaceSummary, number>();
+  /** Each place's free rooms with the label they are named by (Zoom id added for two of one name). */
+  const freeOf = new Map<PlaceSummary, { room: Room; label: string }[]>();
   const softCount = new Map<PlaceSummary, number>();
   for (const [code, list] of byCode) {
     const label = code ? await namer.lookup(code) : null;
@@ -214,7 +227,23 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       noHealth: n((r) => r.health === "none"),
       otherHealth: list.filter((r) => r.health === "other").map((r) => `${r.name}: ${r.healthText}`),
       problems,
+      freeNow: 0,
+      largestFree: null,
+      freeSeatsUnknown: 0,
+      freeNotLookedUp: 0,
     };
+    // Free: Available, and Healthy or no health (rows already merged worst first, so a room listed once busy is not free).
+    const idlessFree = new Map<string, number>();
+    const free = list
+      .filter((r) => r.status === "available" && (r.health === "healthy" || r.health === "none"))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id))
+      .map((r) => {
+        const twin = (nameCount.get(r.name.toLowerCase()) ?? 0) > 1;
+        const k = r.id ? 0 : (idlessFree.set(r.name.toLowerCase(), (idlessFree.get(r.name.toLowerCase()) ?? 0) + 1), idlessFree.get(r.name.toLowerCase())!);
+        return { room: r, label: twin ? `${r.name} (${r.id ? `Zoom room ${cleanName(r.id)}` : `no Zoom id, #${k}`})` : r.name };
+      });
+    place.freeNow = free.length;
+    freeOf.set(place, free);
     places.push(place);
     hardCount.set(place, n((r) => severity(r) === 2));
     softCount.set(place, n((r) => severity(r) === 1));
@@ -287,6 +316,65 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   const soft = (p: PlaceSummary) => softCount.get(p) ?? 0;
   places.sort((a, b) => hard(b) - hard(a) || soft(b) - soft(a) || b.rooms - a.rooms || a.name.localeCompare(b.name, undefined, { numeric: true }));
 
+  // Largest free room per place (Muse assignment, 12/10): seats from each free room's Zoom profile, read in parallel, up
+  // to SEAT_LOOKUP_PER_PLACE per place (by name) and SEAT_LOOKUP_TOTAL in all, worst place first. Unknown seats are said
+  // as unknown; a failed read goes under could not check; nothing free is "none free", never a guessed room.
+  const seatNote = new Map<PlaceSummary, string>();
+  const failedSeats: string[] = [];
+  let budgetLeft = SEAT_LOOKUP_TOTAL;
+  const plans = places.map((p) => {
+    const free = freeOf.get(p) ?? [];
+    const withId = free.filter((f) => f.room.id);
+    const look = withId.slice(0, Math.max(0, Math.min(SEAT_LOOKUP_PER_PLACE, budgetLeft)));
+    budgetLeft -= look.length;
+    return { p, free, look, noId: free.length - withId.length, skipped: withId.length - look.length };
+  });
+  const seatsRead = await Promise.all(
+    plans.map(({ look }) =>
+      Promise.all(
+        look.map(async (f) => {
+          try {
+            return { f, seats: readCapacity(await client.getRoom(f.room.id)), failed: false };
+          } catch {
+            return { f, seats: null, failed: true };
+          }
+        }),
+      ),
+    ),
+  );
+  plans.forEach(({ p, free, look, noId, skipped }, i) => {
+    const read = seatsRead[i]!;
+    const failed = read.filter((x) => x.failed);
+    for (const x of failed) failedSeats.push(`${x.f.label} in ${p.name}`);
+    const sized = read.filter((x): x is typeof x & { seats: number } => x.seats != null);
+    p.freeSeatsUnknown = read.length - sized.length + noId;
+    p.freeNotLookedUp = skipped;
+    if (!free.length) {
+      seatNote.set(p, p.unknownStatus ? " No room known to be free now." : gaps ? " No free room found in what was read." : " None free now.");
+      return;
+    }
+    if (!sized.length) {
+      // Why no seats: each cause said once, for the rooms it covers.
+      const them = (n: number) => (n === 1 ? "it" : "them");
+      const noCap = read.length - failed.length;
+      const why = [noCap && `Zoom gives no capacity for ${them(noCap)}`, failed.length && `${failed.length === 1 ? "its size" : "their sizes"} could not be read`, noId && `no Zoom id to look ${them(noId)} up`].filter(Boolean);
+      const known = look.length || noId ? ` seats unknown for all (${why.join("; ")})` : " seats not looked up";
+      seatNote.set(p, ` ${free.length} free now,${known}${skipped && (look.length || noId) ? `; ${plural(skipped, "more free room")} not looked up` : ""}, so no largest is named.`);
+      return;
+    }
+    const top = Math.max(...sized.map((x) => x.seats));
+    const best = sized.filter((x) => x.seats === top);
+    const lead = best[0]!.f.room;
+    p.largestFree = { id: lead.id, name: lead.name, seats: top, noHealth: lead.health === "none" };
+    const names = best.length > 2 ? `${best[0]!.f.label}, ${best[1]!.f.label} or ${best.length - 2} more` : best.map((x) => x.f.label).join(" or ");
+    const health = best.length === 1 && lead.health === "none" ? "; Zoom gives no health for it" : best.some((x) => x.f.room.health === "none") ? "; Zoom gives no health for some" : "";
+    const of = skipped ? ` of the first ${look.length} looked up` : p.freeSeatsUnknown ? " with known seats" : "";
+    const extra = [p.freeSeatsUnknown && !skipped && `seats unknown for ${plural(p.freeSeatsUnknown, "other free room")}`, skipped && `${plural(skipped, "more free room")} not looked up`].filter(Boolean);
+    seatNote.set(p, ` Largest free now${of}: ${names} (seats ${top}${best.length > 1 ? " each" : ""}${health})${extra.length ? `; ${extra.join("; ")}` : ""}${gaps ? " (in what was read)" : ""}.`);
+  });
+  if (failedSeats.length)
+    couldNotCheck.push(`Seats: ${failedSeats.length === 1 ? "1 free room's size" : `${failedSeats.length} free rooms' sizes`} could not be read (${failedSeats.slice(0, 5).join("; ")}${failedSeats.length > 5 ? "; ..." : ""}), so a larger free room may be missed.`);
+
   const total = (k: keyof Pick<PlaceSummary, "rooms" | "inMeeting" | "available" | "offline" | "unknownStatus" | "noHealth">) => places.reduce((s, p) => s + p[k], 0);
   const counts = (p: { inMeeting: number; available: number; offline: number; unknownStatus: number }) =>
     [p.inMeeting && `${p.inMeeting} in a meeting`, p.available && `${p.available} available`, p.offline && `${p.offline} offline`, p.unknownStatus && `${p.unknownStatus} status unknown`].filter(Boolean).join(", ");
@@ -328,7 +416,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const more = p.problems.length > shown.length ? ` and ${p.problems.length - shown.length} more` : "";
     // "No problems" only when the whole list was read and every room here has a known status and health (Sonnet review, 12/3).
     const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || placeGap || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
-    return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}`;
+    return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}${seatNote.get(p) ?? ""}`;
   });
   const out = [head, "", ...lines];
   if (couldNotCheck.length) out.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));

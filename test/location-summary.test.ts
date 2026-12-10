@@ -21,9 +21,8 @@ const fake = (rooms: unknown[], opts: { more?: boolean; locations?: unknown; fai
     if (opts.failList) throw opts.failList;
     return { rooms, ...(opts.more ? { next_page_token: "x" } : {}) };
   },
-  getRoom: async () => {
-    throw new Error("rooms_by_location must not read each room");
-  },
+  // Free rooms' profiles are read for their seats (largest free room, 12/10); these rooms give none.
+  getRoom: async () => ({}),
   getRoomDevices: async () => {
     throw new Error("rooms_by_location must not read devices");
   },
