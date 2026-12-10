@@ -45,6 +45,9 @@ export interface RoomRow {
   triage: "offline" | "faulted" | "unread";
   /** What to check first: the top finding's check, or null when the room could not be read. */
   firstCheck: string | null;
+  /** Where the room is (12/10): building and floor from its profile, else its Zoom location from the room list; null
+   *  when Zoom reports none (the line then says "location not reported"). */
+  where: string | null;
 }
 
 export interface RoomsDiagnosis {
@@ -403,7 +406,6 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   const unprobed = quiet.length - probed.length;
   const probeNotes: string[] = [];
   if (unprobed > 0) probeNotes.push(`${plural(unprobed, "more room")} with no health from Zoom ${unprobed === 1 ? "was" : "were"} not read (past the limit of ${limit} rooms read per call).`);
-  const placeNote = places.note();
   // A name two rooms named in this answer share (problem rooms and unclassed rooms) carries Zoom's room id, the same
   // label the other tools use for problem rooms. Healthy rooms are never named, so a healthy twin adds nothing.
   // get_rooms_needing_attention never names unclassed rooms, so there a problem room with only an unclassed twin
@@ -427,9 +429,20 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   const patterns = findPatterns(diagnoses, patternNotes);
   couldNotCheck.push(...patternNotes);
 
+  // A room's place (Muse assignment, 12/10): its profile's building and floor when read, else the room list's location
+  // code named from Zoom's location list (shared namer), else null. Never a guess.
+  const whereOf = async (d: (typeof diagnoses)[number], r: any): Promise<string | null> => {
+    if (d.room?.where) return d.room.where;
+    const code = str(r.location_id);
+    return code ? (await places.lookup(code)).text || code : null;
+  };
+  const wheres = await Promise.all(diagnoses.map((d, i) => whereOf(d, problems[i]!.r)));
+  // After every place lookup, so a code named only for a triage line is covered too.
+  const placeNote = places.note();
   const rows: RoomRow[] = diagnoses.map((d, i) => {
     const r = problems[i]!.r;
-    if (!d.room) return { id: str(r.id) || str(r.room_id), name: str(r.name) || str(r.id) || str(r.room_id), level: "could_not_check", findings: 0, top: null, couldNotCheck: d.couldNotCheck.length, triage: "unread", firstCheck: null };
+    const where = wheres[i]!;
+    if (!d.room) return { id: str(r.id) || str(r.room_id), name: str(r.name) || str(r.id) || str(r.room_id), level: "could_not_check", findings: 0, top: null, couldNotCheck: d.couldNotCheck.length, triage: "unread", firstCheck: null, where };
     const level: FindingLevel = d.findings.some((f) => f.level === "critical") ? "critical" : "warning";
     // Offline: the room computer, a device Zoom lists offline or disconnected, or an open alert saying a device is
     // (an alert counts even when the device list could not be read; Codex review of 80080f4).
@@ -447,7 +460,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     // An offline room is checked first for what is offline, never for another finding that sorts ahead of it (Sonnet
     // review of b6ad4f3); the room line names the same finding, so it gives one starting point (Codex review of 80080f4).
     const lead = (offline ? d.findings.find((f) => f.subject === "Room computer offline") ?? d.findings.find(isOffline) : undefined) ?? d.findings[0];
-    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: lead?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: lead?.check ?? null };
+    return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: lead?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: lead?.check ?? null, where };
   });
   // Triage order (Muse assignment, 12/9): offline first, then faults, then unread; ties keep the order above (offline
   // room computers first). Array sort is stable.
@@ -512,7 +525,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     let group: RoomRow["triage"] | null = null;
     for (const row of rows) {
       if (row.triage !== group) lines.push(HEAD[(group = row.triage)]);
-      lines.push(`- ${row.name} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}`);
+      lines.push(`- ${row.name}, ${row.where ?? "location not reported"} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}`);
     }
     // Healthy rooms as a count, not a list (Muse, 12/9): rooms Zoom reports no problem for, minus those it could not class.
     // Rooms that could not be fully read (a failed probe, no alerts list) are named under "Could not check", never counted

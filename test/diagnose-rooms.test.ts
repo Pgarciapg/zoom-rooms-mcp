@@ -487,12 +487,12 @@ test("rooms are triaged: offline devices first, then faults, then rooms that cou
   assert.deepEqual(d.rooms.map((r) => [r.id, r.triage]), [["gone", "offline"], ["mic", "offline"], ["crit", "faulted"], ["unread", "unread"]]);
   // Every room has a first check, the unread one too (open it in the Zoom admin portal).
   for (const r of d.rooms) assert.ok(r.firstCheck && r.firstCheck.length > 10, `${r.id}: ${r.firstCheck}`);
-  const lines = d.summary.split("\n").filter((l) => /^- [A-Z]+ \(id /.test(l));
+  const lines = d.summary.split("\n").filter((l) => /^- [A-Z]+, location not reported \(id /.test(l));
   assert.deepEqual(lines.map((l) => l.match(/\(id (\w+)\)/)![1]), ["gone", "mic", "crit", "unread"]);
-  assert.match(lines[0]!, /^- GONE \(id gone\): critical, .*; check first: /);
+  assert.match(lines[0]!, /^- GONE, location not reported \(id gone\): critical, .*; check first: /);
   assert.match(d.summary, /Offline \(the room computer or a device\):\n- GONE[\s\S]*Other faults:\n- CRIT[\s\S]*Could not be read:\n- UNREAD/);
-  assert.match(lines[2]!, /^- CRIT \(id crit\): critical, .*; check first: /);
-  assert.match(lines[3]!, /^- UNREAD \(id unread\): .*could not be read/);
+  assert.match(lines[2]!, /^- CRIT, location not reported \(id crit\): critical, .*; check first: /);
+  assert.match(lines[3]!, /^- UNREAD, location not reported \(id unread\): .*could not be read/);
   assert.match(d.summary, /2 other rooms report no problem \(not listed\)\./);
   assert.equal(d.allClear, false);
 });
@@ -573,4 +573,38 @@ test("review: at one level, a room whose computer is offline goes first in the o
   };
   const d = await diagnoseRooms(account(rows, details, { cam: ok, pc: ok }), NOW);
   assert.deepEqual(d.rooms.map((r) => [r.id, r.level, r.top]), [["pc", "critical", "Room computer offline"], ["cam", "critical", "USB camera disconnected"]]);
+});
+
+// Location on the triage lines (Muse assignment, 12/10): each problem room shows its building and floor next to its name,
+// or "location not reported"; order and wording otherwise unchanged.
+test("triage lines show each room's building and floor, or say location not reported", async () => {
+  const rows = [
+    { ...row("gone", "Offline", "Critical"), location_id: "f2" },
+    row("mic", "Available", "Warning"),
+    { ...row("crit", "Available", "Critical"), location_id: "f2" },
+  ];
+  const details = {
+    gone: detail("gone", { location: floor4 }),
+    mic: detail("mic"),
+    crit: detail("crit", { issues: [{ issue: "Controller high CPU (97%)", severity: "critical" }] }),
+  };
+  const devices = { gone: ok, mic: [...ok, { name: "Shure MXA920", device_type: "Microphone", status: "Offline", firmware: "4.6" }], crit: ok };
+  const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }, { id: "f2", name: "2nd Floor", type: "floor", parent_location_id: "b1" }] };
+  const d = await diagnoseRooms(account(rows, details, devices, { listLocations: async () => tree }), NOW);
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.where]), [["gone", "Building 1, 4th Floor"], ["mic", null], ["crit", "Building 1, 2nd Floor"]]);
+  assert.match(d.summary, /^- GONE, Building 1, 4th Floor \(id gone\): critical/m);
+  assert.match(d.summary, /^- MIC, location not reported \(id mic\): warning/m);
+  assert.match(d.summary, /^- CRIT, Building 1, 2nd Floor \(id crit\): critical/m);
+});
+
+test("a room whose details could not be read still shows its place from the room list", async () => {
+  const rows = [{ ...row("unread", "Available", "Critical"), location_id: "f2" }, row("lost", "Offline", "Critical")];
+  const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }, { id: "f2", name: "2nd Floor", type: "floor", parent_location_id: "b1" }] };
+  const d = await diagnoseRooms(account(rows, {}, {}, { listLocations: async () => tree, getRoomDevices: async () => { throw new Error("Zoom API 500"); } }), NOW);
+  const byId = Object.fromEntries(d.rooms.map((r) => [r.id, r]));
+  assert.equal(byId.unread!.where, "Building 1, 2nd Floor");
+  assert.equal(byId.lost!.where, null);
+  assert.match(d.summary, /^- UNREAD, Building 1, 2nd Floor \(id unread\): /m);
+  assert.match(d.summary, /^- LOST, location not reported \(id lost\): /m);
+  assert.equal(d.allClear, false);
 });

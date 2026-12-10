@@ -240,7 +240,10 @@ test("review: a failed location read groups exactly like a named one and is stil
   assert.equal(failed.allClear, false);
   assert.deepEqual(failed.patterns.map((p) => p.roomIds), named.patterns.map((p) => p.roomIds));
   assert.deepEqual(failed.couldNotCheck, named.couldNotCheck);
-  assert.deepEqual(failed.rooms, named.rooms);
+  // Same rooms; only where differs: the code when names could not be read (said in the place note), 12/10.
+  const noWhere = (rs: typeof named.rooms) => rs.map(({ where: _w, ...r }) => r);
+  assert.deepEqual(noWhere(failed.rooms), noWhere(named.rooms));
+  assert.deepEqual(failed.rooms.map((r) => r.where), [F4, F4, "F2a"]);
   assert.match(failed.placeNote ?? "", /^Place names: 2 places are shown as their Zoom location codes because Zoom's location list could not be read \(403\)/);
 });
 
