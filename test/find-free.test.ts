@@ -148,7 +148,7 @@ test("the named room itself, when free, is said first and never listed as nearby
 test("review: with a meeting size, the named room's own seats are checked, and the rest are 'other' rooms", async () => {
   const rooms = [room("b", "Board Room", "L4"), room("h", "Huddle", "L4")];
   const a = await findFreeRoom(fake(rooms, { b: 14, h: 4 }), { attendees: 12, near: "Board Room" });
-  assert.match(a.summary, /^Board Room itself is free and healthy right now \(seats 14, fits 12 people\)\. None of the other free rooms in the same Zoom location as Board Room that were looked up seats 12 people; the largest is Huddle \(seats 4, in L4\), too small for 12 people\./);
+  assert.match(a.summary, /^Board Room itself is free and healthy right now \(seats 14, fits 12 people\)\. None of the other free rooms in the same Zoom location as Board Room that were looked up seats 12 people; the largest is Huddle \(seats 4\)\./);
   const small = await findFreeRoom(fake([room("b", "Board Room", "L4")], { b: 6 }), { attendees: 8, near: "b" });
   assert.match(small.summary, /^Board Room itself is free and healthy right now \(seats 6, too small for 8 people\)\. No other room/);
   const noLoc = await findFreeRoom(fake([room("q", "Lonely", "")]), { near: "Lonely" });
@@ -481,4 +481,24 @@ test("nothing free: says so, no fallback room", async () => {
 test("no fit: a free room with no Zoom location says so", async () => {
   const a = await findFreeRoom(withFitTree(fake([room("h", "Huddle", "")], { h: 4 })), { attendees: 6 });
   assert.match(a.summary, /the largest is Huddle \(seats 4, no Zoom location\), too small for 6 people\./);
+});
+
+// Sonnet review of 84682c7 (12/10).
+test("no fallback when the named room itself is free and fits", async () => {
+  const a = await findFreeRoom(withFitTree(fake([room("b", "Board Room", "L4"), room("h", "Huddle", "L4")], { b: 12, h: 6 })), { attendees: 10, near: "Board Room" });
+  assert.equal(a.largestTooSmall, null);
+  assert.doesNotMatch(a.summary, /too small for 10 people\./);
+});
+
+test("a room Zoom lists twice gives the place of the row that matched the search", async () => {
+  const rows = [room("b", "Board Room", "L4", "In Meeting"), room("m", "Main Conf", ""), room("m", "Main Conf", "L4")];
+  const a = await findFreeRoom(withFitTree(fake(rows, { m: 6 })), { attendees: 10, near: "Board Room" });
+  assert.equal(a.largestTooSmall?.where, "Building 1, 4th Floor");
+});
+
+test("a long place name is never cut", async () => {
+  const long = "Headquarters Campus Building Alpha North Wing, 4th Floor East";
+  const tree = { locations: [{ id: "L4", name: long, type: "floor", parent_location_id: "" }] };
+  const a = await findFreeRoom({ ...fake([room("h", "Huddle", "L4")], { h: 4 }), listLocations: async () => tree }, { attendees: 6 });
+  assert.equal(a.largestTooSmall?.where, long);
 });

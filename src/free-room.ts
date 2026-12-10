@@ -60,10 +60,13 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   const idOf = (r: Record<string, unknown>) => str(r.id) || str(r.room_id);
   // With a meeting size, the named room's own seats are looked up too, so "free" never reads as "fits". A room with no
   // Zoom id has no room profile to read: its seats are said as unknown, never looked up with an empty id.
+  let nearFits = false;
   const ownFit = async (room: { id: string }) => {
     if (attendees == null) return "";
     if (!room.id) return " (its seats can't be looked up: it has no Zoom id)";
-    return ` (${(await lookUpFits(client, [room.id], attendees))[0]!.text})`;
+    const fit = (await lookUpFits(client, [room.id], attendees))[0]!;
+    nearFits = fit.fit === "fits";
+    return ` (${fit.text})`;
   };
   let near: { id: string; name: string; location: string } | null = null;
   let nearRow: unknown = null;
@@ -237,13 +240,21 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     else if (!sized.length) head = `No free room${where} could be compared with ${people(attendees)}: none of the ${plural(looked.length, "room", "rooms")} looked up has readable seats.`;
     else {
       const largest = sized.reduce<FreeRoom | null>((b, r) => (!b || r.seats! > b.seats! ? r : b), null)!;
-      // The fallback (Muse assignment, 12/10): the largest free room with its seats and place, plainly too small.
-      const loc = str(rooms.find((r) => idOf(r) === largest.id)?.location_id);
-      const placeName = loc ? cleanName(await placeNamer.name(loc)) || cleanName(loc) : null;
-      const note = loc ? placeNamer.note([loc]) : null;
-      if (note && !couldNotCheck.includes(note)) couldNotCheck.push(note);
-      largestTooSmall = { id: largest.id, name: largest.name, seats: largest.seats!, where: placeName };
-      head = `None of the ${itself ? "other " : ""}free rooms${where} that were looked up seats ${people(attendees)}; the largest${ofLooked} is ${largest.name} (seats ${largest.seats}, ${placeName ? `in ${placeName}` : "no Zoom location"}), too small for ${people(attendees)}.`;
+      // The fallback (Muse assignment, 12/10): the largest free room with its seats and place, plainly too small. Not
+      // when the named room itself is free and fits: that is a fit, worded as shipped (Sonnet review of 84682c7).
+      if (nearFits) head = `None of the other free rooms${where} that were looked up seats ${people(attendees)}; the largest${ofLooked} is ${largest.name} (seats ${largest.seats}).`;
+      else {
+        // The row that put the room in the searched places, not the first row with its id (Sonnet review of 84682c7).
+        const row = rooms.find((r) => idOf(r) === largest.id && locations.has(str(r.location_id))) ?? rooms.find((r) => idOf(r) === largest.id);
+        const loc = str(row?.location_id);
+        // Control characters out, never cut: a cut place could drop the code that tells two places apart (Sonnet).
+        const flat = (t: string) => t.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+        const placeName = loc ? flat(await placeNamer.name(loc)) || flat(loc) : null;
+        const note = loc ? placeNamer.note([loc]) : null;
+        if (note && !couldNotCheck.includes(note)) couldNotCheck.push(note);
+        largestTooSmall = { id: largest.id, name: largest.name, seats: largest.seats!, where: placeName };
+        head = `None of the ${itself ? "other " : ""}free rooms${where} that were looked up seats ${people(attendees)}; the largest${ofLooked} is ${largest.name} (seats ${largest.seats}, ${placeName ? `in ${placeName}` : "no Zoom location"}), too small for ${people(attendees)}.`;
+      }
     }
     if (!ok.length && (noSeats || failed)) {
       const parts = [noSeats && `${plural(noSeats, "room has", "rooms have")} no seats in Zoom`, failed && `${plural(failed, "room's", "rooms'")} seats could not be read`].filter(Boolean).join(" and ");
