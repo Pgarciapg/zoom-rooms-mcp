@@ -234,3 +234,12 @@ test("a room id like __proto__ keeps its kind as its own entry", async () => {
   const back = JSON.parse(JSON.stringify(snap));
   assert.ok(isSnapshot(back));
 });
+
+// Codex review of 93f6757 (12/10).
+test("a kind word that is an object property name claims no kind", async () => {
+  for (const word of ["constructor", "toString", "__proto__"]) {
+    const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["a"], { a: word }]) });
+    assert.equal(d.rooms.find((r) => r.id === "a")!.streakKind, undefined, word);
+    assert.doesNotMatch(d.summary, /native code|room list showed/);
+  }
+});

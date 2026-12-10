@@ -526,7 +526,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
         // The kind only when every check in the streak recorded one; a save from before kinds claims none.
         // An unknown kind word (a later version, a hand edit) is no kind recorded, never a reason to drop the file.
         const kinds = checks.slice(checks.length - n).map((c) => (c.kinds && Object.hasOwn(c.kinds, id) ? c.kinds[id] : undefined));
-        if (kinds.every((k) => k && PROBLEM_KIND_WORDS[k])) row.streakKind = new Set(kinds).size === 1 ? kinds[0]! : "varied";
+        if (kinds.every((k) => k && Object.hasOwn(PROBLEM_KIND_WORDS, k))) row.streakKind = new Set(kinds).size === 1 ? kinds[0]! : "varied";
       }
       if (n >= REPEAT_MIN) {
         row.repeat = n;
