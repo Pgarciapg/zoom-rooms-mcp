@@ -18,23 +18,30 @@ test("a place with a repeat problem says how many; a place with only one-offs sa
   assert.equal(a.places.find((p) => p.code === "f1")!.repeatProblems, 1);
   assert.match(line(a.summary, "Building 1, 1st Floor"), /Repeat problems: 1 of 2 problem rooms \(a problem in each of the last 3 or more saved checks\)\./);
   assert.equal(a.places.find((p) => p.code === "f2")!.repeatProblems, 0);
-  assert.match(line(a.summary, "Building 1, 2nd Floor"), /Its problem room is a one-off \(not in each of the last 3 saved checks\)\./);
+  assert.match(line(a.summary, "Building 1, 2nd Floor"), /Its problem room is not a repeat problem \(not in each of the last 3 saved checks\)\./);
 });
 
 test("too little history claims no repeat count", async () => {
   const a = await locationSummary(client(ROOMS), { history: checks(["a"], ["a"]) });
   assert.ok(a.places.every((p) => p.repeatProblems === undefined));
-  assert.doesNotMatch(a.summary, /Repeat problems: \d|one-off/);
+  assert.doesNotMatch(a.summary, /Repeat problems: \d|not a repeat problem/);
   assert.match(a.summary, /Repeat problems: not counted; only 2 saved checks, 3 are needed/);
 });
 
 test("unreadable history claims no count and says why", async () => {
   const a = await locationSummary(client(ROOMS), { history: { error: "bad file" } });
   assert.match(a.summary, /Repeat problems: not counted; the saved checks could not be read \(bad file\)\./);
-  assert.doesNotMatch(a.summary, /one-off/);
+  assert.doesNotMatch(a.summary, /not a repeat problem/);
 });
 
 test("a problem room with no Zoom id is never called a one-off", async () => {
   const a = await locationSummary(client([{ name: "Loose", status: "Offline", health: "Critical", location_id: "f2" }]), { history: checks([], [], []) });
-  assert.doesNotMatch(line(a.summary, "Building 1, 2nd Floor"), /one-off|Repeat/);
+  assert.doesNotMatch(line(a.summary, "Building 1, 2nd Floor"), /repeat problem|Repeat/);
+});
+
+// Sonnet review of 438bce8 (12/10).
+test("the counted history says when its newest saved check ran", async () => {
+  const old = { checks: [3, 2, 1].map((d) => ({ at: new Date(Date.now() - d * 86_400_000).toISOString(), problems: ["a"] })) };
+  const a = await locationSummary(client(ROOMS), { history: old });
+  assert.match(a.summary, /Repeat problems are counted from the last 3 saved checks; the newest ran about 24 h ago\./);
 });

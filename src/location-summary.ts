@@ -7,6 +7,7 @@ import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, readCapacity } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
 import { REPEAT_MIN, type CheckHistoryInput } from "./diagnose-rooms.ts";
+import { ago } from "./ago.ts";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -398,6 +399,9 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       return n;
     };
     for (const p of places) p.repeatProblems = p.problems.filter((x) => streak(x.id) >= REPEAT_MIN).length;
+    // When the newest saved check ran, so an old save is never read as live (Sonnet review of 438bce8).
+    const last = ago(H.checks[H.checks.length - 1]!.at, Date.now());
+    repeatNote = `Repeat problems are counted from the last ${plural(H.checks.length, "saved check")}${last ? `; the newest ran ${last} ago` : ""}.`;
   }
   const repeatWords = (p: PlaceSummary) => {
     if (p.repeatProblems === undefined || !p.problems.length) return "";
@@ -407,7 +411,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const skip = noId ? ` (${plural(noId, "problem room")} with no Zoom id not counted)` : "";
     if (p.repeatProblems) return ` Repeat problems: ${p.repeatProblems} of ${plural(known, "problem room")} (a problem in each of the last ${REPEAT_MIN} or more saved checks)${skip}.`;
     if (!known) return "";
-    return ` ${known === 1 ? "Its problem room is a one-off" : `All ${known} problem rooms are one-offs`} (not in each of the last ${REPEAT_MIN} saved checks)${skip}.`;
+    // "Not a repeat problem", never "one-off": a room can recur with a gap (Sonnet review of 438bce8).
+    return ` ${known === 1 ? "Its problem room is not a repeat problem" : `None of its ${known} problem rooms is a repeat problem`} (not in each of the last ${REPEAT_MIN} saved checks)${skip}.`;
   };
 
   const total = (k: keyof Pick<PlaceSummary, "rooms" | "inMeeting" | "available" | "offline" | "unknownStatus" | "noHealth">) => places.reduce((s, p) => s + p[k], 0);
