@@ -70,7 +70,7 @@ test("each saved check records its problem rooms, keeping the last few", async (
     skippedDetail: [],
   });
   let snap = nextSnapshot(reading([["a", "Offline", "Healthy"], ["b", "Available", "Warning"], ["c", "Available", "Healthy"], ["d", "unknown", "unknown"]]), null, "acct", NOW);
-  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), full: true, problems: ["a", "b"] }]);
+  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), full: true, problems: ["a", "b"], kinds: { a: "offline", b: "warning" } }]);
   assert.ok(isSnapshot(snap));
   for (let i = 1; i <= HISTORY_KEEP + 2; i++) snap = nextSnapshot(reading([["a", "Offline", "Healthy"]]), snap, "acct", NOW + i * 60_000);
   assert.equal(snap.history!.length, HISTORY_KEEP);
@@ -129,7 +129,7 @@ test("a partly read check that lists the room with its problem keeps the streak"
 test("saving a partly read list keeps the strike of a problem room it did read", async () => {
   const reading: Reading = { rooms: new Map([["b", { name: "b", status: "Available", health: "Warning" }]]), details: new Map(), fullList: false, couldNotCheck: [], skippedDetail: [] };
   const snap = nextSnapshot(reading, null, "acct", NOW);
-  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), full: false, problems: ["b"] }]);
+  assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), full: false, problems: ["b"], kinds: { b: "warning" } }]);
 });
 
 // Problem age in triage (Muse assignment, 12/10): within one severity group the longer-running problem goes first, with
@@ -189,4 +189,29 @@ test("a long-running warning never outranks a critical fault in the same group",
   };
   const d = await diagnoseRooms(client, NOW, undefined, { history: checks(["w"], ["w"], ["w"]) });
   assert.deepEqual(d.rooms.map((r) => [r.id, r.triage, r.level]), [["c", "faulted", "critical"], ["w", "faulted", "warning"]]);
+});
+
+// Kind of problem across a streak (Muse assignment, 12/10).
+const kinded = (...c: [string[], Record<string, string> | undefined][]) => ({ checks: c.map(([p, k], i) => ({ at: new Date(NOW - (c.length - i) * 3_600_000).toISOString(), problems: p, ...(k ? { kinds: k } : {}) })) });
+
+test("a streak of one kind names it", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["a"], { a: "offline" }], [["a"], { a: "offline" }], [["a"], { a: "offline" }]) });
+  assert.equal(d.rooms.find((r) => r.id === "a")!.streakKind, "offline");
+  assert.match(d.summary, /^- A, .*; repeat problem: a problem in each of the last 3 saved checks \(from about 3 h ago to about 1 h ago\), offline each time$/m);
+  const one = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["b"], { b: "warning" }]) });
+  assert.match(one.summary, /^- B, .*; a problem in the last saved check \(first seen about 1 h ago\), Warning health$/m);
+});
+
+test("a streak whose kind changed says the problem varied", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["a"], { a: "warning" }], [["a"], { a: "offline" }]) });
+  assert.equal(d.rooms.find((r) => r.id === "a")!.streakKind, "varied");
+  assert.match(d.summary, /^- A, .*; a problem in the last 2 saved checks \(first seen about 2 h ago\), the problem varied$/m);
+});
+
+test("an older save with no kind still counts toward the streak but no kind is claimed", async () => {
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: kinded([["a"], undefined], [["a"], { a: "offline" }], [["a"], { a: "offline" }]) });
+  const a = d.rooms.find((r) => r.id === "a")!;
+  assert.equal(a.repeat, 3);
+  assert.equal(a.streakKind, undefined);
+  assert.match(d.summary, /^- A, .*saved checks \(from about 3 h ago to about 1 h ago\)$/m);
 });

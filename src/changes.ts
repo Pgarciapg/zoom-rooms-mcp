@@ -91,7 +91,13 @@ export interface SavedCheck {
   problems: string[];
   /** False when the room list was only partly read: such a check never counts toward a streak (Sonnet review of ade8a05). */
   full?: boolean;
+  /** The kind of each problem room's problem (saved since 12/10 midmorning): offline first, else its health. */
+  kinds?: Record<string, ProblemKind>;
 }
+export type ProblemKind = "offline" | "critical" | "warning";
+/** The kind of problem the room list shows: offline before Critical before Warning; null when none. */
+export const problemKind = (f: { status: string; health: string }): ProblemKind | null =>
+  /^offline$/i.test(f.status.trim()) ? "offline" : /^critical$/i.test(f.health.trim()) ? "critical" : /^warning$/i.test(f.health.trim()) ? "warning" : null;
 /** Saved checks kept for repeat problems. */
 export const HISTORY_KEEP = 5;
 /** A room the room list shows with a problem: offline, or Warning or Critical health. */
@@ -123,7 +129,7 @@ const validRoom = (r: unknown): boolean =>
     (r.detail.firmwareAt === undefined || (isObj(r.detail.firmwareAt) && Object.values(r.detail.firmwareAt).every(isTime))) &&
     (r.detail.firmwareRead === undefined || typeof r.detail.firmwareRead === "boolean") &&
     (r.detail.firmwareUnknown === undefined || (Array.isArray(r.detail.firmwareUnknown) && r.detail.firmwareUnknown.every(isStr)))));
-const validHistory = (h: unknown) => h === undefined || (Array.isArray(h) && h.every((c) => isObj(c) && isTime(c.at) && Array.isArray(c.problems) && c.problems.every(isStr) && (c.full === undefined || typeof c.full === "boolean")));
+const validHistory = (h: unknown) => h === undefined || (Array.isArray(h) && h.every((c) => isObj(c) && isTime(c.at) && Array.isArray(c.problems) && c.problems.every(isStr) && (c.full === undefined || typeof c.full === "boolean") && (c.kinds === undefined || (isObj(c.kinds) && Object.values(c.kinds).every((k) => k === "offline" || k === "critical" || k === "warning")))));
 export const isSnapshot = (x: unknown): x is Snapshot =>
   isObj(x) && x.version === 1 && validHistory(x.history) && isStr(x.account) && (x.fullListAt === null || isTime(x.fullListAt)) && (x.emptyListAt === undefined || isTime(x.emptyListAt)) && (x.checkedAt === undefined || isTime(x.checkedAt)) && isObj(x.rooms) && Object.values(x.rooms).every(validRoom);
 
@@ -999,6 +1005,14 @@ export const nextSnapshot = (reading: Reading, previous: Snapshot | null, accoun
     rooms,
     // This check's problem rooms, only from what Zoom said this time: a status or health it left out is never a strike,
     // so no streak is made up (Codex review of 753fcc0; a missed streak beats a false one). A partly read list is marked.
-    history: [...(previous?.history ?? []), { at, full: reading.fullList && !reading.emptyList, problems: [...reading.rooms].filter(([, f]) => listProblem(f)).map(([id]) => id).sort() }].slice(-HISTORY_KEEP),
+    history: [
+      ...(previous?.history ?? []),
+      (() => {
+        const hit = [...reading.rooms].filter(([, f]) => listProblem(f)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+        const kinds: Record<string, ProblemKind> = {};
+        for (const [id, f] of hit) kinds[id] = problemKind(f)!;
+        return { at, full: reading.fullList && !reading.emptyList, problems: hit.map(([id]) => id), kinds };
+      })(),
+    ].slice(-HISTORY_KEEP),
   };
 };
