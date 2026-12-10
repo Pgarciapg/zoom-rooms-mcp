@@ -504,11 +504,11 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     history = { checks: 0, note: H.error };
     historyLine = `Repeat problems: not checked; the saved checks could not be read (${H.error}).`;
   } else if (H) {
-    // Only checks that read the whole room list count (Sonnet review of ade8a05).
-    const checks = H.checks.filter((c) => c.full !== false);
-    const partial = H.checks.length - checks.length;
+    // Every saved check counts, and a room missing from any of them ends its streak, even from a partly read list: a
+    // streak is never bridged across a check that did not show the problem (Codex review of 2b58038).
+    const checks = H.checks;
     if (checks.length < REPEAT_MIN) {
-      const note = `only ${plural(checks.length, "saved check")} of the whole room list${partial ? ` (${partial} more read only part of it)` : ""}; ${REPEAT_MIN} are needed (each what_changed run that saves adds one)`;
+      const note = `only ${plural(checks.length, "saved check")}; ${REPEAT_MIN} are needed (each what_changed run that saves adds one)`;
       history = { checks: checks.length, note };
       historyLine = `Repeat problems: not checked; ${note}.`;
     } else {

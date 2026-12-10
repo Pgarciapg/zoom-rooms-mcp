@@ -45,9 +45,9 @@ test("a gap in the streak breaks it", async () => {
 test("fewer than 3 saved checks: the history is said to be too short", async () => {
   const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: checks(["a"], ["a"]) });
   assert.ok(d.rooms.every((r) => r.repeat === undefined));
-  assert.match(d.summary, /Repeat problems: not checked; only 2 saved checks of the whole room list; 3 are needed \(each what_changed run that saves adds one\)\./);
+  assert.match(d.summary, /Repeat problems: not checked; only 2 saved checks; 3 are needed \(each what_changed run that saves adds one\)\./);
   const none = await diagnoseRooms(account(ROWS), NOW, undefined, { history: { checks: [] } });
-  assert.match(none.summary, /only 0 saved checks of the whole room list; 3 are needed/);
+  assert.match(none.summary, /only 0 saved checks; 3 are needed/);
 });
 
 test("saved checks that could not be read are said, never guessed", async () => {
@@ -102,11 +102,11 @@ test("the streak is looked up by the room list's id, even when the profile gives
   assert.equal(d.rooms[0]!.repeat, 3);
 });
 
-test("a partly read check never counts toward a streak or the saved-check count", async () => {
-  const h = checks(["a"], ["a"], ["a"]);
-  h.checks[1] = { ...h.checks[1]!, full: false } as any;
+test("a partly read check without the room ends the streak; it is never bridged", async () => {
+  const h = checks(["a"], ["a"], [], ["a"], ["a"]);
+  h.checks[2] = { ...h.checks[2]!, full: false } as any;
   const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: h });
-  assert.match(d.summary, /only 2 saved checks of the whole room list \(1 more read only part of it\)/);
+  assert.equal(d.rooms.find((r) => r.id === "a")!.repeat, undefined);
 });
 
 test("a status Zoom left out keeps the saved status in the history", async () => {

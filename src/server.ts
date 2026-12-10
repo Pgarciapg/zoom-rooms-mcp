@@ -250,7 +250,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
         } catch (error) {
           history = { error: error instanceof Error ? error.message : String(error) };
         }
-        const result = await diagnoseRooms(zoomFor(startedAt), undefined, undefined, { history });
+        const result = await diagnoseRooms(zoomFor(startedAt), now(), undefined, { history });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
