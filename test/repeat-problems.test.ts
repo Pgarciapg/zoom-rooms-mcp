@@ -131,3 +131,42 @@ test("saving a partly read list keeps the strike of a problem room it did read",
   const snap = nextSnapshot(reading, null, "acct", NOW);
   assert.deepEqual(snap.history, [{ at: new Date(NOW).toISOString(), full: false, problems: ["b"] }]);
 });
+
+// Problem age in triage (Muse assignment, 12/10): within one severity group the longer-running problem goes first, with
+// how long it has been showing; a room with no history keeps its place and gets no age claim.
+const SAME = [row("x", "Available", "Warning"), row("y", "Available", "Warning"), row("z", "Available", "Warning")];
+const warnAccount = (): ZoomRoomsClient => ({
+  listRooms: async () => ({ rooms: SAME }),
+  getRoom: async (id) => ({ id, name: id.toUpperCase(), issues: [{ issue: "Controller high CPU (92%)", severity: "warning" }] }),
+  getRoomDevices: async () => ({ devices: ok }),
+});
+
+test("two same-severity rooms: the longer streak goes first, each says how long", async () => {
+  const d = await diagnoseRooms(warnAccount(), NOW, undefined, { history: checks([], ["y"], ["x", "y"]) });
+  assert.deepEqual(d.rooms.map((r) => [r.id, r.streak ?? 0]), [["y", 2], ["x", 1], ["z", 0]]);
+  assert.match(d.summary, /^- Y, .*; showing in the last 2 saved checks \(the first about 2 h ago\)$/m);
+  assert.match(d.summary, /^- X, .*; showing in the last saved check \(the first about 1 h ago\)$/m);
+});
+
+test("a room with no history keeps its place and gets no age claim", async () => {
+  const d = await diagnoseRooms(warnAccount(), NOW, undefined, { history: checks(["z"]) });
+  assert.deepEqual(d.rooms.map((r) => r.id), ["z", "x", "y"]);
+  for (const id of ["x", "y"]) {
+    assert.equal(d.rooms.find((r) => r.id === id)!.streak, undefined);
+    assert.match(d.summary, new RegExp(`^- ${id.toUpperCase()}, (?:(?!showing in|repeat problem).)*$`, "m"));
+  }
+});
+
+test("a streak broken by a check without the problem counts only the checks since", async () => {
+  const d = await diagnoseRooms(warnAccount(), NOW, undefined, { history: checks(["x"], ["x"], [], ["x"]) });
+  const x = d.rooms.find((r) => r.id === "x")!;
+  assert.equal(x.streak, 1);
+  assert.equal(x.repeat, undefined);
+  assert.equal(d.rooms[0]!.id, "x");
+});
+
+test("age never reorders across severity groups", async () => {
+  const rows = [row("w", "Available", "Warning"), row("o", "Offline", "Critical")];
+  const d = await diagnoseRooms(account(rows), NOW, undefined, { history: checks(["w"], ["w"], ["w"]) });
+  assert.deepEqual(d.rooms.map((r) => r.id), ["o", "w"]);
+});
