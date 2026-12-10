@@ -44,3 +44,24 @@ test("a streak broken in the middle is not a recovery from a long problem", () =
   const prev = saved(["Offline", "Critical"], ["Offline", "Critical"], ["Available", "Healthy"], ["Offline", "Critical"], ["Offline", "Critical"]);
   assert.ok(!lines(prev, "Available", "Healthy").some((t) => t.startsWith("Recovered")));
 });
+
+// Sonnet review of 3a1498e (12/10).
+test("no recovery while this check reads a device down or an open issue", () => {
+  const prev = saved(["Offline", "Critical"], ["Offline", "Critical"], ["Offline", "Critical"]);
+  for (const detail of [{ issues: [], down: { "Camera (Camera)": "Offline" } as Record<string, string> }, { issues: ["camera not detected"], down: {} as Record<string, string> }]) {
+    const r = reading("Available", "Healthy");
+    r.details.set("a", detail);
+    const out = compare(r, prev, NOW).changes.map((c) => c.text);
+    assert.ok(!out.some((t) => t.startsWith("Recovered")), out.join(" | "));
+  }
+  const clean = reading("Available", "Healthy");
+  clean.details.set("a", { issues: [], down: {} });
+  assert.ok(compare(clean, prev, NOW).changes.some((c) => c.text.startsWith("Recovered")));
+});
+
+test("saved times later than now are said once, plainly", () => {
+  const prev = saved(["Offline", "Critical"], ["Offline", "Critical"], ["Offline", "Critical"]);
+  const out = compare(reading("Available", "Healthy"), prev, NOW - 10 * H).changes.map((c) => c.text);
+  const line = out.find((t) => t.startsWith("Recovered"))!;
+  assert.equal(line, "Recovered: the room list showed a problem in each of the last 3 saved checks; their saved times are later than now, so this computer's clock may have changed; it now shows none.");
+});

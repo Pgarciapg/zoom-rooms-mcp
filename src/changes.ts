@@ -731,11 +731,16 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // and its health read as Healthy (or not given, when the saved health was no problem either). A shorter problem
     // keeps the plain lines above; a room still showing a problem gets none.
     const healthOk = /^healthy$/i.test(now_.health.trim()) || (unk(now_.health) && !/^(warning|critical)$/i.test(was.health.trim()));
-    if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && previous.history?.length) {
+    // Never while this check read a device down or an open issue in the room (Sonnet review of 3a1498e).
+    const faultsNow = reading.details.get(id);
+    const stillFaulty = !!faultsNow && (Object.keys(faultsNow.down).length > 0 || faultsNow.issues.length > 0);
+    if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && !stillFaulty && previous.history) {
       const h = previous.history;
       let n = 0;
       for (let i = h.length - 1; i >= 0 && h[i]!.problems.includes(id); i--) n++;
-      if (n >= RECOVERY_MIN) add(nm, "better", `Recovered: the room list showed a problem in each of the last ${n} saved checks (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)}); it now shows none.`);
+      // Saved times later than now (the clock moved back) are said once, plainly (Sonnet review of 3a1498e).
+      const span = () => (h.slice(h.length - n).some((c) => Date.parse(c.at) > now) ? "; their saved times are later than now, so this computer's clock may have changed" : ` (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)})`);
+      if (n >= RECOVERY_MIN) add(nm, "better", `Recovered: the room list showed a problem in each of the last ${n} saved checks${span()}; it now shows none.`);
     }
 
     const detailNow = reading.details.get(id);
