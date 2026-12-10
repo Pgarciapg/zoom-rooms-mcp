@@ -100,6 +100,8 @@ export const problemKind = (f: { status: string; health: string }): ProblemKind 
   /^offline$/i.test(f.status.trim()) ? "offline" : /^critical$/i.test(f.health.trim()) ? "critical" : /^warning$/i.test(f.health.trim()) ? "warning" : null;
 /** Saved checks kept for repeat problems. */
 export const HISTORY_KEEP = 5;
+/** Saved checks in a row with a problem before a recovery is called out in what_changed (12/10). */
+export const RECOVERY_MIN = 3;
 /** A room the room list shows with a problem: offline, or Warning or Critical health. */
 export const listProblem = (f: { status: string; health: string }) => /^offline$/i.test(f.status.trim()) || /^(warning|critical)$/i.test(f.health.trim());
 
@@ -724,6 +726,17 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     } else if (hw !== undefined && hn !== undefined && hn !== hw) add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}${healthLastRead}).`);
     // A saved "Unknown" and today's "unknown" are the same non-reading (Codex review, 11/30).
     else if ((hw === undefined) !== (hn === undefined) || (hw === undefined && was.health !== now_.health && !(unk(was.health) && unk(now_.health)))) add(nm, "changed", `Health now reads "${now_.health}" (was "${was.health}"${healthLastRead}).`);
+    // Recovery callout (Muse assignment, 12/10): a room the saved checks showed with a problem in each of the last
+    // RECOVERY_MIN or more, that the room list now shows up and with no problem. Strict: its status must be read and up,
+    // and its health read as Healthy (or not given, when the saved health was no problem either). A shorter problem
+    // keeps the plain lines above; a room still showing a problem gets none.
+    const healthOk = /^healthy$/i.test(now_.health.trim()) || (unk(now_.health) && !/^(warning|critical)$/i.test(was.health.trim()));
+    if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && previous.history?.length) {
+      const h = previous.history;
+      let n = 0;
+      for (let i = h.length - 1; i >= 0 && h[i]!.problems.includes(id); i--) n++;
+      if (n >= RECOVERY_MIN) add(nm, "better", `Recovered: the room list showed a problem in each of the last ${n} saved checks (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)}); it now shows none.`);
+    }
 
     const detailNow = reading.details.get(id);
     let detailWas = before.detail;
