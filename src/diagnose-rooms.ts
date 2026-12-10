@@ -537,6 +537,11 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
         : `Repeat problems: none of these rooms had a problem in each of the last ${REPEAT_MIN} saved checks.`;
     }
   }
+  // When the newest saved check ran, so a days-old save is never read as live (Sonnet review of 58af3b4).
+  if (H && !("error" in H) && H.checks.length && historyLine) {
+    const last = ago(H.checks[H.checks.length - 1]!.at, now);
+    if (last) historyLine += ` The newest saved check ran ${last} ago.`;
+  }
   // Within a severity group (triage group, level, room computer first), the longer-running problem first (12/10); rooms
   // with no streak keep their order (stable sort).
   rows.sort((a, b) => TRIAGE_RANK[a.triage] - TRIAGE_RANK[b.triage] || LEVEL_RANK[a.level] - LEVEL_RANK[b.level] || computerDown(a) - computerDown(b) || (b.streak ?? 0) - (a.streak ?? 0));
@@ -593,7 +598,8 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     if (historyLine) lines.push("", historyLine);
     function sinceWords(at: string) {
       const a = ago(at, now);
-      return a ? ` (the first ${a} ago)` : "";
+      // First SEEN in a saved check, not when it started (Sonnet review of 58af3b4).
+      return a ? ` (first seen ${a} ago)` : "";
     }
     function spanWords(sp: { from: string; to: string }) {
       const a = ago(sp.from, now);
@@ -605,7 +611,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     let group: RoomRow["triage"] | null = null;
     for (const row of rows) {
       if (row.triage !== group) lines.push(HEAD[(group = row.triage)]);
-      lines.push(`- ${flat(row.name)}, ${row.where ?? "location not reported"} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}${row.repeat ? `; repeat problem: a problem in each of the last ${row.repeat} saved checks${spanWords(row.repeatSpan!)}` : row.streak ? `; showing in the last ${row.streak === 1 ? "saved check" : `${row.streak} saved checks`}${sinceWords(row.streakSince!)}` : ""}`);
+      lines.push(`- ${flat(row.name)}, ${row.where ?? "location not reported"} (id ${row.id}): ${row.level === "could_not_check" ? "could not be read" : `${row.level}, ${plural(row.findings, "finding")}${row.top ? `; first: ${row.top}` : ""}`}${row.level !== "could_not_check" && row.couldNotCheck ? `; ${plural(row.couldNotCheck, "part")} could not be read` : ""}${row.firstCheck ? `; check first: ${row.firstCheck}` : ""}${row.repeat ? `; repeat problem: a problem in each of the last ${row.repeat} saved checks${spanWords(row.repeatSpan!)}` : row.streak ? `; a problem in the last ${row.streak === 1 ? "saved check" : `${row.streak} saved checks`}${sinceWords(row.streakSince!)}` : ""}`);
     }
     // Healthy rooms as a count, not a list (Muse, 12/9): rooms Zoom reports no problem for, minus those it could not class.
     // Rooms that could not be fully read (a failed probe, no alerts list) are named under "Could not check", never counted

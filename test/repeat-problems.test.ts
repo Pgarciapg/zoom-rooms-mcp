@@ -144,8 +144,8 @@ const warnAccount = (): ZoomRoomsClient => ({
 test("two same-severity rooms: the longer streak goes first, each says how long", async () => {
   const d = await diagnoseRooms(warnAccount(), NOW, undefined, { history: checks([], ["y"], ["x", "y"]) });
   assert.deepEqual(d.rooms.map((r) => [r.id, r.streak ?? 0]), [["y", 2], ["x", 1], ["z", 0]]);
-  assert.match(d.summary, /^- Y, .*; showing in the last 2 saved checks \(the first about 2 h ago\)$/m);
-  assert.match(d.summary, /^- X, .*; showing in the last saved check \(the first about 1 h ago\)$/m);
+  assert.match(d.summary, /^- Y, .*; a problem in the last 2 saved checks \(first seen about 2 h ago\)$/m);
+  assert.match(d.summary, /^- X, .*; a problem in the last saved check \(first seen about 1 h ago\)$/m);
 });
 
 test("a room with no history keeps its place and gets no age claim", async () => {
@@ -153,7 +153,7 @@ test("a room with no history keeps its place and gets no age claim", async () =>
   assert.deepEqual(d.rooms.map((r) => r.id), ["z", "x", "y"]);
   for (const id of ["x", "y"]) {
     assert.equal(d.rooms.find((r) => r.id === id)!.streak, undefined);
-    assert.match(d.summary, new RegExp(`^- ${id.toUpperCase()}, (?:(?!showing in|repeat problem).)*$`, "m"));
+    assert.match(d.summary, new RegExp(`^- ${id.toUpperCase()}, (?:(?!a problem in the last|repeat problem).)*$`, "m"));
   }
 });
 
@@ -169,4 +169,12 @@ test("age never reorders across severity groups", async () => {
   const rows = [row("w", "Available", "Warning"), row("o", "Offline", "Critical")];
   const d = await diagnoseRooms(account(rows), NOW, undefined, { history: checks(["w"], ["w"], ["w"]) });
   assert.deepEqual(d.rooms.map((r) => r.id), ["o", "w"]);
+});
+
+// Sonnet review of 58af3b4 (12/10).
+test("the history line says when the newest saved check ran, so an old save is never read as live", async () => {
+  const old = { checks: [{ at: new Date(NOW - 5 * 86_400_000).toISOString(), problems: ["a"] }] };
+  const d = await diagnoseRooms(account(ROWS), NOW, undefined, { history: old });
+  assert.match(d.summary, /Repeat problems: not checked; only 1 saved check; .* The newest saved check ran about 5 days ago\./);
+  assert.match(d.summary, /^- A, .*; a problem in the last saved check \(first seen about 5 days ago\)$/m);
 });
