@@ -23,14 +23,17 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
     "morning_room_check",
     {
       title: "Morning room check",
-      description: `Start-of-day check: which Zoom Rooms need attention now, worst first, and what changed since the last check${note}.`,
+      description: `Start-of-day check: repeat problems and recovered rooms first, then which Zoom Rooms need attention now, worst first, and what changed since the last check${note}.`,
     },
     () =>
       user(
         [
           "Give me a morning check of our Zoom Rooms.",
-          "1. Call get_rooms_needing_attention. Lead with how many rooms need attention and name the worst ones first, each with its next step. If it says the room list could not be read, say the account was not checked and give no count. If it says the list was only partly read, say the count covers only the rooms read.",
-          "2. Call what_changed (this saves today's check as the new starting point on this computer). List every change it reports: what got worse first, then what recovered, then every other change it reports (renamed, added or removed rooms and the rest), then anything it could not compare. If this is the first check, there is nothing to compare yet; say so rather than saying nothing changed.",
+          "First call get_rooms_needing_attention, then call what_changed (this saves today's check as the new starting point on this computer). Write the answer only after both have returned.",
+          // Repeat problems and recoveries lead (Muse assignment, 12/11), by the exact words the tools use for them.
+          `0. Start the answer with repeat problems and recovered rooms, from the checks these tools saved before: every room what_changed calls "Now a repeat problem", every room get_rooms_needing_attention gives a "Problem streak" of 3 or more saved checks, and every room what_changed calls "Recovered". Name each room once, with how long the tools say. If neither tool reports any, leave this part out and say nothing about it.`,
+          "1. Lead the rest with how many rooms need attention (from get_rooms_needing_attention) and name the worst ones first, each with its next step. If it says the room list could not be read, say the account was not checked and give no count. If it says the list was only partly read, say the count covers only the rooms read.",
+          "2. Then list every change what_changed reports, except the repeat and recovered lines already given: what got worse first, then what recovered, then every other change it reports (renamed, added or removed rooms and the rest), then anything it could not compare. If this is the first check, there is nothing to compare yet; say so rather than saying nothing changed.",
           "3. End with one line: the single most useful thing to do first.",
           honest,
         ].join("\n") + demoLine,

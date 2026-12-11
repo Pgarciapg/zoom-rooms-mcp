@@ -131,7 +131,7 @@ test("morning_room_check: an unread room list is not a count, and every change i
   const text = textOf(await client.getPrompt({ name: "morning_room_check" }));
   assert.match(text, /If it says the room list could not be read, say the account was not checked and give no count/);
   assert.match(text, /renamed, added or removed rooms/);
-  assert.match(text, /List every change it reports/);
+  assert.match(text, /list every change what_changed reports, except the repeat and recovered lines already given/);
 });
 
 test("room_ready_check: ready needs no open findings, and seats that fit when a size is given", async () => {
