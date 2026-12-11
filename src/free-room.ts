@@ -26,15 +26,17 @@ export interface FreeRoom {
   text: string;
   /** Reliability (Muse assignment, 12/11): the longest run of saved checks in a row that showed this room with a
    *  problem, when it is FLAKY_MIN or more, with when its first and last checks ran. Absent otherwise. */
-  problemRun?: { checks: number; from: string; to: string };
+  problemRun?: Run;
 }
+/** A run of saved checks in a row with a problem; `ongoing` when it reaches the newest saved check. */
+export type Run = { checks: number; from: string; to: string; ongoing: boolean };
 
 export interface FreeRoomAnswer {
   summary: string;
   view: "free-rooms";
   attendees: number | null;
-  /** The room named as "near", when one was found. */
-  near: { id: string; name: string; free?: boolean } | null;
+  /** The room named as "near", when one was found; problemRun as for a free room (12/11). */
+  near: { id: string; name: string; free?: boolean; problemRun?: Run } | null;
   /** The place named as "near" (a floor or a building), when no room had that name (2026-11-24). */
   place?: { name: string; locations: string[] };
   rooms: FreeRoom[];
@@ -55,6 +57,42 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   const attendees = opts.attendees ?? null;
   const base = { view: "free-rooms" as const, attendees, near: null, rooms: [], notLookedUp: 0, largestTooSmall: null };
   const couldNotCheck: string[] = [];
+  // Reliability notes (Muse assignment, 12/11): a free room the saved checks showed with a problem in FLAKY_MIN or more
+  // checks in a row, anywhere in the kept checks (a room that keeps breaking and coming back is the flaky one). Keyed by
+  // the room list's own id, as what_changed saves it. Fewer than FLAKY_MIN saved checks: no claim either way.
+  const now = opts.now ?? Date.now();
+  const H = opts.history;
+  const savedChecks = H && !("error" in H) && H.checks.length >= FLAKY_MIN ? H.checks : null;
+  const runOf = (row: unknown): Run | undefined => {
+    if (!savedChecks || !isObj(row) || !str(row.id)) return undefined;
+    const run = longestRun(savedChecks, str(row.id));
+    return run && run.checks >= FLAKY_MIN ? { ...run, ongoing: run.to === savedChecks[savedChecks.length - 1]!.at } : undefined;
+  };
+  const runWords = (run: Run | undefined) => {
+    if (!run) return "";
+    const a = ago(run.from, now);
+    const b = ago(run.to, now);
+    const later = savedChecks ? savedChecks.length - 1 - savedChecks.findLastIndex((c) => c.at === run.to) : 0;
+    return `reliability: the room list showed a problem in ${run.checks} saved checks in a row${a && b ? ` (from ${a} ago to ${b} ago)` : ""}${!run.ongoing && later > 0 ? `, not in the ${later === 1 ? "newer saved check" : `${later} newer saved checks`}` : ""}, so confirm it works before you use it`;
+  };
+  // The summary's reliability line: what was looked at, how many free rooms are marked, and any that could not be checked.
+  const reliabilityLine = (flagged: number, checked: number, unchecked: number): { history?: FreeRoomAnswer["history"]; line: string | null } => {
+    if (!H) return { line: null };
+    if ("error" in H) return { history: { checks: 0, note: H.error }, line: `Reliability: not checked; the saved checks could not be read (${H.error}).` };
+    if (!savedChecks) {
+      const note = `only ${plural(H.checks.length, "saved check")}; ${FLAKY_MIN} are needed (what_changed saves one each time it saves)`;
+      return { history: { checks: H.checks.length, note }, line: `Reliability: not checked; ${note}.` };
+    }
+    const last = ago(savedChecks[savedChecks.length - 1]!.at, now);
+    const from = `the last ${plural(savedChecks.length, "saved check")}${last ? `; the newest ran ${last} ago` : ""}`;
+    const not = unchecked ? `; ${plural(unchecked, "free room")} with no Zoom id in the room list ${unchecked === 1 ? "was" : "were"} not checked` : "";
+    const line = flagged
+      ? `Reliability: ${plural(flagged, "free room")} had a problem in ${FLAKY_MIN} or more saved checks in a row (marked), from ${from}${not}.`
+      : unchecked
+        ? `Reliability: none of the ${plural(checked, "free room")} checked had a problem in ${FLAKY_MIN} saved checks in a row (from ${from})${not}.`
+        : `Reliability: none of these free rooms had a problem in ${FLAKY_MIN} saved checks in a row (from ${from}).`;
+    return { history: { checks: savedChecks.length, note: null }, line };
+  };
   let rooms: Record<string, unknown>[];
   try {
     const all = (await client.listRooms()) as any;
@@ -144,10 +182,12 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     // looked up for a meeting size, and the calendar reminder still applies to it (Codex review, 11/25).
     if (!near.location) {
       const own = nearFree ? await ownFit(near) : "";
+      const run = nearFree ? runOf(r) : undefined;
+      const rel = nearFree ? reliabilityLine(run ? 1 : 0, str(r.id) ? 1 : 0, str(r.id) ? 0 : 1) : { line: null };
       const summary = nearFree
-        ? `${near.name} itself is ${nearNoHealth ? `free right now${nearNoHealth}` : "free and healthy right now"}${own}, but it has no Zoom location, so no other room can be called nearby. Ask without a room to see free rooms anywhere.\n\n${CALENDAR}`
+        ? `${near.name} itself is ${nearNoHealth ? `free right now${nearNoHealth}` : "free and healthy right now"}${own}${run ? `; ${runWords(run)}` : ""}, but it has no Zoom location, so no other room can be called nearby. Ask without a room to see free rooms anywhere.${rel.line ? `\n\n${rel.line}` : ""}\n\n${CALENDAR}`
         : `${near.name} has no Zoom location, so no room can be called nearby. Ask without a room to see free rooms anywhere.`;
-      return { ...base, near: { id: near.id, name: near.name, free: nearFree }, summary, couldNotCheck };
+      return { ...base, near: { id: near.id, name: near.name, free: nearFree, ...(run ? { problemRun: run } : {}) }, summary, couldNotCheck, ...(rel.history ? { history: rel.history } : {}) };
     }
     }
   }
@@ -197,10 +237,14 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   if (nameless) couldNotCheck.push(`${nameless === 1 ? "A room with no name and no Zoom id looks" : `${nameless} rooms with no name and no Zoom id look`} free but can't be listed; check ${nameless === 1 ? "it" : "them"} in Zoom.`);
   const where = place ? ` in ${place.name}` : near ? ` in the same Zoom location as ${near.name}` : "";
   const placeOut = place ? { place: { name: place.name, locations: [...place.codes] } } : {};
-  const nearOut = near ? { id: near.id, name: near.name, free: nearFree } : null;
+  const nearRun = near && nearFree ? runOf(nearRow) : undefined;
+  const nearOut = near ? { id: near.id, name: near.name, free: nearFree, ...(nearRun ? { problemRun: nearRun } : {}) } : null;
+  // The named room itself counts as a free room for the reliability line (Sonnet review of 2870e46).
+  const nearChecked = near && nearFree ? (isObj(nearRow) && str(nearRow.id) ? 1 : 0) : 0;
+  const nearUnchecked = near && nearFree ? 1 - nearChecked : 0;
   // With a meeting size, the named room's own seats are looked up too, so "free" never reads as "fits".
   let itself = "";
-  if (near && nearFree) itself = `${near.name} itself is ${nearNoHealth ? `free right now${nearNoHealth}` : "free and healthy right now"}${await ownFit(near)}. `;
+  if (near && nearFree) itself = `${near.name} itself is ${nearNoHealth ? `free right now${nearNoHealth}` : "free and healthy right now"}${await ownFit(near)}${nearRun ? `; ${runWords(nearRun)}` : ""}. `;
   if (!free.length) {
     // The named room itself free is still a room to check the calendar of (Codex review, 11/25).
     // An id-less free room is said in the first line too, never only under "could not check" (Codex review, 11/27).
@@ -209,8 +253,9 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     const idlessWords = idless.length ? ` ${idless.length === 1 ? "1 room without a Zoom id looks" : `${idless.length} rooms without a Zoom id look`} free (${unnamed}); check ${idless.length === 1 ? "it" : "them"} in Zoom.` : "";
     // "Named below" is in the text too, not only in the structured result (Codex review, 11/30).
     const below = couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : "";
-    const summary = `${itself}No ${itself ? "other " : ""}room${idless.length ? " with a Zoom id" : ""} is free and healthy${where} right now in Zoom's room list.${idlessWords}${readGaps ? " Not everything could be read, so this may be incomplete." : ""}${itself ? `\n\n${CALENDAR}` : ""}${below}`;
-    return { ...base, near: nearOut, ...placeOut, summary, couldNotCheck };
+    const rel = itself ? reliabilityLine(nearRun ? 1 : 0, nearChecked, nearUnchecked) : { line: null };
+    const summary = `${itself}No ${itself ? "other " : ""}room${idless.length ? " with a Zoom id" : ""} is free and healthy${where} right now in Zoom's room list.${idlessWords}${readGaps ? " Not everything could be read, so this may be incomplete." : ""}${rel.line ? `\n\n${rel.line}` : ""}${itself ? `\n\n${CALENDAR}` : ""}${below}`;
+    return { ...base, near: nearOut, ...placeOut, summary, couldNotCheck, ...(rel.history ? { history: rel.history } : {}) };
   }
 
   const looked = free.slice(0, FIT_LOOKUP_LIMIT);
@@ -273,40 +318,21 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     if (rest.length) head += ` ${plural(rest.length, "more free room was", "more free rooms were")} not looked up.`;
   }
   head = `${itself}${head}`;
-  // Reliability notes (Muse assignment, 12/11): the saved checks are keyed by the room list's own id, so a room listed
-  // only by room_id never takes another room's run. A run anywhere in the kept checks counts: a room that keeps breaking
-  // and coming back is the flaky one. Fewer than FLAKY_MIN saved checks: no claim either way.
-  const now = opts.now ?? Date.now();
-  const H = opts.history;
-  let history: FreeRoomAnswer["history"];
-  let historyLine: string | null = null;
-  if (H && "error" in H) {
-    history = { checks: 0, note: H.error };
-    historyLine = `Reliability: not checked; the saved checks could not be read (${H.error}).`;
-  } else if (H && H.checks.length < FLAKY_MIN) {
-    const note = `only ${plural(H.checks.length, "saved check")}; ${FLAKY_MIN} are needed (what_changed saves one each time it saves)`;
-    history = { checks: H.checks.length, note };
-    historyLine = `Reliability: not checked; ${note}.`;
-  } else if (H) {
-    history = { checks: H.checks.length, note: null };
-    const ownId = new Set(rooms.map((r) => str(r.id)).filter(Boolean));
-    for (const r of rooms_) {
-      const run = ownId.has(r.id) ? longestRun(H.checks, r.id) : null;
-      if (run && run.checks >= FLAKY_MIN) r.problemRun = run;
+  // Each listed room's run, by the row freeRoomsIn kept for it (the first free row here with that id): a room listed only
+  // by room_id is not checked, never given another room's run (Sonnet review of 2870e46).
+  let unchecked = nearUnchecked;
+  for (const r of rooms_) {
+    const row = rooms.find((x) => (str(x.id) || str(x.room_id)) === r.id && locations.has(str(x.location_id)) && isFreeNow(x));
+    if (!row || !str(row.id)) {
+      unchecked++;
+      continue;
     }
-    const flagged = rooms_.filter((r) => r.problemRun).length;
-    const last = ago(H.checks[H.checks.length - 1]!.at, now);
-    const from = `the last ${plural(H.checks.length, "saved check")}${last ? `; the newest ran ${last} ago` : ""}`;
-    historyLine = flagged
-      ? `Reliability: ${plural(flagged, "free room")} had a problem in ${FLAKY_MIN} or more saved checks in a row (marked), from ${from}.`
-      : `Reliability: none of these free rooms had a problem in ${FLAKY_MIN} saved checks in a row (from ${from}).`;
+    const run = runOf(row);
+    if (run) r.problemRun = run;
   }
-  const reliability = (r: FreeRoom) => {
-    if (!r.problemRun) return "";
-    const a = ago(r.problemRun.from, now);
-    const b = ago(r.problemRun.to, now);
-    return `; reliability: the room list showed a problem in ${r.problemRun.checks} saved checks in a row${a && b ? ` (from ${a} ago to ${b} ago)` : ""}, so check it works before you book it`;
-  };
+  const flagged = rooms_.filter((r) => r.problemRun).length + (nearRun ? 1 : 0);
+  const { history, line: historyLine } = reliabilityLine(flagged, rooms_.length + nearChecked + nearUnchecked - unchecked, unchecked);
+  const reliability = (r: FreeRoom) => (r.problemRun ? `; ${runWords(r.problemRun)}` : "");
   const lines = [head, "", ...rooms_.map((r) => `- ${r.name}${r.name.includes("(Zoom room ") ? "" : ` (Zoom room ${cleanName(r.id)})`}: ${r.text}${reliability(r)}`), ...(historyLine ? ["", historyLine] : []), "", CALENDAR];
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
   return { ...base, near: nearOut, ...placeOut, rooms: rooms_, notLookedUp: rest.length, largestTooSmall, couldNotCheck, summary: lines.join("\n"), ...(history ? { history } : {}) };

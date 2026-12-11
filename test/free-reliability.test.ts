@@ -28,8 +28,8 @@ test("a free room with a problem in 3 saved checks in a row says so; the others 
   const a = await findFreeRoom(fake(ROOMS, SEATS), { attendees: 6, history: checks(["b"], ["b"], ["b"]), now: NOW });
   assert.deepEqual(a.rooms.map((r) => r.id), plain.rooms.map((r) => r.id));
   const bravo = a.rooms.find((r) => r.id === "b")!;
-  assert.deepEqual(bravo.problemRun, { checks: 3, from: checks([], [], [])!.checks[0]!.at, to: checks([], [], [])!.checks[2]!.at });
-  assert.match(line(a.summary, "Bravo"), /; reliability: the room list showed a problem in 3 saved checks in a row \(from about 3 h ago to about 1 h ago\), so check it works before you book it$/);
+  assert.deepEqual(bravo.problemRun, { checks: 3, from: checks([], [], [])!.checks[0]!.at, to: checks([], [], [])!.checks[2]!.at, ongoing: true });
+  assert.match(line(a.summary, "Bravo"), /; reliability: the room list showed a problem in 3 saved checks in a row \(from about 3 h ago to about 1 h ago\), so confirm it works before you use it$/);
   assert.doesNotMatch(line(a.summary, "Charlie"), /reliability/);
   assert.equal(a.rooms.find((r) => r.id === "c")!.problemRun, undefined);
   assert.match(a.summary, /Reliability: 1 free room had a problem in 3 or more saved checks in a row \(marked\), from the last 3 saved checks; the newest ran about 1 h ago\./);
@@ -98,4 +98,41 @@ test("find_free_room reads what_changed's saved checks (demo)", async () => {
   assert.equal(r.problemRun.checks, 3);
   assert.match(res.content[0].text, /reliability: the room list showed a problem in 3 saved checks in a row/);
   await c.close();
+});
+
+// Sonnet review of 2870e46 (12/11).
+test("review: the named room itself, free, carries its own reliability note", async () => {
+  const a = await findFreeRoom(fake(ROOMS, SEATS), { near: "Bravo", history: checks(["b"], ["b"], ["b"], ["b"]), now: NOW });
+  assert.match(a.summary, /^Bravo itself is free and healthy right now; reliability: the room list showed a problem in 4 saved checks in a row \(from about 4 h ago to about 1 h ago\), so confirm it works before you use it\. /);
+  assert.equal((a.near as any).problemRun.checks, 4);
+});
+
+test("review: nothing else free, or no location: the named room's note and the history line are still said", async () => {
+  const only = await findFreeRoom(fake([room("b", "Bravo")]), { near: "Bravo", history: checks(["b"], ["b"], ["b"]), now: NOW });
+  assert.match(only.summary, /^Bravo itself is free and healthy right now; reliability: /);
+  assert.match(only.summary, /Reliability: 1 free room had a problem in 3 or more saved checks in a row/);
+  const short = await findFreeRoom(fake([room("b", "Bravo")]), { near: "Bravo", history: checks(["b"]), now: NOW });
+  assert.match(short.summary, /Reliability: not checked; only 1 saved check; 3 are needed/);
+  const noLoc = await findFreeRoom(fake([room("b", "Bravo", { location_id: "" })]), { near: "Bravo", history: checks(["b"], ["b"], ["b"]), now: NOW });
+  assert.match(noLoc.summary, /^Bravo itself is free and healthy right now; reliability: .*, but it has no Zoom location/);
+});
+
+test("review: rooms listed only by room_id are said as not checked, never under 'none had a problem'", async () => {
+  const rooms = [room("a", "Alpha"), { room_id: "b", name: "Only RoomId", status: "Available", health: "Healthy", location_id: "L4" }];
+  const a = await findFreeRoom(fake(rooms), { history: checks([], [], []), now: NOW });
+  assert.match(a.summary, /Reliability: none of the 1 free room checked had a problem in 3 saved checks in a row \(from the last 3 saved checks; the newest ran about 1 h ago\); 1 free room with no Zoom id in the room list was not checked\./);
+});
+
+test("review: a room_id-only free room never takes the run of another room whose id is the same text", async () => {
+  const rooms = [{ room_id: "b", name: "Only RoomId", status: "Available", health: "Healthy", location_id: "L4" }, room("b", "Other", { location_id: "L9" })];
+  const a = await findFreeRoom(fake(rooms), { history: checks(["b"], ["b"], ["b"]), now: NOW });
+  assert.equal(a.rooms.length, 1);
+  assert.equal(a.rooms[0]!.name, "Only RoomId");
+  assert.equal(a.rooms[0]!.problemRun, undefined);
+});
+
+test("review: a run that ended before the newest save says the newer checks did not show it", async () => {
+  const a = await findFreeRoom(fake(ROOMS, SEATS), { history: checks(["c"], ["c"], ["c"], [], []), now: NOW });
+  assert.equal(a.rooms.find((r) => r.id === "c")!.problemRun!.ongoing, false);
+  assert.match(line(a.summary, "Charlie"), /in a row \(from about 5 h ago to about 3 h ago\), not in the 2 newer saved checks, so confirm it works before you use it$/);
 });
