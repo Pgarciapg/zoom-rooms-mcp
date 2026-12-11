@@ -60,8 +60,14 @@ test("demo: compares with the campus a day earlier, worst first, then says nothi
   assert.ok(text.indexOf("Conference 4B") < text.indexOf("Room 401"), "worse rooms come first");
   assert.doesNotMatch(text, /Boardroom East/, "an unchanged problem room is not a change");
   assert.match(text, /demo memory only \(nothing is written to disk\)/);
+  // The demo's problem rooms reach 3 checks in a row with a problem over the next calls (12/11): each is said once as a
+  // repeat problem, nothing else changes, and then nothing changed at all.
   const again = await call(c);
-  assert.equal(again.structuredContent.summary, "Nothing changed since the last check (less than a minute ago).");
+  assert.equal(again.structuredContent.summary, "1 room is now a repeat problem (a problem in 3 checks in a row); nothing else changed since the last check (less than a minute ago).");
+  const third = await call(c);
+  assert.equal(third.structuredContent.summary, "2 rooms are now a repeat problem (a problem in 3 checks in a row); nothing else changed since the last check (less than a minute ago).");
+  const fourth = await call(c);
+  assert.equal(fourth.structuredContent.summary, "Nothing changed since the last check (less than a minute ago).");
 });
 
 test("first run says there is nothing to compare and saves a starting point; save false keeps it", async () => {
@@ -1590,7 +1596,8 @@ test("review: a new room confirmed with the same status is not counted as change
   state.nextToken = "";
   const text = (await call(c)).content[0]!.text;
   assert.doesNotMatch(text, /room changed|rooms changed/, text);
-  assert.match(text, /^1 new room confirmed by this full room list \(seen earlier in a partial one\); nothing else changed since the last check \(30 minutes ago\)\./, text);
+  // Room Two has been offline in all 3 checks, so it is now a repeat problem (12/11), counted apart from changes.
+  assert.match(text, /^1 new room confirmed by this full room list \(seen earlier in a partial one\); 1 room is now a repeat problem \(a problem in 3 checks in a row\); nothing else changed since the last check \(30 minutes ago\)\./, text);
   assert.match(text, /Room Nine:\n- \[changed\] New room in the account/, text);
 });
 
@@ -1607,7 +1614,7 @@ test("review: a confirmed new room next to a real change is counted apart from i
   state.nextToken = "";
   state.rooms[0] = { ...state.rooms[0], status: "Offline", health: "Critical" };
   const text = (await call(c)).content[0]!.text;
-  assert.match(text, /^1 room changed, 1 for the worse since the last check \(30 minutes ago\); 1 new room confirmed by this full room list \(seen earlier in a partial one\), 1 with a problem\./, text);
+  assert.match(text, /^1 room changed, 1 for the worse since the last check \(30 minutes ago\); 1 new room confirmed by this full room list \(seen earlier in a partial one\), 1 with a problem; 1 room is now a repeat problem \(a problem in 3 checks in a row\)\./, text);
 });
 
 // Codex review of 12c3aca (test 912): the "seen in a partial list" age is the real one, not any "ago".

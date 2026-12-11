@@ -103,6 +103,9 @@ export const problemKind = (f: { status: string; health: string }): ProblemKind 
 export const HISTORY_KEEP = 5;
 /** Saved checks in a row with a problem before a recovery is called out in what_changed (12/10). */
 export const RECOVERY_MIN = 3;
+/** Checks in a row with a problem, this one included, at which what_changed says "now a repeat problem" (12/11; the
+ *  repeat-problem bar diagnose_rooms uses). */
+export const REPEAT_CALLOUT = 3;
 /** A room the room list shows with a problem: offline, or Warning or Critical health. */
 export const listProblem = (f: { status: string; health: string }) => /^offline$/i.test(f.status.trim()) || /^(warning|critical)$/i.test(f.health.trim());
 
@@ -656,6 +659,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const timeRooms: [string, string][] = [];
   // Rooms whose only line is a confirmation of a new room: counted apart, not as changed since the last check (Codex, 12/1).
   const confirmedNew = new Map<Change, RoomListFacts>();
+  // "Now a repeat problem" lines (12/11): said per room, counted apart from changes in the headline.
+  const repeatNew = new Set<Change>();
   // When the last check ran: the newest list time saved (11/30).
   // A held empty read (waiting for its confirming read) was a check too (Codex review, 11/30).
   // The saved checkedAt is the last check whenever it exists, even if the clock moved back since (Codex review, 12/1).
@@ -754,6 +759,21 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // Saved times later than now (the clock moved back) are said once, plainly (Sonnet review of 3a1498e).
       const span = () => (h.slice(h.length - n).some((c) => Date.parse(c.at) > now) ? "; their saved times are later than now, so this computer's clock may have changed" : ` (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)})`);
       if (n >= RECOVERY_MIN) add(nm, "better", `Recovered: the room list showed a problem in each of the last ${n} saved checks${span()}; it now shows none.`);
+    }
+    // Repeat-problem callout (Muse assignment, 12/11): this check makes the room's problem streak reach REPEAT_CALLOUT
+    // checks in a row for the first time (the newest saved checks and this one). Exactly then: a room already at that
+    // or more says nothing new; a status or health Zoom left out is never a strike (listProblem needs one given).
+    if (listProblem(now_) && previous.history) {
+      const h = previous.history;
+      let n = 0;
+      for (let i = h.length - 1; i >= 0 && h[i]!.problems.includes(id); i--) n++;
+      if (n === REPEAT_CALLOUT - 1) {
+        const later = h.slice(h.length - n).some((c) => Date.parse(c.at) > now);
+        const span = later ? "; their saved times are later than now, so this computer's clock may have changed" : ` (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)})`;
+        add(nm, "worse", `Now a repeat problem: the room list shows a problem in this check and showed one in each of the last ${n} saved checks${span}, ${REPEAT_CALLOUT} checks in a row.`);
+        // Not a change since the last check (the room reads the same): counted apart in the headline, never as "changed".
+        repeatNew.add(changes[changes.length - 1]!);
+      }
     }
 
     const detailNow = reading.details.get(id);
@@ -934,7 +954,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const future = skipped.filter(([t]) => Date.parse(t) > now);
   if (past.length) notCompared.push(`${roomsWere(past.length)} compared with an older reading, ${past.length > 1 ? "the oldest " : ""}from ${ago(past[0]![0], now)} (missing from a partial room list in between): ${listNames(past, true)}`);
   if (future.length) notCompared.push(`${roomsWere(future.length)} compared with a reading from another check, saved at a time later than now; this computer's clock may have changed (missing from a partial room list in between): ${listNames(future, false)}`);
-  const compared = changes.filter((c) => !confirmedNew.has(c));
+  const compared = changes.filter((c) => !confirmedNew.has(c) && !repeatNew.has(c));
   const roomsChanged = new Set(compared.map((c) => c.room)).size;
   const roomsWorse = new Set(compared.filter((c) => c.direction === "worse").map((c) => c.room)).size;
   const when = since ? ` since the last check (${ago(since, now)})` : "";
@@ -947,10 +967,11 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const confirmed = confirmedNew.size
     ? `${confirmedNew.size} new room${confirmedNew.size === 1 ? "" : "s"} confirmed by this full room list (seen earlier in a partial one)${confirmedBad ? `, ${confirmedBad} with a problem` : ""}${confirmedNoHealth ? `, ${confirmedNoHealth} with no health from Zoom` : ""}`
     : "";
+  const repeats = repeatNew.size ? `${repeatNew.size} room${repeatNew.size === 1 ? " is" : "s are"} now a repeat problem (a problem in ${REPEAT_CALLOUT} checks in a row)` : "";
   const summary = roomsChanged
-    ? `${roomsChanged} room${roomsChanged === 1 ? "" : "s"} changed${roomsWorse ? `, ${roomsWorse} for the worse` : ""}${when}${confirmed ? `; ${confirmed}` : ""}.`
-    : confirmed
-      ? `${confirmed}; ${notCompared.length ? `no other changes in what could be compared${when}` : `nothing else changed${when}`}.`
+    ? `${roomsChanged} room${roomsChanged === 1 ? "" : "s"} changed${roomsWorse ? `, ${roomsWorse} for the worse` : ""}${when}${confirmed ? `; ${confirmed}` : ""}${repeats ? `; ${repeats}` : ""}.`
+    : confirmed || repeats
+      ? `${[confirmed, repeats].filter(Boolean).join("; ")}; ${notCompared.length ? `no other changes in what could be compared${when}` : `nothing else changed${when}`}.`
       : notCompared.length
         ? `No changes in what could be compared${when}.`
         : `Nothing changed${when}.`;
