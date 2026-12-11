@@ -13,6 +13,7 @@ test("same id, new name: renamed, with the old name, under the new one", () => {
   const c = compare(r("a", "New Name"), prev(), NOW);
   assert.deepEqual(c.changes, [{ room: "New Name", direction: "changed", text: 'Renamed from "Old Name".' }]);
   assert.equal(c.summary, "1 room changed since the last check (1 hour ago).");
+  assert.match(c.text, /\nNew Name:\n- \[changed\] Renamed from "Old Name"\./);
 });
 
 test("a changed id keeps the added/removed wording, never 'renamed'", () => {
@@ -20,6 +21,7 @@ test("a changed id keeps the added/removed wording, never 'renamed'", () => {
   assert.ok(c.changes.some((x) => x.text.startsWith("New room in the account")));
   assert.ok(c.changes.some((x) => x.text.startsWith("No longer in the account's room list")));
   assert.ok(!c.changes.some((x) => x.text.startsWith("Renamed")));
+  assert.equal(c.changes.length, 2, c.changes.map((x) => x.text).join(" | "));
 });
 
 test("an unchanged name says nothing", () => {
