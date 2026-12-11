@@ -55,7 +55,7 @@ test("the prompt leads with repeat problems and recoveries, by the tools' own wo
   assert.match(prompt, /If neither tool reports any, leave this part out and say nothing about it/);
   // Both tools are called before the answer is written, attention first (it reads the saved checks before
   // what_changed saves today's).
-  assert.ok(prompt.indexOf("get_rooms_needing_attention") < prompt.indexOf("what_changed"));
+  assert.match(prompt, /First call get_rooms_needing_attention, then call what_changed \(this saves today's check/);
 });
 
 test("a morning with a repeat problem: the tools say it in the words the prompt names", async () => {
@@ -82,7 +82,10 @@ test("a morning with neither: none of those words, so the prompt's lead part is 
 test("review: unreadable history is said, never read as no repeats; a room is not described twice", async () => {
   const { prompt } = await morning(OK, history(OK, OK, OK));
   assert.match(prompt, /if get_rooms_needing_attention says its problem streaks could not be read, or what_changed failed or lists rooms it could not compare, say the repeat and recovery history was not fully checked/);
-  assert.match(prompt, /A room already named in step 0 is counted here but not described again: give only its next step\./);
+  assert.match(prompt, /Count only the rooms get_rooms_needing_attention lists; one of them already named in step 0 is not described again: give only its next step\./);
+  // Codex review of 4ae49e4: a room in both groups, and rooms past the detail limit.
+  assert.match(prompt, /if one room shows up as both, use what_changed, which read it later/);
+  assert.match(prompt, /not read in detail, name them and say they were not read in detail rather than giving a next step/);
   // The words the prompt keys on for unreadable history are the attention tool's own.
   const { roomsNeedingAttention } = await import("../src/attention.ts");
   const a = await roomsNeedingAttention(account(OFF), undefined, NOW, { history: { error: "bad file" } });
