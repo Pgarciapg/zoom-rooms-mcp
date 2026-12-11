@@ -167,7 +167,9 @@ export class FileSnapshotStore implements SnapshotStore {
     try {
       parsed = JSON.parse(readFileSync(this.where, "utf8"));
     } catch (error) {
-      throw new Error(`the saved check at ${this.where} could not be read (${error instanceof Error ? error.message : String(error)})`);
+      // JSON.parse's message quotes the file's start, which could be a token if the path points at the wrong file, so it
+      // is never echoed (Codex review of ea2b124).
+      throw new Error(error instanceof SyntaxError ? `the saved check at ${this.where} is not valid JSON` : `the saved check at ${this.where} could not be read (${error instanceof Error ? (error as NodeJS.ErrnoException).code ?? error.message : String(error)})`);
     }
     if (!isSnapshot(parsed)) throw new Error(`the saved check at ${this.where} is not in the expected shape`);
     return parsed;

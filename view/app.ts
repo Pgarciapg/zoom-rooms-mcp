@@ -49,6 +49,8 @@ export const paint = (data: AttentionCard) => {
           if (room.issues.length)
             body.push(el("ul", { class: "issues" }, ...room.issues.map((i) => el("li", {}, i.issue, ...(i.since ? [el("span", { class: "since" }, ` since ${i.since}${i.age ? `, ${i.age} ago` : ""}`)] : [])))));
           if (room.devices.length) body.push(el("p", { class: "devices" }, el("b", {}, "Not online"), room.devices.join("; ")));
+          // The streak as the text answer words it (12/11).
+          if (room.streakText) body.push(el("p", { class: "streak" }, el("b", {}, "Problem streak"), room.streakText));
           body.push(el("p", { class: "next" }, el("b", {}, "Next"), room.next));
           return el(
             "li",

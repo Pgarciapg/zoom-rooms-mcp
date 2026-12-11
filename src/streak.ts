@@ -2,6 +2,7 @@
 // saved checks in a row, newest first, whose room list showed the room with a problem. Every saved check counts, and one
 // that does not show the room ends the streak; it is never bridged. Kept apart so attention.ts and diagnose-rooms.ts
 // do not import each other.
+import { ago } from "./ago.ts";
 
 /** What a tool is given about saved checks: the checks (oldest first), or why they could not be read. */
 export type SavedChecks = { checks: { at: string; problems: string[]; full?: boolean; kinds?: Record<string, string> }[] } | { error: string };
@@ -16,6 +17,18 @@ export interface Streak {
   /** One kind when every check in the streak recorded the same, "varied" when they differ; absent when any recorded none. */
   kind?: string;
 }
+
+/** Saved checks what_changed keeps (HISTORY_KEEP in changes.ts; repeated here so the card's bundle never pulls in changes.ts). */
+export const KEPT_CHECKS = 5;
+
+/** A room's streak in words: "a problem in each of the last 3 saved checks (first seen about 3 h ago)". A streak through
+ *  every kept check says the problem may be older (Codex review of ea2b124). `held` is how many saved checks there are. */
+export const streakWords = (room: { streak?: number; streakSince?: string }, now: number, held: number): string => {
+  if (!room.streak) return "";
+  const since = room.streakSince ? ago(room.streakSince, now) : null;
+  const all = room.streak >= held && held >= KEPT_CHECKS;
+  return `${room.streak === 1 ? "a problem in the last saved check only" : `a problem in each of the last ${room.streak} saved checks`}${since ? ` (first seen ${since} ago${all ? ` or earlier; only the last ${KEPT_CHECKS} saved checks are kept` : ""})` : ""}`;
+};
 
 /** The room's streak by its room-list id, or null when the newest saved check does not show it (or the id is blank). */
 export const streakOf = (checks: { at: string; problems: string[]; kinds?: Record<string, string> }[], id: string): Streak | null => {

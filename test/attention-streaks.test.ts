@@ -37,7 +37,7 @@ test("within a severity, the longest problem streak comes first, and each room s
   assert.equal(by.w3!.streakSince, checks([], [], [])!.checks[0]!.at);
   assert.match(a.summary, /^1\. \[Warning\] W3: Available\.\n   Problem streak: a problem in each of the last 3 saved checks \(first seen about 3 h ago\)\.$/m);
   assert.match(a.summary, /^   Problem streak: a problem in the last saved check only \(first seen about 1 h ago\)\.$/m);
-  assert.match(a.summary, /Problem streaks: from the last 3 saved checks \(what_changed saves one each run\); the newest ran about 1 h ago\./);
+  assert.match(a.summary, /Problem streaks: from the last 3 saved checks \(what_changed saves one each time it saves\); the newest ran about 1 h ago\./);
 });
 
 test("a warning with a long streak never jumps a critical, and offline stays first among criticals", async () => {
@@ -154,4 +154,54 @@ test("review (Sonnet, e5be8e9): a list id with spaces matches its saved, trimmed
   const a = await roomsNeedingAttention(account(rows), undefined, NOW, { history: checks(["w1"], ["w1"]) });
   assert.equal(a.rooms[0]!.name, "W1");
   assert.equal(a.rooms[0]!.streak, 2);
+});
+
+// Codex review of ea2b124 (12/11).
+test("review: with more problem rooms than the detail limit, the longest streak is read in detail", async () => {
+  const rows = Array.from({ length: 16 }, (_, i) => row(`w${i + 1}`, "Available", "Warning"));
+  const a = await roomsNeedingAttention(account(rows), 15, NOW, { history: checks(["w16"], ["w16"], ["w16"], ["w16"], ["w16"]) });
+  assert.equal(a.rooms[0]!.id, "w16");
+  assert.equal(a.rooms[0]!.streak, 5);
+  assert.ok(!a.notReadInDetail.includes("W16"));
+  assert.deepEqual(a.notReadInDetail, ["W15"]);
+});
+
+test("review: a gap breaks the streak even for a room in the newest check", async () => {
+  const a = await roomsNeedingAttention(account(WARN), undefined, NOW, { history: checks(["w1"], ["w1"], [], ["w1"]) });
+  assert.equal(a.rooms.find((r) => r.id === "w1")!.streak, 1);
+});
+
+test("review: a streak through every kept check says the problem may be older", async () => {
+  const five = await roomsNeedingAttention(account(WARN), undefined, NOW, { history: checks(["w1"], ["w1"], ["w1"], ["w1"], ["w1"]) });
+  assert.match(five.summary, /Problem streak: a problem in each of the last 5 saved checks \(first seen about 5 h ago or earlier; only the last 5 saved checks are kept\)\./);
+  const three = await roomsNeedingAttention(account(WARN), undefined, NOW, { history: checks(["w1"], ["w1"], ["w1"]) });
+  assert.match(three.summary, /Problem streak: a problem in each of the last 3 saved checks \(first seen about 3 h ago\)\./);
+});
+
+test("review: the footer never claims what_changed saves on every run", async () => {
+  const a = await roomsNeedingAttention(account(WARN), undefined, NOW, { history: checks(["w1"]) });
+  assert.match(a.summary, /Problem streaks: from the last saved check \(what_changed saves one each time it saves\)/);
+});
+
+test("review: the card shows each room's streak in words", async () => {
+  const { readFileSync } = await import("node:fs");
+  const view = readFileSync(new URL("../view/app.ts", import.meta.url), "utf8");
+  assert.match(view, /room\.streakText/);
+  const a = await roomsNeedingAttention(account(WARN), undefined, NOW, { history: checks(["w2"], ["w2"]) });
+  const card = attentionCard(a, "live" as never);
+  assert.equal(card.rooms[0]!.streakText, "a problem in each of the last 2 saved checks (first seen about 2 h ago)");
+  // The card's text is the text answer's, word for word.
+  assert.ok(a.summary.includes(`Problem streak: ${card.rooms[0]!.streakText}.`));
+  const { CARD_HTML } = await import("../src/generated/card.ts");
+  assert.match(CARD_HTML, /Problem streak/);
+});
+
+test("review: an unreadable saved-check file never echoes its contents", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { FileSnapshotStore } = await import("../src/changes.ts");
+  const p = join(mkdtempSync(join(tmpdir(), "zr-")), "state.json");
+  writeFileSync(p, "SECRETVALUE123");
+  assert.throws(() => new FileSnapshotStore(p).load(), (e: Error) => !/SECRETVALUE/.test(e.message) && /not valid JSON/.test(e.message));
 });

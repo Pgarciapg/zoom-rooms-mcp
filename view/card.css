@@ -39,8 +39,8 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 -apple
 .badge.meeting { color: var(--meeting); border-color: currentColor; }
 .issues { margin: 0; padding-left: 18px; }
 .since { color: var(--muted); font-size: 12.5px; }
-.devices, .next { margin: 0; overflow-wrap: anywhere; }
-.devices b, .next b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+.devices, .streak, .next { margin: 0; overflow-wrap: anywhere; }
+.devices b, .streak b, .next b { color: var(--muted); font-weight: 600; margin-right: 6px; }
 .next { border-top: 1px solid var(--line); padding-top: 6px; }
 .next b { color: var(--accent); }
 .more { margin: 0; color: var(--muted); }

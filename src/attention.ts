@@ -9,7 +9,7 @@ import { PlaceNamer } from "./locations.ts";
 import { allocateMoveTo, cleanName, sizeWords, freeRoomsIn, lookUpFits, readCapacity, type RoomFit } from "./move-to.ts";
 import { ago } from "./ago.ts";
 import { deviceName } from "./device-fields.ts";
-import { PROBLEM_KIND_WORDS, streakOf, type SavedChecks } from "./streak.ts";
+import { PROBLEM_KIND_WORDS, streakOf, streakWords, type SavedChecks } from "./streak.ts";
 
 /** A room computer that is up (same rule as diagnose.ts; kept here so the two modules do not import each other). */
 const UP_STATUS = /^(available|online|in ?meeting|idle|connected)$/i;
@@ -54,6 +54,8 @@ export interface AttentionRoom {
   /** One kind ("offline", "critical", "warning") when every check in the streak recorded the same, "varied" when they
    *  differ; absent when any check in it recorded no kind (saves from before 12/10). */
   streakKind?: string;
+  /** The streak in the text answer's words, so the card shows it as sent (Codex review of ea2b124). */
+  streakText?: string;
 }
 
 export interface Attention {
@@ -160,10 +162,15 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
 
   const unknownHealth = rooms.filter((r) => !levelOf(r) && !/^healthy$/i.test(str(r.health)));
 
+  // Streaks by the room list's own id, read before the detail cut so the longest-running problems are read in detail
+  // (Codex review of ea2b124).
+  const H = opts.history;
+  const savedChecks = H && !("error" in H) ? H.checks : [];
+  const streakFor = (r: any) => streakOf(savedChecks, str(r.id).trim());
   const problems = rooms
     .map((r) => ({ r, level: levelOf(r) }))
     .filter((x): x is { r: any; level: Level } => x.level !== null)
-    .sort((a, b) => (a.level === b.level ? Number(str(b.r.status).toLowerCase() === "offline") - Number(str(a.r.status).toLowerCase() === "offline") : a.level === "critical" ? -1 : 1));
+    .sort((a, b) => (a.level === b.level ? Number(str(b.r.status).toLowerCase() === "offline") - Number(str(a.r.status).toLowerCase() === "offline") || (streakFor(b.r)?.streak ?? 0) - (streakFor(a.r)?.streak ?? 0) : a.level === "critical" ? -1 : 1));
 
   const places = new PlaceNamer(client);
   // How each room's own reads went, for the no-health rooms read below.
@@ -250,7 +257,6 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   for (const r of unknownHealth) couldNotCheck.push(`${str(r.name) || rowId(r)}: health is "${str(r.health) || "not reported"}", so it could not be classed as healthy.`);
   // Problem streaks (Muse assignment, 12/11), by the same saved checks and rule as diagnose_rooms: keyed by the room
   // list's own id, as what_changed saves it. A room no saved check shows gets no streak claim.
-  const H = opts.history;
   let history: Attention["history"];
   let historyLine: string | null = null;
   if (H && "error" in H) {
@@ -266,7 +272,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       if (s.kind) room.streakKind = s.kind;
     }
     const last = ago(H.checks[H.checks.length - 1]!.at, now);
-    historyLine = `Problem streaks: from the last ${H.checks.length === 1 ? "saved check" : `${H.checks.length} saved checks`} (what_changed saves one each run)${last ? `; the newest ran ${last} ago` : ""}.`;
+    historyLine = `Problem streaks: from the last ${H.checks.length === 1 ? "saved check" : `${H.checks.length} saved checks`} (what_changed saves one each time it saves)${last ? `; the newest ran ${last} ago` : ""}.`;
   } else if (H) history = { checks: 0, note: null };
   // Within a level: offline first, then the longer problem streak (12/11; no streak counts as none, ties keep the order
   // below), then the oldest open issue first. A level never reorders on streak: a long-running warning never jumps a
@@ -298,9 +304,9 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       const head = `${i + 1}. [${room.level === "critical" ? "Critical" : "Warning"}] ${room.name}${place ? ` (${place})` : ""}: ${room.status}${room.inMeeting ? `, in a meeting right now (fix after it ends${room.moveTo.length ? `, or move it to ${room.moveTo[0]!.name}${sizeWords(room)}, free now in the same Zoom location` : room.moveToNote ? `; ${room.moveToNote}` : ""})` : ""}.`;
       lines.push(head);
       if (room.streak) {
-        const since = room.streakSince ? ago(room.streakSince, now) : null;
         const kind = !room.streakKind ? "" : room.streakKind === "varied" ? ", the room list's problem varied" : `, the room list showed ${PROBLEM_KIND_WORDS[room.streakKind]}${room.streak === 1 ? "" : " each time"}`;
-        lines.push(`   Problem streak: ${room.streak === 1 ? "a problem in the last saved check only" : `a problem in each of the last ${room.streak} saved checks`}${since ? ` (first seen ${since} ago)` : ""}${kind}.`);
+        room.streakText = `${streakWords(room, now, savedChecks.length)}${kind}`;
+        lines.push(`   Problem streak: ${room.streakText}.`);
       }
       for (const issue of room.issues) lines.push(`   Issue: ${issue.issue}${issue.since ? ` (since ${issue.since}${issue.age ? `, ${issue.age} ago` : ""})` : ""}.`);
       if (room.devices.length) lines.push(`   Devices not online: ${room.devices.join("; ")}.`);
