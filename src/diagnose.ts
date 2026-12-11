@@ -257,6 +257,10 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   });
   // Same-room firmware mismatch (Muse assignment, 12/11): grouped by Zoom's reported model only (never a host name,
   // a placeholder or a generic word like "Camera"); a missing or placeholder firmware is never a version.
+  // A leading "v" before a digit is no new version ("v1.8" is "1.8"), and the order goes by that key (Sonnet review of
+  // 61924b5). Names and models are put on one line with no control characters before they reach the text.
+  const fwKey = (fw: string) => firmwareKey(fw).replace(/^v(?=\d)/, "");
+  const flat = (t: string) => t.replace(/[\p{C}]+/gu, " ").replace(/\s+/g, " ").trim();
   const firmwareMismatch: FirmwareMismatch[] = (() => {
     type Group = { model: string; known: Map<string, { firmware: string; devices: string[] }>; unknown: string[] };
     const groups = new Map<string, Group>();
@@ -264,20 +268,20 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
       const model = deviceModel(d);
       if (!model || GENERIC_DEVICE.test(model.replace(/\s+/g, " ").trim())) continue;
       const key = model.toLowerCase().replace(/\s+/g, " ").trim();
-      const g: Group = groups.get(key) ?? { model, known: new Map(), unknown: [] };
+      const g: Group = groups.get(key) ?? { model: flat(model), known: new Map(), unknown: [] };
       groups.set(key, g);
-      const name = deviceName(d) || "Device";
+      const name = flat(deviceName(d)) || "Device";
       const fw = realFirmware(deviceFirmware(d));
       if (!fw) g.unknown.push(name);
       else {
-        const v = g.known.get(firmwareKey(fw)) ?? { firmware: fw, devices: [] };
-        g.known.set(firmwareKey(fw), v);
+        const v = g.known.get(fwKey(fw)) ?? { firmware: flat(fw), devices: [] };
+        g.known.set(fwKey(fw), v);
         v.devices.push(name);
       }
     }
     return [...groups.values()]
       .filter((g) => g.known.size >= 2)
-      .map((g) => ({ model: g.model, versions: [...g.known.values()].sort((a, b) => a.firmware.localeCompare(b.firmware, undefined, { numeric: true })), unknown: g.unknown }));
+      .map((g) => ({ model: g.model, versions: [...g.known.values()].sort((a, b) => fwKey(a.firmware).localeCompare(fwKey(b.firmware), undefined, { numeric: true })), unknown: g.unknown }));
   })();
   // An empty device list usually means Zoom could not see the devices, not that the room has none.
   if (deviceData && deviceData.length === 0) couldNotCheck.push("Devices: Zoom listed no devices for this room, so none could be checked.");

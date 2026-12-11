@@ -59,3 +59,18 @@ test("unknown firmware is never a version: one known version plus unknowns is no
   assert.deepEqual(mixed.firmwareMismatch[0]!.unknown, ["C"]);
   assert.match(diagnosisText(mixed), /- Rally Camera: 1\.2\.3 \(A\); 1\.4\.0 \(B\); C gives no firmware\. Update them/);
 });
+
+// Sonnet review of 61924b5 (12/11).
+test("review: v1.8 and 1.8 are one version; versions sort by number with or without a v", async () => {
+  const same = await diagnoseRoom(fake([dev("A", "Rally Camera", "v1.8"), dev("B", "Rally Camera", "1.8")]), "r1", NOW);
+  assert.deepEqual(same.firmwareMismatch, []);
+  const d = await diagnoseRoom(fake([dev("A", "Rally Camera", "v1.10"), dev("B", "Rally Camera", "1.9")]), "r1", NOW);
+  assert.deepEqual(d.firmwareMismatch[0]!.versions.map((v) => v.firmware), ["1.9", "v1.10"]);
+});
+
+test("review: control characters in a model or name never reach the text", async () => {
+  const d = await diagnoseRoom(fake([dev("Cam\nA", "Rally\n\u001b[31m", "1.0"), dev("B", "Rally\n\u001b[31m", "2.0")]), "r1", NOW);
+  assert.equal(d.firmwareMismatch[0]!.model, "Rally [31m");
+  assert.doesNotMatch(d.summary, /\n|\u001b/);
+  assert.match(diagnosisText(d), /- Rally \[31m: 1\.0 \(Cam A\); 2\.0 \(B\)\./);
+});
