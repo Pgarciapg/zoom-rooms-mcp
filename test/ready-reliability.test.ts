@@ -43,14 +43,18 @@ const ready = async (saved: Snapshot) => {
 
 test("the prompt reads the free room's reliability from find_free_room, by the tool's own words", async () => {
   const { prompt } = await ready(history(false, false, false));
-  assert.match(prompt, /If the room is ready, call find_free_room with near "Huddle A" to read its reliability/);
+  // By the room's id from step 1, never its name (Codex review of 7376acf).
+  assert.match(prompt, /If the room is ready, call find_free_room with near set to that room's id from step 1 \(not its name, which another room could share\) to read its reliability/);
   // Never the user's own spelling: the tool's line uses the room's list name (Sonnet review of 4a19967).
   assert.match(prompt, /Its first line names the room as find_free_room writes it, followed by "itself is free" \(the room you found in step 1, whatever spelling I used\)\. If that line has a "reliability:" note, say it plainly/);
   assert.doesNotMatch(prompt, /"Huddle A itself is free"/);
   assert.match(prompt, /saved checks could not be read, say reliability could not be checked because the saved history could not be read/);
   assert.match(prompt, /only some saved checks exist, say there is too little saved history to judge/);
   assert.match(prompt, /Otherwise say nothing about reliability/);
-  assert.match(prompt, /Recommend the first passing room with no "reliability:" note in find_free_room's list; if every passing room has one, recommend the first that passes and say its note\./);
+  // One recommendation rule, never two (Codex review of 7376acf).
+  assert.match(prompt, /Recommend one room only: the first passing room with no "reliability:" note in find_free_room's list, or, if every passing room has one, the first passing room with its note said\./);
+  assert.equal(prompt.match(/Recommend /g)?.length, 1);
+  assert.match(prompt, /say the recommended room's reliability was not checked/);
 });
 
 test("a free room with a problem streak: find_free_room says it on the room's own line", async () => {

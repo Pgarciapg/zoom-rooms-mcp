@@ -172,7 +172,7 @@ test("room_ready_check step 3: exactly one of three outcomes, each scoped to the
   assert.match(a, /lists no rooms because it could not search \(the room list could not be read, "Huddle A" was not found or matched more than one room or place, or the room has no Zoom location\): say why, name any rooms it lists as could not be checked, and say nothing about whether another room is ready\./);
   assert.doesNotMatch(a, /confirmed ready/);
   // 3b: every candidate gets the full ready test, seats included.
-  assert.match(b, /call diagnose_room with that room's id, attendees 10\. Recommend the first room whose diagnosis passes the same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read, and known seats of at least 10\. A room with no seats read is capacity not compared, never a fit\. Also name any rooms it lists as could not be checked\./);
+  assert.match(b, /call diagnose_room with that room's id, attendees 10\. A room passes when its diagnosis passes the same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read, and known seats of at least 10\. A room with no seats read is capacity not compared, never a fit\. Recommend one room only: .* Also name any rooms it lists as could not be checked\./);
   // 3c: a reason per room; "not confirmed" covers unread, no id, unlooked; the strong claim needs every room fully read; scoped to nearby.
   assert.match(c, /too small \(known seats below 10\), a problem, or not confirmed \(no seats read, no room id, anything not read, or rooms it did not look up\)/);
   assert.match(c, /listed as could not be checked/);
