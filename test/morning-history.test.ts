@@ -82,7 +82,7 @@ test("a morning with neither: none of those words, so the prompt's lead part is 
 test("review: unreadable history is said, never read as no repeats; a room is not described twice", async () => {
   const { prompt } = await morning(OK, history(OK, OK, OK));
   assert.match(prompt, /if get_rooms_needing_attention says its problem streaks could not be read, or what_changed failed or lists rooms it could not compare, say the repeat and recovery history was not fully checked/);
-  assert.match(prompt, /Count only the rooms get_rooms_needing_attention lists; one of them already named in step 0 is not described again: give only its next step\./);
+  assert.match(prompt, /Use its own count of rooms that need attention, never a count of your own; a room already named in step 0 is not described again: give only its next step, and none for a room what_changed calls "Recovered" \(it read the room later\)\./);
   // Codex review of 4ae49e4: a room in both groups, and rooms past the detail limit.
   assert.match(prompt, /if one room shows up as both, use what_changed, which read it later/);
   assert.match(prompt, /not read in detail, name them and say they were not read in detail rather than giving a next step/);
