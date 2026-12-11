@@ -197,11 +197,25 @@ test("review: the card shows each room's streak in words", async () => {
 });
 
 test("review: an unreadable saved-check file never echoes its contents", async () => {
-  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
   const { FileSnapshotStore } = await import("../src/changes.ts");
-  const p = join(mkdtempSync(join(tmpdir(), "zr-")), "state.json");
+  const dir = mkdtempSync(join(tmpdir(), "zr-"));
+  const p = join(dir, "state.json");
   writeFileSync(p, "SECRETVALUE123");
-  assert.throws(() => new FileSnapshotStore(p).load(), (e: Error) => !/SECRETVALUE/.test(e.message) && /not valid JSON/.test(e.message));
+  try {
+    assert.throws(() => new FileSnapshotStore(p).load(), (e: Error) => !/SECRETVALUE/.test(e.message) && /not valid JSON/.test(e.message));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("review (Codex, 061fbe9): ordering 15,000 problem rooms by streak stays fast", async () => {
+  const rows = Array.from({ length: 15_000 }, (_, i) => row(`w${i}`, "Available", "Warning"));
+  const ids = rows.map((r) => r.id);
+  const history = checks(ids.filter((_, i) => i % 3 === 0), ids.filter((_, i) => i % 2 === 0), ids);
+  const t = Date.now();
+  await roomsNeedingAttention(account(rows), 15, NOW, { history });
+  assert.ok(Date.now() - t < 2_000, `took ${Date.now() - t} ms`);
 });

@@ -166,11 +166,17 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   // (Codex review of ea2b124).
   const H = opts.history;
   const savedChecks = H && !("error" in H) ? H.checks : [];
-  const streakFor = (r: any) => streakOf(savedChecks, str(r.id).trim());
+  // Each row's streak worked out once, not inside the sort (Codex review of 061fbe9: 15,000 rooms took seconds).
+  const streakCache = new Map<any, number>();
+  const streakFor = (r: any) => {
+    let n = streakCache.get(r);
+    if (n === undefined) streakCache.set(r, (n = savedChecks.length ? streakOf(savedChecks, str(r.id).trim())?.streak ?? 0 : 0));
+    return n;
+  };
   const problems = rooms
     .map((r) => ({ r, level: levelOf(r) }))
     .filter((x): x is { r: any; level: Level } => x.level !== null)
-    .sort((a, b) => (a.level === b.level ? Number(str(b.r.status).toLowerCase() === "offline") - Number(str(a.r.status).toLowerCase() === "offline") || (streakFor(b.r)?.streak ?? 0) - (streakFor(a.r)?.streak ?? 0) : a.level === "critical" ? -1 : 1));
+    .sort((a, b) => (a.level === b.level ? Number(str(b.r.status).toLowerCase() === "offline") - Number(str(a.r.status).toLowerCase() === "offline") || streakFor(b.r) - streakFor(a.r) : a.level === "critical" ? -1 : 1));
 
   const places = new PlaceNamer(client);
   // How each room's own reads went, for the no-health rooms read below.
