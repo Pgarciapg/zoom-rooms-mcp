@@ -67,5 +67,5 @@ export const longestRun = (checks: { at: string; problems: string[] }[], id: str
   return best;
 };
 
-/** Whether the newest saved check showed the room with a problem. */
-export const newestShows = (checks: { problems: string[] }[], id: string) => !!id && checks.length > 0 && hasProblem(checks[checks.length - 1]!, id);
+/** How many of the saved checks from index `from` on showed the room with a problem. */
+export const problemCount = (checks: { problems: string[] }[], id: string, from = 0) => (id ? checks.slice(from).filter((c) => hasProblem(c, id)).length : 0);

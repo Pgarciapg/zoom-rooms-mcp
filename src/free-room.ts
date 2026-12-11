@@ -7,7 +7,7 @@
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, freeRoomsIn, isFreeNow, lookUpFits, type Fit } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
-import { longestRun, newestShows, type SavedChecks } from "./streak.ts";
+import { longestRun, problemCount, type SavedChecks } from "./streak.ts";
 import { ago } from "./ago.ts";
 
 /** Saved checks in a row with a problem before a free room gets a reliability note (12/11; the repeat-problem bar). */
@@ -29,7 +29,7 @@ export interface FreeRoom {
   problemRun?: Run;
 }
 /** A run of saved checks in a row with a problem; `ongoing` when it reaches the newest saved check. */
-export type Run = { checks: number; from: string; to: string; ongoing: boolean; /** Saved checks after the run. */ later: number; /** The newest saved check showed a problem again (a later, shorter run). */ again: boolean };
+export type Run = { checks: number; from: string; to: string; ongoing: boolean; /** Saved checks after the run. */ later: number; /** How many of those showed a problem again. */ again: number };
 
 export interface FreeRoomAnswer {
   summary: string;
@@ -69,14 +69,21 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     if (!run || run.checks < FLAKY_MIN) return undefined;
     const { end, ...rest } = run;
     const later = savedChecks.length - 1 - end;
-    return { ...rest, ongoing: later === 0, later, again: later > 0 && newestShows(savedChecks, str(row.id)) };
+    return { ...rest, ongoing: later === 0, later, again: problemCount(savedChecks, str(row.id), end + 1) };
   };
   const runWords = (run: Run | undefined) => {
     if (!run) return "";
     const a = ago(run.from, now);
     const b = ago(run.to, now);
     // After the run: the newest check showed a problem again, or the newer checks did not (Codex review of 2f08b70).
-    const after = run.ongoing ? "" : run.again ? ", and the newest saved check showed a problem again" : `, not in the ${run.later === 1 ? "newer saved check" : `${run.later} newer saved checks`}`;
+    // Counted, so a problem in a middle check is never said as "not in the newer checks" (Codex review of be2f171).
+    const after = run.ongoing
+      ? ""
+      : run.again
+        ? run.later === 1
+          ? ", and the newer saved check showed a problem again"
+          : `, and ${run.again} of the ${run.later} newer saved checks showed a problem again`
+        : `, not in the ${run.later === 1 ? "newer saved check" : `${run.later} newer saved checks`}`;
     return `reliability: the room list showed a problem in ${run.checks} saved checks in a row${a && b ? ` (from ${a} ago to ${b} ago)` : ""}${after}, so confirm it works before you use it`;
   };
   // The summary's reliability line: what was looked at, how many free rooms are marked, and any that could not be checked.
@@ -89,7 +96,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     }
     const last = ago(savedChecks[savedChecks.length - 1]!.at, now);
     const from = `the last ${plural(savedChecks.length, "saved check")}${last ? `; the newest ran ${last} ago` : ""}`;
-    const not = unchecked ? `; ${plural(unchecked, "free room")} with no Zoom id in the room list ${unchecked === 1 ? "was" : "were"} not checked` : "";
+    const not = unchecked ? `; ${plural(unchecked, "free room")} listed without the id the saved checks use ${unchecked === 1 ? "was" : "were"} not checked` : "";
     const line = flagged
       ? `Reliability: ${plural(flagged, "free room")} had a problem in ${FLAKY_MIN} or more saved checks in a row (marked), from ${from}${not}.`
       : unchecked
@@ -257,7 +264,8 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     const idlessWords = idless.length ? ` ${idless.length === 1 ? "1 room without a Zoom id looks" : `${idless.length} rooms without a Zoom id look`} free (${unnamed}); check ${idless.length === 1 ? "it" : "them"} in Zoom.` : "";
     // "Named below" is in the text too, not only in the structured result (Codex review, 11/30).
     const below = couldNotCheck.length ? `\n\nCould not check:\n${couldNotCheck.map((c) => `- ${c}`).join("\n")}` : "";
-    const rel = itself ? reliabilityLine(nearRun ? 1 : 0, nearChecked, nearUnchecked) : { line: null };
+    // Id-less free rooms are free rooms not checked too, said even when no other room is (Codex review of be2f171).
+    const rel = itself || idless.length ? reliabilityLine(nearRun ? 1 : 0, nearChecked, nearUnchecked + idless.length) : { line: null };
     const summary = `${itself}No ${itself ? "other " : ""}room${idless.length ? " with a Zoom id" : ""} is free and healthy${where} right now in Zoom's room list.${idlessWords}${readGaps ? " Not everything could be read, so this may be incomplete." : ""}${rel.line ? `\n\n${rel.line}` : ""}${itself ? `\n\n${CALENDAR}` : ""}${below}`;
     return { ...base, near: nearOut, ...placeOut, summary, couldNotCheck, ...(rel.history ? { history: rel.history } : {}) };
   }
@@ -329,7 +337,9 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   // freeRoomsIn's busy rule: a row whose id or room_id is busy in any row was not listed, so it never lends its run.
   const busy = new Set<string>();
   for (const x of rooms) for (const k of [str(x.id), str(x.room_id)]) if (k && !isFreeNow(x)) busy.add(k);
-  const kept = (x: Record<string, unknown>) => !(str(x.id) && busy.has(str(x.id))) && !(str(x.room_id) && busy.has(str(x.room_id)));
+  // The named room's own rows are never listed either (freeRoomsIn's self rule), so they never lend a run (Codex, be2f171).
+  const self = near?.id ?? "";
+  const kept = (x: Record<string, unknown>) => !(str(x.id) && (busy.has(str(x.id)) || str(x.id) === self)) && !(str(x.room_id) && (busy.has(str(x.room_id)) || str(x.room_id) === self));
   for (const r of rooms_) {
     const row = rooms.find((x) => (str(x.id) || str(x.room_id)) === r.id && locations.has(str(x.location_id)) && isFreeNow(x) && kept(x));
     if (!row || !str(row.id)) {
