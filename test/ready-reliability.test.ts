@@ -44,11 +44,13 @@ const ready = async (saved: Snapshot) => {
 test("the prompt reads the free room's reliability from find_free_room, by the tool's own words", async () => {
   const { prompt } = await ready(history(false, false, false));
   assert.match(prompt, /If the room is ready, call find_free_room with near "Huddle A" to read its reliability/);
-  assert.match(prompt, /"Huddle A itself is free" line has a "reliability:" note, say it plainly/);
-  assert.match(prompt, /"Reliability: not checked" line, say there is too little saved history to judge how reliable the room is/);
+  // Never the user's own spelling: the tool's line uses the room's list name (Sonnet review of 4a19967).
+  assert.match(prompt, /Its first line names the room as find_free_room writes it, followed by "itself is free" \(the room you found in step 1, whatever spelling I used\)\. If that line has a "reliability:" note, say it plainly/);
+  assert.doesNotMatch(prompt, /"Huddle A itself is free"/);
+  assert.match(prompt, /saved checks could not be read, say reliability could not be checked because the saved history could not be read/);
+  assert.match(prompt, /only some saved checks exist, say there is too little saved history to judge/);
   assert.match(prompt, /Otherwise say nothing about reliability/);
-  // Free rooms it recommends carry their notes too.
-  assert.match(prompt, /prefer a room with no "reliability:" note, and say any note a recommended room has/);
+  assert.match(prompt, /Recommend the first passing room with no "reliability:" note in find_free_room's list; if every passing room has one, recommend the first that passes and say its note\./);
 });
 
 test("a free room with a problem streak: find_free_room says it on the room's own line", async () => {
@@ -67,4 +69,25 @@ test("too little history: find_free_room says it was not checked", async () => {
   const { free } = await ready(history(true, true));
   assert.doesNotMatch(free, /reliability:/);
   assert.match(free, /Reliability: not checked; only 2 saved checks; 3 are needed/);
+});
+
+// Sonnet review of 4a19967 (12/11).
+test("review: asked by id or another spelling, the tool's line still names the room as listed", async () => {
+  const server = createServer({ client: account, source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(history(true, true, true)), account: "acct", now: () => NOW });
+  const c = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(x), server.connect(y)]);
+  for (const near of ["a", "huddle a"]) {
+    const free = ((await c.callTool({ name: "find_free_room", arguments: { near } })) as any).content[0].text as string;
+    assert.match(free, /^Huddle A itself is free and healthy right now; reliability: /, near);
+  }
+  await c.close();
+});
+
+test("review: unreadable history reads differently from short history", async () => {
+  const { findFreeRoom } = await import("../src/free-room.ts");
+  const bad = await findFreeRoom(account, { near: "Huddle A", history: { error: "bad file" }, now: NOW });
+  assert.match(bad.summary, /Reliability: not checked; the saved checks could not be read \(bad file\)\./);
+  const short = await findFreeRoom(account, { near: "Huddle A", history: { checks: [] }, now: NOW });
+  assert.match(short.summary, /Reliability: not checked; only 0 saved checks; 3 are needed/);
 });
