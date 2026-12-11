@@ -1,0 +1,61 @@
+// Same-room firmware mismatch (Muse assignment, 12/11): diagnose_room flags two or more devices of one reported model
+// on different firmware in the same room, naming the model, each version and which devices run it. One model on one
+// firmware, or a single device, is no flag. Model means Zoom's reported model only, never a host name or a generic word.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { diagnoseRoom, diagnosisText } from "../src/diagnose.ts";
+import type { ZoomRoomsClient } from "../src/client.ts";
+
+const NOW = Date.parse("2026-12-11T15:00:00Z");
+const fake = (devices: unknown[]): ZoomRoomsClient => ({
+  listRooms: async () => ({ rooms: [] }),
+  getRoom: async () => ({ id: "r1", name: "Boardroom", status: "Available", health: "Healthy", issues: [] }),
+  getRoomDevices: async () => ({ devices }),
+});
+const dev = (name: string, model: string, firmware: string, extra: Record<string, unknown> = {}) => ({ name, device_type: "Camera", device_model: model, device_firmware: firmware, status: "Online", ...extra });
+
+test("two units of one model on different firmware are flagged, with the model, versions and devices", async () => {
+  const d = await diagnoseRoom(fake([dev("Front Cam", "Logitech Rally Camera", "1.2.3"), dev("Rear Cam", "Logitech Rally Camera", "1.4.0"), dev("Mic Pod", "Rally Mic Pod", "2.0")]), "r1", NOW);
+  assert.deepEqual(d.firmwareMismatch, [{ model: "Logitech Rally Camera", versions: [{ firmware: "1.2.3", devices: ["Front Cam"] }, { firmware: "1.4.0", devices: ["Rear Cam"] }], unknown: [] }]);
+  const text = diagnosisText(d);
+  assert.match(text, /\nFirmware mismatch in this room:\n- Logitech Rally Camera: 1\.2\.3 \(Front Cam\); 1\.4\.0 \(Rear Cam\)\. Update them to the same firmware from the Zoom admin portal\.\n/);
+  assert.match(d.summary, /One model runs mixed firmware in this room \(Logitech Rally Camera\); see below\./);
+  // A notice, not a fault: every device is online, so the room is still all clear.
+  assert.equal(d.allClear, true);
+});
+
+test("one model on one firmware is no flag (case and spacing do not make a new version)", async () => {
+  const d = await diagnoseRoom(fake([dev("Front Cam", "Logitech Rally Camera", "V 1.2.3"), dev("Rear Cam", "logitech  rally camera", "v1.2.3")]), "r1", NOW);
+  assert.deepEqual(d.firmwareMismatch, []);
+  assert.doesNotMatch(diagnosisText(d), /Firmware mismatch/);
+  assert.doesNotMatch(d.summary, /mixed firmware/);
+});
+
+test("a single device is no flag", async () => {
+  const d = await diagnoseRoom(fake([dev("Front Cam", "Logitech Rally Camera", "1.2.3")]), "r1", NOW);
+  assert.deepEqual(d.firmwareMismatch, []);
+});
+
+test("no model, a placeholder or generic model, or a host name never groups devices", async () => {
+  const d = await diagnoseRoom(
+    fake([
+      dev("Cam A", "", "1.0"),
+      dev("Cam B", "", "2.0"),
+      dev("Cam C", "Unknown", "1.0"),
+      dev("Cam D", "N/A", "2.0"),
+      dev("Cam E", "Camera", "1.0"),
+      dev("Cam F", "Camera", "2.0"),
+    ]),
+    "r1",
+    NOW,
+  );
+  assert.deepEqual(d.firmwareMismatch, []);
+});
+
+test("unknown firmware is never a version: one known version plus unknowns is no flag; a mismatch names the unknowns", async () => {
+  const one = await diagnoseRoom(fake([dev("Front Cam", "Rally Camera", "1.2.3"), dev("Rear Cam", "Rally Camera", "Unknown")]), "r1", NOW);
+  assert.deepEqual(one.firmwareMismatch, []);
+  const mixed = await diagnoseRoom(fake([dev("A", "Rally Camera", "1.2.3"), dev("B", "Rally Camera", "1.4.0"), dev("C", "Rally Camera", "N/A")]), "r1", NOW);
+  assert.deepEqual(mixed.firmwareMismatch[0]!.unknown, ["C"]);
+  assert.match(diagnosisText(mixed), /- Rally Camera: 1\.2\.3 \(A\); 1\.4\.0 \(B\); C gives no firmware\. Update them/);
+});

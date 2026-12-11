@@ -9,7 +9,7 @@ import { PlaceNamer } from "./locations.ts";
 import { besideRoom, cleanName, FIT_LOOKUP_LIMIT, readCapacity, FIT_ORDER, freeRoomsIn, lookUpFits, MOVE_TO_LIMIT, readAttendees, type RoomFit } from "./move-to.ts";
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { ago } from "./ago.ts";
-import { deviceFirmware, deviceModel, deviceName } from "./device-fields.ts";
+import { deviceFirmware, deviceModel, deviceName, firmwareKey, GENERIC_DEVICE, realFirmware } from "./device-fields.ts";
 
 export type FindingLevel = "critical" | "warning";
 
@@ -49,12 +49,23 @@ export interface RoomFacts {
   seats: number | null;
 }
 
+/** Same-room firmware mismatch (Muse assignment, 12/11): units of one reported model on different firmware. */
+export interface FirmwareMismatch {
+  model: string;
+  /** Each version (as Zoom first wrote it) and the devices that run it, oldest-looking first by text. */
+  versions: { firmware: string; devices: string[] }[];
+  /** Devices of the model with no firmware from Zoom (missing or a placeholder); never counted as a version. */
+  unknown: string[];
+}
+
 export interface RoomDiagnosis {
   summary: string;
   view: "room-diagnosis";
   room: RoomFacts | null;
   findings: RoomFinding[];
   devices: DeviceRow[];
+  /** Models in this room whose units run different firmware (12/11). A notice, never a fault: allClear ignores it. */
+  firmwareMismatch: FirmwareMismatch[];
   couldNotCheck: string[];
   allClear: boolean;
   /** Why this room's place shows a Zoom location code instead of a name, or null. Never affects allClear. */
@@ -184,7 +195,7 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
 
   if (!detail && !listed) {
     const summary = `Could not check room ${roomId}: ${couldNotCheck[0]?.replace(/^[^:]+: /, "") ?? "it did not answer"}. This is not an all-clear.`;
-    return { summary, view: "room-diagnosis", room: null, findings: [], devices: [], couldNotCheck, allClear: false, placeNote: null, moveTo: null, roomSizes: null, ownSize: null };
+    return { summary, view: "room-diagnosis", room: null, findings: [], devices: [], firmwareMismatch: [], couldNotCheck, allClear: false, placeNote: null, moveTo: null, roomSizes: null, ownSize: null };
   }
 
   const loc = detail?.location;
@@ -244,6 +255,30 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
     model: deviceModel(d) || str(d.device_model) || str(d.model) || null,
     nameIsHost: !str(d.name) && !!str(d.device_hostname), ok: OK_DEVICE.test(status) };
   });
+  // Same-room firmware mismatch (Muse assignment, 12/11): grouped by Zoom's reported model only (never a host name,
+  // a placeholder or a generic word like "Camera"); a missing or placeholder firmware is never a version.
+  const firmwareMismatch: FirmwareMismatch[] = (() => {
+    type Group = { model: string; known: Map<string, { firmware: string; devices: string[] }>; unknown: string[] };
+    const groups = new Map<string, Group>();
+    for (const d of deviceRows) {
+      const model = deviceModel(d);
+      if (!model || GENERIC_DEVICE.test(model.replace(/\s+/g, " ").trim())) continue;
+      const key = model.toLowerCase().replace(/\s+/g, " ").trim();
+      const g: Group = groups.get(key) ?? { model, known: new Map(), unknown: [] };
+      groups.set(key, g);
+      const name = deviceName(d) || "Device";
+      const fw = realFirmware(deviceFirmware(d));
+      if (!fw) g.unknown.push(name);
+      else {
+        const v = g.known.get(firmwareKey(fw)) ?? { firmware: fw, devices: [] };
+        g.known.set(firmwareKey(fw), v);
+        v.devices.push(name);
+      }
+    }
+    return [...groups.values()]
+      .filter((g) => g.known.size >= 2)
+      .map((g) => ({ model: g.model, versions: [...g.known.values()].sort((a, b) => a.firmware.localeCompare(b.firmware, undefined, { numeric: true })), unknown: g.unknown }));
+  })();
   // An empty device list usually means Zoom could not see the devices, not that the room has none.
   if (deviceData && deviceData.length === 0) couldNotCheck.push("Devices: Zoom listed no devices for this room, so none could be checked.");
   const rawIssues = detail?.issues;
@@ -449,8 +484,10 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
     const top = findings[0]!;
     summary = `${head}: ${counts}. Start with ${top.subject}: ${top.check}${meeting}${lookLine}${couldNotCheck.length ? ` Not everything could be checked (${couldNotCheck.length}).` : ""}`;
   }
+  if (firmwareMismatch.length)
+    summary += ` ${firmwareMismatch.length === 1 ? "One model runs" : `${firmwareMismatch.length} models run`} mixed firmware in this room (${firmwareMismatch.map((m) => m.model).join(", ")}); see below.`;
   summary += sizeLine;
-  return { summary, view: "room-diagnosis", room, findings, devices, couldNotCheck, allClear, placeNote, moveTo, roomSizes, ownSize };
+  return { summary, view: "room-diagnosis", room, findings, devices, firmwareMismatch, couldNotCheck, allClear, placeNote, moveTo, roomSizes, ownSize };
 };
 
 /** The diagnosis as plain text: summary, findings worst first, every device, and what could not be checked. */
@@ -483,6 +520,12 @@ export const diagnosisText = (d: RoomDiagnosis): string => {
       lines.push(`Room sizes${s.attendees != null ? ` for a meeting of ${s.attendees}` : ""}: ${s.rooms.map((f) => `${nameOf(f.id)}: ${f.text}`).join("; ")}.${own}${s.note ? ` ${s.note}` : ""}`);
     }
   }
+  if (d.firmwareMismatch?.length)
+    lines.push(
+      "",
+      "Firmware mismatch in this room:",
+      ...d.firmwareMismatch.map((m) => `- ${m.model}: ${m.versions.map((v) => `${v.firmware} (${v.devices.join(", ")})`).join("; ")}${m.unknown.length ? `; ${m.unknown.join(", ")} ${m.unknown.length === 1 ? "gives" : "give"} no firmware` : ""}. Update them to the same firmware from the Zoom admin portal.`),
+    );
   if (d.devices.length) lines.push("", "Devices:", ...d.devices.map((x) => `- ${x.name} (${x.type}): ${x.status}${x.firmware ? `, firmware ${x.firmware}` : ""}`));
   if (d.couldNotCheck.length) lines.push("", "Could not check:", ...d.couldNotCheck.map((c) => `- ${c}`));
   if (d.placeNote) lines.push("", d.placeNote);
