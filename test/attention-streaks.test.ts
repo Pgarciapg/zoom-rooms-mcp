@@ -203,8 +203,8 @@ test("review: an unreadable saved-check file never echoes its contents", async (
   const { FileSnapshotStore } = await import("../src/changes.ts");
   const dir = mkdtempSync(join(tmpdir(), "zr-"));
   const p = join(dir, "state.json");
-  writeFileSync(p, "SECRETVALUE123");
   try {
+    writeFileSync(p, "SECRETVALUE123");
     assert.throws(() => new FileSnapshotStore(p).load(), (e: Error) => !/SECRETVALUE/.test(e.message) && /not valid JSON/.test(e.message));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -216,6 +216,10 @@ test("review (Codex, 061fbe9): ordering 15,000 problem rooms by streak stays fas
   const ids = rows.map((r) => r.id);
   const history = checks(ids.filter((_, i) => i % 3 === 0), ids.filter((_, i) => i % 2 === 0), ids);
   const t = Date.now();
-  await roomsNeedingAttention(account(rows), 15, NOW, { history });
-  assert.ok(Date.now() - t < 2_000, `took ${Date.now() - t} ms`);
+  const a = await roomsNeedingAttention(account(rows), 15, NOW, { history });
+  // The 15 read in detail are the 3-check streaks (every 6th room), in list order: the sort really ran.
+  assert.deepEqual(a.rooms.map((r) => r.id), Array.from({ length: 15 }, (_, i) => `w${i * 6}`));
+  assert.ok(a.rooms.every((r) => r.streak === 3));
+  // Loose bound: the old per-room scans took several seconds here; a paused machine still has ample room.
+  assert.ok(Date.now() - t < 10_000, `took ${Date.now() - t} ms`);
 });

@@ -31,10 +31,19 @@ export const streakWords = (room: { streak?: number; streakSince?: string }, now
 };
 
 /** The room's streak by its room-list id, or null when the newest saved check does not show it (or the id is blank). */
+// Each check's problem ids as a Set, made once per list of checks, so a large account is not scanned per room
+// (Codex review of 6d75a3e).
+const problemSets = new WeakMap<object, Set<string>>();
+const hasProblem = (check: { problems: string[] }, id: string) => {
+  let set = problemSets.get(check);
+  if (!set) problemSets.set(check, (set = new Set(check.problems)));
+  return set.has(id);
+};
+
 export const streakOf = (checks: { at: string; problems: string[]; kinds?: Record<string, string> }[], id: string): Streak | null => {
   if (!id) return null;
   let n = 0;
-  for (let i = checks.length - 1; i >= 0 && checks[i]!.problems.includes(id); i--) n++;
+  for (let i = checks.length - 1; i >= 0 && hasProblem(checks[i]!, id); i--) n++;
   if (!n) return null;
   const run = checks.slice(checks.length - n);
   // An unknown kind word (a later version, a hand edit) is no kind recorded, never a reason to drop the file.
