@@ -70,3 +70,27 @@ test("review (Sonnet, 8138564): the repeat line is marked in the structured chan
   const plain = compare(reading("Offline", "Critical"), saved(OK, OK, OK), NOW);
   assert.ok(plain.changes.every((c) => c.kind === undefined));
 });
+
+// Codex review of a779dee (12/11).
+test("review: a room confirmed new after 2 partial lists that showed it with a problem is now a repeat problem", () => {
+  const two = (full: boolean, aOn: boolean): Reading => ({
+    rooms: new Map([["z", { name: "Zed", status: "Available", health: "Healthy" }], ...(aOn ? [["a", { name: "Boardroom", status: "Offline", health: "Critical" }] as const] : [])]),
+    details: new Map(),
+    fullList: full,
+    couldNotCheck: [],
+    skippedDetail: [],
+  });
+  let snap: Snapshot | null = nextSnapshot(two(true, false), null, "acct", NOW - 3 * H);
+  snap = nextSnapshot(two(false, true), snap, "acct", NOW - 2 * H);
+  snap = nextSnapshot(two(false, true), snap, "acct", NOW - H);
+  const c = compare(two(true, true), snap, NOW).changes.map((x) => x.text);
+  assert.ok(c.some((t) => t.startsWith("New room in the account")), c.join(" | "));
+  assert.ok(c.some((t) => t.startsWith("Now a repeat problem")), c.join(" | "));
+});
+
+test("review: only the saved times that are later than now are called so", () => {
+  let snap: Snapshot | null = null;
+  [[OFF, NOW - H], [OFF, NOW + H]].forEach(([[s, h], at]: any) => (snap = nextSnapshot(reading(s, h), snap, "acct", at)));
+  const hit = out(snap!, "Offline", "Critical").find((x) => x.text.startsWith("Now a repeat problem"));
+  assert.match(hit!.text, /; one of their saved times is later than now, so this computer's clock may have changed, 3 checks in a row\.$/);
+});

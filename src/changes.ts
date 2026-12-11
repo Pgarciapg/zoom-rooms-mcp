@@ -664,6 +664,25 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   const confirmedNew = new Map<Change, RoomListFacts>();
   // "Now a repeat problem" lines (12/11): said per room, counted apart from changes in the headline.
   const repeatNew = new Set<Change>();
+  // Repeat-problem callout (Muse assignment, 12/11): this check makes the room's problem streak reach REPEAT_CALLOUT
+  // checks in a row for the first time (the newest saved checks and this one). Exactly then: a room already at that or
+  // more says nothing new; a status or health Zoom left out is never a strike (listProblem needs one given). Called for
+  // a room confirmed new too, so one seen with a problem in partial lists is not skipped (Codex review of a779dee).
+  const repeatCallout = (id: string, nm: string, now_: RoomListFacts) => {
+    if (!listProblem(now_) || !previous?.history) return;
+    const h = previous.history;
+    let n = 0;
+    for (let i = h.length - 1; i >= 0 && h[i]!.problems.includes(id); i--) n++;
+    if (n !== REPEAT_CALLOUT - 1) return;
+    const run = h.slice(h.length - n);
+    const later = run.filter((c) => Date.parse(c.at) > now).length;
+    // Only the saved times that are later than now are called so (Codex review of a779dee).
+    const span = later ? `; ${later === run.length ? "their saved times are" : "one of their saved times is"} later than now, so this computer's clock may have changed` : ` (from ${ago(run[0]!.at, now)} to ${ago(run[run.length - 1]!.at, now)})`;
+    add(nm, "worse", `Now a repeat problem: the room list shows a problem in this check and showed one in each of the last ${n} saved checks${span}, ${REPEAT_CALLOUT} checks in a row.`);
+    // Not a change since the last check (the room reads the same): counted apart in the headline, never as "changed".
+    changes[changes.length - 1]!.kind = "repeat";
+    repeatNew.add(changes[changes.length - 1]!);
+  };
   // When the last check ran: the newest list time saved (11/30).
   // A held empty read (waiting for its confirming read) was a check too (Codex review, 11/30).
   // The saved checkedAt is the last check whenever it exists, even if the clock moved back since (Codex review, 12/1).
@@ -701,6 +720,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // A health Zoom left out is not a problem by itself here; the headline says the same (Sonnet review of a2031cb).
       add(nm, newRoomProblem(now_) ? "worse" : "changed", `New room in the account (${now_.status}, ${now_.health}); seen in a partial room list ${ago(before.list.at, now)}${then} confirmed by this full one.`);
       confirmedNew.set(changes[changes.length - 1]!, now_);
+      repeatCallout(id, nm, now_);
       for (const k of reading.details.get(id)?.shared ?? []) notCompared.push(`${nm}: more than one ${k} and Zoom gave no device id to tell them apart, so they were read as one`);
       continue;
     }
@@ -763,22 +783,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       const span = () => (h.slice(h.length - n).some((c) => Date.parse(c.at) > now) ? "; their saved times are later than now, so this computer's clock may have changed" : ` (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)})`);
       if (n >= RECOVERY_MIN) add(nm, "better", `Recovered: the room list showed a problem in each of the last ${n} saved checks${span()}; it now shows none.`);
     }
-    // Repeat-problem callout (Muse assignment, 12/11): this check makes the room's problem streak reach REPEAT_CALLOUT
-    // checks in a row for the first time (the newest saved checks and this one). Exactly then: a room already at that
-    // or more says nothing new; a status or health Zoom left out is never a strike (listProblem needs one given).
-    if (listProblem(now_) && previous.history) {
-      const h = previous.history;
-      let n = 0;
-      for (let i = h.length - 1; i >= 0 && h[i]!.problems.includes(id); i--) n++;
-      if (n === REPEAT_CALLOUT - 1) {
-        const later = h.slice(h.length - n).some((c) => Date.parse(c.at) > now);
-        const span = later ? "; their saved times are later than now, so this computer's clock may have changed" : ` (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)})`;
-        add(nm, "worse", `Now a repeat problem: the room list shows a problem in this check and showed one in each of the last ${n} saved checks${span}, ${REPEAT_CALLOUT} checks in a row.`);
-        // Not a change since the last check (the room reads the same): counted apart in the headline, never as "changed".
-        changes[changes.length - 1]!.kind = "repeat";
-        repeatNew.add(changes[changes.length - 1]!);
-      }
-    }
+    repeatCallout(id, nm, now_);
 
     const detailNow = reading.details.get(id);
     let detailWas = before.detail;
