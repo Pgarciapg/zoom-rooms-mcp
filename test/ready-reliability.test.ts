@@ -95,3 +95,10 @@ test("review: unreadable history reads differently from short history", async ()
   const short = await findFreeRoom(account, { near: "Huddle A", history: { checks: [] }, now: NOW });
   assert.match(short.summary, /Reliability: not checked; only 0 saved checks; 3 are needed/);
 });
+
+// Codex review of 32175bc (12/11): no line for the room, or a room the reliability line says was not checked.
+test("review: a missing room line, or an unchecked recommended room, is said as reliability not checked", async () => {
+  const { prompt } = await ready(history(false, false, false));
+  assert.match(prompt, /If it gives no "itself is free" line for the room \(an error, more than one match, or the room is no longer free\), say its reliability was not checked, and if it is no longer free, say it is not ready after all\./);
+  assert.match(prompt, /say the same if its "Reliability:" line says that room was not checked/);
+});
