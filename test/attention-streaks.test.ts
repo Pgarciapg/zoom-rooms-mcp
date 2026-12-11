@@ -148,3 +148,10 @@ test("get_rooms_needing_attention reads what_changed's saved checks (demo)", asy
   assert.match(res.content[0].text, /Problem streak: a problem in each of the last 3 saved checks/);
   await c.close();
 });
+
+test("review (Sonnet, e5be8e9): a list id with spaces matches its saved, trimmed id", async () => {
+  const rows = [{ id: " w1 ", name: "W1", status: "Available", health: "Warning" }, row("w2", "Available", "Warning")];
+  const a = await roomsNeedingAttention(account(rows), undefined, NOW, { history: checks(["w1"], ["w1"]) });
+  assert.equal(a.rooms[0]!.name, "W1");
+  assert.equal(a.rooms[0]!.streak, 2);
+});
