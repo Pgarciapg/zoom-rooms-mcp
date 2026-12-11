@@ -593,6 +593,9 @@ export interface Change {
   room: string;
   direction: Direction;
   text: string;
+  /** "repeat" on a "Now a repeat problem" line (12/11): the room reads the same as last check, so it is counted apart
+   *  from changes in the headline. Absent on every other line. */
+  kind?: "repeat";
 }
 export interface ChangeReport {
   summary: string;
@@ -772,6 +775,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
         const span = later ? "; their saved times are later than now, so this computer's clock may have changed" : ` (from ${ago(h[h.length - n]!.at, now)} to ${ago(h[h.length - 1]!.at, now)})`;
         add(nm, "worse", `Now a repeat problem: the room list shows a problem in this check and showed one in each of the last ${n} saved checks${span}, ${REPEAT_CALLOUT} checks in a row.`);
         // Not a change since the last check (the room reads the same): counted apart in the headline, never as "changed".
+        changes[changes.length - 1]!.kind = "repeat";
         repeatNew.add(changes[changes.length - 1]!);
       }
     }

@@ -63,3 +63,10 @@ test("the headline counts a repeat problem apart, never as a room that changed",
   const r = compare(reading("Offline", "Critical"), saved(OK, OFF, OFF), NOW);
   assert.equal(r.summary, "1 room is now a repeat problem (a problem in 3 checks in a row); no other changes in what could be compared since the last check (1 hour ago).");
 });
+
+test("review (Sonnet, 8138564): the repeat line is marked in the structured changes; other lines are not", () => {
+  const r = compare(reading("Offline", "Critical"), saved(OK, OFF, OFF), NOW);
+  assert.deepEqual(r.changes.map((c) => c.kind ?? null), ["repeat"]);
+  const plain = compare(reading("Offline", "Critical"), saved(OK, OK, OK), NOW);
+  assert.ok(plain.changes.every((c) => c.kind === undefined));
+});

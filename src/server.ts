@@ -162,7 +162,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "what_changed",
     {
       title: "What changed since the last check",
-      description: `Compares the Zoom Rooms account with the last time this tool ran: rooms that went offline or came back, health that got worse or better, issues opened or closed, devices that dropped or recovered, device firmware that changed, and rooms added or removed, worst first. Then saves this check as the new starting point, in a private file on this computer only (nothing is sent anywhere and nothing in Zoom changes). The first run says there is nothing to compare yet. Anything that could not be read now or last time is listed as not compared, never as fixed or cleared${note}.`,
+      description: `Compares the Zoom Rooms account with the last time this tool ran: rooms that went offline or came back, health that got worse or better, issues opened or closed, devices that dropped or recovered, device firmware that changed, and rooms added or removed, worst first. It also says when a room recovered after 3 or more checks with a problem, and when a room becomes a repeat problem (a problem in this check and the 2 saved before it), counted apart from changes. Then saves this check as the new starting point, in a private file on this computer only (nothing is sent anywhere and nothing in Zoom changes). The first run says there is nothing to compare yet. Anything that could not be read now or last time is listed as not compared, never as fixed or cleared${note}.`,
       inputSchema: { save: z.boolean().optional().describe("Save this check as the new starting point (default true). Set false to compare without moving it.") },
       annotations: SAVES_LOCALLY,
     },
