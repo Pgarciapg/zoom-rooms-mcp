@@ -7,7 +7,7 @@
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, freeRoomsIn, isFreeNow, lookUpFits, type Fit } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
-import { longestRun, type SavedChecks } from "./streak.ts";
+import { longestRun, newestShows, type SavedChecks } from "./streak.ts";
 import { ago } from "./ago.ts";
 
 /** Saved checks in a row with a problem before a free room gets a reliability note (12/11; the repeat-problem bar). */
@@ -29,7 +29,7 @@ export interface FreeRoom {
   problemRun?: Run;
 }
 /** A run of saved checks in a row with a problem; `ongoing` when it reaches the newest saved check. */
-export type Run = { checks: number; from: string; to: string; ongoing: boolean };
+export type Run = { checks: number; from: string; to: string; ongoing: boolean; /** Saved checks after the run. */ later: number; /** The newest saved check showed a problem again (a later, shorter run). */ again: boolean };
 
 export interface FreeRoomAnswer {
   summary: string;
@@ -66,14 +66,18 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   const runOf = (row: unknown): Run | undefined => {
     if (!savedChecks || !isObj(row) || !str(row.id)) return undefined;
     const run = longestRun(savedChecks, str(row.id));
-    return run && run.checks >= FLAKY_MIN ? { ...run, ongoing: run.to === savedChecks[savedChecks.length - 1]!.at } : undefined;
+    if (!run || run.checks < FLAKY_MIN) return undefined;
+    const { end, ...rest } = run;
+    const later = savedChecks.length - 1 - end;
+    return { ...rest, ongoing: later === 0, later, again: later > 0 && newestShows(savedChecks, str(row.id)) };
   };
   const runWords = (run: Run | undefined) => {
     if (!run) return "";
     const a = ago(run.from, now);
     const b = ago(run.to, now);
-    const later = savedChecks ? savedChecks.length - 1 - savedChecks.findLastIndex((c) => c.at === run.to) : 0;
-    return `reliability: the room list showed a problem in ${run.checks} saved checks in a row${a && b ? ` (from ${a} ago to ${b} ago)` : ""}${!run.ongoing && later > 0 ? `, not in the ${later === 1 ? "newer saved check" : `${later} newer saved checks`}` : ""}, so confirm it works before you use it`;
+    // After the run: the newest check showed a problem again, or the newer checks did not (Codex review of 2f08b70).
+    const after = run.ongoing ? "" : run.again ? ", and the newest saved check showed a problem again" : `, not in the ${run.later === 1 ? "newer saved check" : `${run.later} newer saved checks`}`;
+    return `reliability: the room list showed a problem in ${run.checks} saved checks in a row${a && b ? ` (from ${a} ago to ${b} ago)` : ""}${after}, so confirm it works before you use it`;
   };
   // The summary's reliability line: what was looked at, how many free rooms are marked, and any that could not be checked.
   const reliabilityLine = (flagged: number, checked: number, unchecked: number): { history?: FreeRoomAnswer["history"]; line: string | null } => {
@@ -320,9 +324,14 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   head = `${itself}${head}`;
   // Each listed room's run, by the row freeRoomsIn kept for it (the first free row here with that id): a room listed only
   // by room_id is not checked, never given another room's run (Sonnet review of 2870e46).
-  let unchecked = nearUnchecked;
+  // Rooms with no id at all are listed apart (could not check), but they are free rooms not checked too (Codex, 2f08b70).
+  let unchecked = nearUnchecked + idless.length;
+  // freeRoomsIn's busy rule: a row whose id or room_id is busy in any row was not listed, so it never lends its run.
+  const busy = new Set<string>();
+  for (const x of rooms) for (const k of [str(x.id), str(x.room_id)]) if (k && !isFreeNow(x)) busy.add(k);
+  const kept = (x: Record<string, unknown>) => !(str(x.id) && busy.has(str(x.id))) && !(str(x.room_id) && busy.has(str(x.room_id)));
   for (const r of rooms_) {
-    const row = rooms.find((x) => (str(x.id) || str(x.room_id)) === r.id && locations.has(str(x.location_id)) && isFreeNow(x));
+    const row = rooms.find((x) => (str(x.id) || str(x.room_id)) === r.id && locations.has(str(x.location_id)) && isFreeNow(x) && kept(x));
     if (!row || !str(row.id)) {
       unchecked++;
       continue;
@@ -331,7 +340,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     if (run) r.problemRun = run;
   }
   const flagged = rooms_.filter((r) => r.problemRun).length + (nearRun ? 1 : 0);
-  const { history, line: historyLine } = reliabilityLine(flagged, rooms_.length + nearChecked + nearUnchecked - unchecked, unchecked);
+  const { history, line: historyLine } = reliabilityLine(flagged, rooms_.length + idless.length + nearChecked + nearUnchecked - unchecked, unchecked);
   const reliability = (r: FreeRoom) => (r.problemRun ? `; ${runWords(r.problemRun)}` : "");
   const lines = [head, "", ...rooms_.map((r) => `- ${r.name}${r.name.includes("(Zoom room ") ? "" : ` (Zoom room ${cleanName(r.id)})`}: ${r.text}${reliability(r)}`), ...(historyLine ? ["", historyLine] : []), "", CALENDAR];
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));

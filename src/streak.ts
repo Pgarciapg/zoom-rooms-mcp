@@ -55,13 +55,17 @@ export const streakOf = (checks: { at: string; problems: string[]; kinds?: Recor
 /** The longest run of saved checks in a row that showed the room with a problem, anywhere in the kept checks (the latest
  *  run on a tie), with when its first and last checks ran; null when there is none. For "is this room flaky?" (12/11):
  *  a run that ended before the newest save still counts. */
-export const longestRun = (checks: { at: string; problems: string[] }[], id: string): { checks: number; from: string; to: string } | null => {
+export const longestRun = (checks: { at: string; problems: string[] }[], id: string): { checks: number; from: string; to: string; end: number } | null => {
   if (!id) return null;
-  let best: { checks: number; from: string; to: string } | null = null;
+  let best: { checks: number; from: string; to: string; end: number } | null = null;
   let n = 0;
   checks.forEach((c, i) => {
     n = hasProblem(c, id) ? n + 1 : 0;
-    if (n && (!best || n >= best.checks)) best = { checks: n, from: checks[i - n + 1]!.at, to: c.at };
+    // `end` is the run's last check's index, so "ongoing" never depends on two checks having different times.
+    if (n && (!best || n >= best.checks)) best = { checks: n, from: checks[i - n + 1]!.at, to: c.at, end: i };
   });
   return best;
 };
+
+/** Whether the newest saved check showed the room with a problem. */
+export const newestShows = (checks: { problems: string[] }[], id: string) => !!id && checks.length > 0 && hasProblem(checks[checks.length - 1]!, id);
