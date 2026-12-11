@@ -7,6 +7,11 @@
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, freeRoomsIn, isFreeNow, lookUpFits, type Fit } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
+import { longestRun, type SavedChecks } from "./streak.ts";
+import { ago } from "./ago.ts";
+
+/** Saved checks in a row with a problem before a free room gets a reliability note (12/11; the repeat-problem bar). */
+export const FLAKY_MIN = 3;
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -19,6 +24,9 @@ export interface FreeRoom {
   seats: number | null;
   fit: Fit | "not_looked_up";
   text: string;
+  /** Reliability (Muse assignment, 12/11): the longest run of saved checks in a row that showed this room with a
+   *  problem, when it is FLAKY_MIN or more, with when its first and last checks ran. Absent otherwise. */
+  problemRun?: { checks: number; from: string; to: string };
 }
 
 export interface FreeRoomAnswer {
@@ -36,12 +44,14 @@ export interface FreeRoomAnswer {
    *  null otherwise. `where` is its Zoom place, or null when Zoom gives the room no location. */
   largestTooSmall?: { id: string; name: string; seats: number; where: string | null } | null;
   couldNotCheck: string[];
+  /** Reliability notes (12/11): how many saved checks were looked at, or why none could be. Absent when not asked. */
+  history?: { checks: number; note: string | null };
 }
 
 // Not "healthy" for every room: Zoom's documented room list gives no health, and such rooms are marked (11/26).
 const CALENDAR = "Free here means not in a meeting in Zoom's room list right now, and healthy where Zoom gives health; Zoom's room list does not show later bookings, so check the room's calendar before taking it.";
 
-export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: number | null; near?: string | null } = {}): Promise<FreeRoomAnswer> => {
+export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: number | null; near?: string | null; history?: SavedChecks; now?: number } = {}): Promise<FreeRoomAnswer> => {
   const attendees = opts.attendees ?? null;
   const base = { view: "free-rooms" as const, attendees, near: null, rooms: [], notLookedUp: 0, largestTooSmall: null };
   const couldNotCheck: string[] = [];
@@ -215,7 +225,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     out.sort((a, b) => rank[a.fit]! - rank[b.fit]! || (a.fit === "fits" ? a.seats! - b.seats! : 0));
   }
   const rest = free.slice(FIT_LOOKUP_LIMIT).map((r) => ({ id: r.id, name: r.name, seats: null, fit: "not_looked_up" as const, text: "seats not looked up" }));
-  const rooms_ = [...out, ...rest];
+  const rooms_: FreeRoom[] = [...out, ...rest];
   const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
   // Past the lookup limit only the first rooms by name have seats, so "smallest" and "largest" are of those, said so.
@@ -263,7 +273,41 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     if (rest.length) head += ` ${plural(rest.length, "more free room was", "more free rooms were")} not looked up.`;
   }
   head = `${itself}${head}`;
-  const lines = [head, "", ...rooms_.map((r) => `- ${r.name}${r.name.includes("(Zoom room ") ? "" : ` (Zoom room ${cleanName(r.id)})`}: ${r.text}`), "", CALENDAR];
+  // Reliability notes (Muse assignment, 12/11): the saved checks are keyed by the room list's own id, so a room listed
+  // only by room_id never takes another room's run. A run anywhere in the kept checks counts: a room that keeps breaking
+  // and coming back is the flaky one. Fewer than FLAKY_MIN saved checks: no claim either way.
+  const now = opts.now ?? Date.now();
+  const H = opts.history;
+  let history: FreeRoomAnswer["history"];
+  let historyLine: string | null = null;
+  if (H && "error" in H) {
+    history = { checks: 0, note: H.error };
+    historyLine = `Reliability: not checked; the saved checks could not be read (${H.error}).`;
+  } else if (H && H.checks.length < FLAKY_MIN) {
+    const note = `only ${plural(H.checks.length, "saved check")}; ${FLAKY_MIN} are needed (what_changed saves one each time it saves)`;
+    history = { checks: H.checks.length, note };
+    historyLine = `Reliability: not checked; ${note}.`;
+  } else if (H) {
+    history = { checks: H.checks.length, note: null };
+    const ownId = new Set(rooms.map((r) => str(r.id)).filter(Boolean));
+    for (const r of rooms_) {
+      const run = ownId.has(r.id) ? longestRun(H.checks, r.id) : null;
+      if (run && run.checks >= FLAKY_MIN) r.problemRun = run;
+    }
+    const flagged = rooms_.filter((r) => r.problemRun).length;
+    const last = ago(H.checks[H.checks.length - 1]!.at, now);
+    const from = `the last ${plural(H.checks.length, "saved check")}${last ? `; the newest ran ${last} ago` : ""}`;
+    historyLine = flagged
+      ? `Reliability: ${plural(flagged, "free room")} had a problem in ${FLAKY_MIN} or more saved checks in a row (marked), from ${from}.`
+      : `Reliability: none of these free rooms had a problem in ${FLAKY_MIN} saved checks in a row (from ${from}).`;
+  }
+  const reliability = (r: FreeRoom) => {
+    if (!r.problemRun) return "";
+    const a = ago(r.problemRun.from, now);
+    const b = ago(r.problemRun.to, now);
+    return `; reliability: the room list showed a problem in ${r.problemRun.checks} saved checks in a row${a && b ? ` (from ${a} ago to ${b} ago)` : ""}, so check it works before you book it`;
+  };
+  const lines = [head, "", ...rooms_.map((r) => `- ${r.name}${r.name.includes("(Zoom room ") ? "" : ` (Zoom room ${cleanName(r.id)})`}: ${r.text}${reliability(r)}`), ...(historyLine ? ["", historyLine] : []), "", CALENDAR];
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
-  return { ...base, near: nearOut, ...placeOut, rooms: rooms_, notLookedUp: rest.length, largestTooSmall, couldNotCheck, summary: lines.join("\n") };
+  return { ...base, near: nearOut, ...placeOut, rooms: rooms_, notLookedUp: rest.length, largestTooSmall, couldNotCheck, summary: lines.join("\n"), ...(history ? { history } : {}) };
 };

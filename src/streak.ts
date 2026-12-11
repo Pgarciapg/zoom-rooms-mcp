@@ -51,3 +51,17 @@ export const streakOf = (checks: { at: string; problems: string[]; kinds?: Recor
   const kind = kinds.every((k) => k && Object.hasOwn(PROBLEM_KIND_WORDS, k)) ? (new Set(kinds).size === 1 ? kinds[0]! : "varied") : undefined;
   return { streak: n, since: run[0]!.at, ...(kind ? { kind } : {}) };
 };
+
+/** The longest run of saved checks in a row that showed the room with a problem, anywhere in the kept checks (the latest
+ *  run on a tie), with when its first and last checks ran; null when there is none. For "is this room flaky?" (12/11):
+ *  a run that ended before the newest save still counts. */
+export const longestRun = (checks: { at: string; problems: string[] }[], id: string): { checks: number; from: string; to: string } | null => {
+  if (!id) return null;
+  let best: { checks: number; from: string; to: string } | null = null;
+  let n = 0;
+  checks.forEach((c, i) => {
+    n = hasProblem(c, id) ? n + 1 : 0;
+    if (n && (!best || n >= best.checks)) best = { checks: n, from: checks[i - n + 1]!.at, to: c.at };
+  });
+  return best;
+};
