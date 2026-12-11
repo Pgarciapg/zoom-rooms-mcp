@@ -185,12 +185,13 @@ test("review: a room listed by room_id is said as not checked by that reason, no
 test("review: with only an id-less free room, the reliability line still says it was not checked", async () => {
   const rooms = [{ name: "No Ids", status: "Available", health: "Healthy", location_id: "L4" }];
   const a = await findFreeRoom(fake(rooms), { history: checks([], [], []), now: NOW });
+  assert.deepEqual(a.history, { checks: 3, note: null, unchecked: 1 });
   assert.match(a.summary, /Reliability: .*1 free room listed without the id the saved checks use was not checked\./);
 });
 
 test("review: the named room's own rows never lend a run to a listed room", async () => {
   const rooms = [{ id: "b", room_id: "a", name: "Named", status: "Available", health: "Healthy", location_id: "L4" }, { room_id: "b", name: "Fallback", status: "Available", health: "Healthy", location_id: "L4" }];
-  const a = await findFreeRoom(fake(rooms), { near: "a", history: checks(["b"], ["b"], ["b"]), now: NOW });
-  const fb = a.rooms.find((r) => r.name === "Fallback");
-  if (fb) assert.equal(fb.problemRun, undefined);
+  const a = await findFreeRoom(fake(rooms), { near: "Named", history: checks(["b"], ["b"], ["b"]), now: NOW });
+  assert.equal(a.near?.name, "Named");
+  assert.ok(a.rooms.every((r) => r.problemRun === undefined));
 });

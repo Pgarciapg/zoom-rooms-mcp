@@ -47,7 +47,7 @@ export interface FreeRoomAnswer {
   largestTooSmall?: { id: string; name: string; seats: number; where: string | null } | null;
   couldNotCheck: string[];
   /** Reliability notes (12/11): how many saved checks were looked at, or why none could be. Absent when not asked. */
-  history?: { checks: number; note: string | null };
+  history?: { checks: number; note: string | null; /** Free rooms listed without the id the saved checks use. */ unchecked?: number };
 }
 
 // Not "healthy" for every room: Zoom's documented room list gives no health, and such rooms are marked (11/26).
@@ -102,7 +102,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       : unchecked
         ? `Reliability: none of the ${plural(checked, "free room")} checked had a problem in ${FLAKY_MIN} saved checks in a row (from ${from})${not}.`
         : `Reliability: none of these free rooms had a problem in ${FLAKY_MIN} saved checks in a row (from ${from}).`;
-    return { history: { checks: savedChecks.length, note: null }, line };
+    return { history: { checks: savedChecks.length, note: null, ...(unchecked ? { unchecked } : {}) }, line };
   };
   let rooms: Record<string, unknown>[];
   try {
