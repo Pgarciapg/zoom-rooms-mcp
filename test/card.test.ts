@@ -49,8 +49,10 @@ test("card: nothing wrong but something unread is not an all-clear, and rooms pa
 });
 
 test("card: additive only - same content and structuredContent with or without the card; the tool links the card", async () => {
-  const withCard = await attention({ client: new DemoZoomRoomsClient(), source: "demo" });
-  const without = await attention({ client: new DemoZoomRoomsClient(), source: "demo", cardHtml: null });
+  // One clock for both: the demo's saved checks (problem streaks, 12/11) are dated from it.
+  const t = Date.now();
+  const withCard = await attention({ client: new DemoZoomRoomsClient(), source: "demo", now: () => t });
+  const without = await attention({ client: new DemoZoomRoomsClient(), source: "demo", cardHtml: null, now: () => t });
   assert.deepEqual(withCard.content, without.content);
   assert.deepEqual(withCard.structuredContent, without.structuredContent);
 

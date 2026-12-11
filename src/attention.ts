@@ -9,6 +9,7 @@ import { PlaceNamer } from "./locations.ts";
 import { allocateMoveTo, cleanName, sizeWords, freeRoomsIn, lookUpFits, readCapacity, type RoomFit } from "./move-to.ts";
 import { ago } from "./ago.ts";
 import { deviceName } from "./device-fields.ts";
+import { PROBLEM_KIND_WORDS, streakOf, type SavedChecks } from "./streak.ts";
 
 /** A room computer that is up (same rule as diagnose.ts; kept here so the two modules do not import each other). */
 const UP_STATUS = /^(available|online|in ?meeting|idle|connected)$/i;
@@ -46,6 +47,13 @@ export interface AttentionRoom {
   moveToSize: RoomFit | null;
   /** This room's own seats from its Zoom profile (basic.capacity), or null. */
   seats: number | null;
+  /** Problem streak (Muse assignment, 12/11): saved checks in a row, newest first, in which the room list showed this
+   *  room with a problem, and when the first of them ran. Absent when no saved check shows it, or none could be read. */
+  streak?: number;
+  streakSince?: string;
+  /** One kind ("offline", "critical", "warning") when every check in the streak recorded the same, "varied" when they
+   *  differ; absent when any check in it recorded no kind (saves from before 12/10). */
+  streakKind?: string;
 }
 
 export interface Attention {
@@ -62,6 +70,8 @@ export interface Attention {
   devicesClear: boolean;
   /** Why any place shows a Zoom location code instead of a name, or null. Never affects allClear. */
   placeNote: string | null;
+  /** Problem streaks (12/11): how many saved checks were looked at, or why none could be. Absent when not asked. */
+  history?: { checks: number; note: string | null };
 }
 
 /** Problem rooms read in detail per call; the rest are still counted and named. */
@@ -108,7 +118,7 @@ export const deviceStep = (room: Pick<AttentionRoom, "issues" | "devices">): str
   return null;
 };
 
-export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DETAIL_LIMIT, now = Date.now()): Promise<Attention> => {
+export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DETAIL_LIMIT, now = Date.now(), opts: { history?: SavedChecks } = {}): Promise<Attention> => {
   const couldNotCheck: string[] = [];
   let rooms: any[];
   try {
@@ -158,6 +168,8 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   const places = new PlaceNamer(client);
   // How each room's own reads went, for the no-health rooms read below.
   const readOk = new Map<string, { clean: boolean; noAlerts: boolean }>();
+  // Each detailed room's own `id` in the room list, the key what_changed saves problem rooms by (never room_id).
+  const listIds = new Map<AttentionRoom, string>();
   const readOne = async ({ r, level }: { r: any; level: Level }): Promise<AttentionRoom> => {
       const id = rowId(r);
       const name = str(r.name) || id;
@@ -205,7 +217,9 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       const candidates = inMeeting
         ? freeRoomsIn(rooms, new Set([id, str(r.room_id), str(detail?.room_id)].filter(Boolean)), new Set([profileCode, str(r.location_id)].filter(Boolean)))
         : [];
-      return { id, name, level, health: str(r.health), where, inMeeting, ...base, next: nextStep(base, now), moveTo: candidates, moveToNote: null, moveToSize: null as RoomFit | null, seats: readCapacity(detail) };
+      const room: AttentionRoom = { id, name, level, health: str(r.health), where, inMeeting, ...base, next: nextStep(base, now), moveTo: candidates, moveToNote: null, moveToSize: null as RoomFit | null, seats: readCapacity(detail) };
+      listIds.set(room, str(r.id).trim());
+      return room;
   };
   const detailed = await Promise.all(problems.slice(0, limit).map(readOne));
   // Zoom's documented room list has no health field (Codex review, 11/25): an up room with none could still have a
@@ -234,9 +248,31 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   if (quiet.length > spare) couldNotCheck.push(`${quiet.length - spare} more ${quiet.length - spare === 1 ? "room" : "rooms"} with no health from Zoom ${quiet.length - spare === 1 ? "was" : "were"} not read (past the limit of ${limit} rooms read per call).`);
   if (alertsUnread) couldNotCheck.push(alertsNote(alertsUnread));
   for (const r of unknownHealth) couldNotCheck.push(`${str(r.name) || rowId(r)}: health is "${str(r.health) || "not reported"}", so it could not be classed as healthy.`);
-  // Within a level: offline first, then the oldest open issue first.
+  // Problem streaks (Muse assignment, 12/11), by the same saved checks and rule as diagnose_rooms: keyed by the room
+  // list's own id, as what_changed saves it. A room no saved check shows gets no streak claim.
+  const H = opts.history;
+  let history: Attention["history"];
+  let historyLine: string | null = null;
+  if (H && "error" in H) {
+    history = { checks: 0, note: H.error };
+    historyLine = `Problem streaks: not shown; the saved checks could not be read (${H.error}).`;
+  } else if (H && H.checks.length) {
+    history = { checks: H.checks.length, note: null };
+    for (const room of detailed) {
+      const s = streakOf(H.checks, listIds.get(room) ?? "");
+      if (!s) continue;
+      room.streak = s.streak;
+      room.streakSince = s.since;
+      if (s.kind) room.streakKind = s.kind;
+    }
+    const last = ago(H.checks[H.checks.length - 1]!.at, now);
+    historyLine = `Problem streaks: from the last ${H.checks.length === 1 ? "saved check" : `${H.checks.length} saved checks`} (what_changed saves one each run)${last ? `; the newest ran ${last} ago` : ""}.`;
+  } else if (H) history = { checks: 0, note: null };
+  // Within a level: offline first, then the longer problem streak (12/11; no streak counts as none, ties keep the order
+  // below), then the oldest open issue first. A level never reorders on streak: a long-running warning never jumps a
+  // critical.
   const firstSince = (room: AttentionRoom) => room.issues.map((i) => i.since ?? "~").sort()[0] ?? "~";
-  detailed.sort((a, b) => (a.level === b.level ? Number(b.status.toLowerCase() === "offline") - Number(a.status.toLowerCase() === "offline") || firstSince(a).localeCompare(firstSince(b)) : a.level === "critical" ? -1 : 1));
+  detailed.sort((a, b) => (a.level === b.level ? Number(b.status.toLowerCase() === "offline") - Number(a.status.toLowerCase() === "offline") || (b.streak ?? 0) - (a.streak ?? 0) || firstSince(a).localeCompare(firstSince(b)) : a.level === "critical" ? -1 : 1));
   // Several meetings in the same place: each gets a different free room, worst room first (same order as the list).
   allocateMoveTo(detailed.map((room) => ({ name: room.name, candidates: room.moveTo }))).forEach((m, i) => Object.assign(detailed[i]!, m));
   // The seats of each meeting's first suggestion (one profile read each; picks never repeat across meetings).
@@ -261,15 +297,21 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       const place = [room.where, twin ? `Zoom room ${cleanName(room.id)}` : null].filter(Boolean).join(", ");
       const head = `${i + 1}. [${room.level === "critical" ? "Critical" : "Warning"}] ${room.name}${place ? ` (${place})` : ""}: ${room.status}${room.inMeeting ? `, in a meeting right now (fix after it ends${room.moveTo.length ? `, or move it to ${room.moveTo[0]!.name}${sizeWords(room)}, free now in the same Zoom location` : room.moveToNote ? `; ${room.moveToNote}` : ""})` : ""}.`;
       lines.push(head);
+      if (room.streak) {
+        const since = room.streakSince ? ago(room.streakSince, now) : null;
+        const kind = !room.streakKind ? "" : room.streakKind === "varied" ? ", the room list's problem varied" : `, the room list showed ${PROBLEM_KIND_WORDS[room.streakKind]}${room.streak === 1 ? "" : " each time"}`;
+        lines.push(`   Problem streak: ${room.streak === 1 ? "a problem in the last saved check only" : `a problem in each of the last ${room.streak} saved checks`}${since ? ` (first seen ${since} ago)` : ""}${kind}.`);
+      }
       for (const issue of room.issues) lines.push(`   Issue: ${issue.issue}${issue.since ? ` (since ${issue.since}${issue.age ? `, ${issue.age} ago` : ""})` : ""}.`);
       if (room.devices.length) lines.push(`   Devices not online: ${room.devices.join("; ")}.`);
       lines.push(`   Next: ${room.next}`);
     });
     if (hidden > 0) lines.push(`${hidden} more problem room${hidden === 1 ? "" : "s"} not read in detail: ${notReadInDetail.join(", ")}.`);
+    if (historyLine) lines.push(historyLine);
     lines.push("For one room's full answer, call diagnose_room with its id.");
   }
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
   const placeNote = places.note();
   if (placeNote) lines.push("", placeNote);
-  return { summary: lines.join("\n"), total: rooms.length, needAttention: problems.length, counts, rooms: detailed, notReadInDetail, couldNotCheck, allClear, devicesClear, placeNote };
+  return { summary: lines.join("\n"), total: rooms.length, needAttention: problems.length, counts, rooms: detailed, notReadInDetail, couldNotCheck, allClear, devicesClear, placeNote, ...(history ? { history } : {}) };
 };

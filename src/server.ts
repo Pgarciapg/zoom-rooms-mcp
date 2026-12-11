@@ -148,7 +148,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
   };
   const runAttention = inTime(budget, async (_args: unknown, _late, startedAt) => {
     try {
-      const result = await roomsNeedingAttention(zoomFor(startedAt));
+      const result = await roomsNeedingAttention(zoomFor(startedAt), undefined, now(), { history: await savedHistory() });
       // The card reads _meta.card; content and structuredContent are exactly what they are without the card.
       return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown>, _meta: { card: attentionCard(result, source) } };
     } catch (error) {
