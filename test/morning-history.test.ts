@@ -77,3 +77,14 @@ test("a morning with neither: none of those words, so the prompt's lead part is 
   const { both } = await morning(OK, history(OK, OK, OK));
   assert.ok(!both.includes(REPEAT) && !both.includes(RECOVERED) && !STREAK.test(both), both);
 });
+
+// Sonnet review of 1569b21 (12/11).
+test("review: unreadable history is said, never read as no repeats; a room is not described twice", async () => {
+  const { prompt } = await morning(OK, history(OK, OK, OK));
+  assert.match(prompt, /if get_rooms_needing_attention says its problem streaks could not be read, or what_changed failed or lists rooms it could not compare, say the repeat and recovery history was not fully checked/);
+  assert.match(prompt, /A room already named in step 0 is counted here but not described again: give only its next step\./);
+  // The words the prompt keys on for unreadable history are the attention tool's own.
+  const { roomsNeedingAttention } = await import("../src/attention.ts");
+  const a = await roomsNeedingAttention(account(OFF), undefined, NOW, { history: { error: "bad file" } });
+  assert.match(a.summary, /Problem streaks: not shown; the saved checks could not be read/);
+});
