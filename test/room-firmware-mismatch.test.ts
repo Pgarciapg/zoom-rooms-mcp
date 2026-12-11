@@ -74,3 +74,23 @@ test("review: control characters in a model or name never reach the text", async
   assert.doesNotMatch(d.summary, /\n|\u001b/);
   assert.match(diagnosisText(d), /- Rally \[31m: 1\.0 \(Cam A\); 2\.0 \(B\)\./);
 });
+
+// Codex review of 75a72fb (12/11).
+test("review: a plural category word is no model", async () => {
+  const d = await diagnoseRoom(fake([dev("M1", "Microphones", "1.0"), dev("M2", "Microphones", "2.0")]), "r1", NOW);
+  assert.deepEqual(d.firmwareMismatch, []);
+});
+
+test("review: zero-width characters never split a model or a version", async () => {
+  const split = await diagnoseRoom(fake([dev("A", "Rally", "1.0"), dev("B", "Rally\u200b", "2.0")]), "r1", NOW);
+  assert.equal(split.firmwareMismatch.length, 1);
+  const same = await diagnoseRoom(fake([dev("A", "Rally", "1.0"), dev("B", "Rally", "1.0\u200b")]), "r1", NOW);
+  assert.deepEqual(same.firmwareMismatch, []);
+});
+
+test("review: one device listed twice is one device; two units with one name carry their device id", async () => {
+  const dup = await diagnoseRoom(fake([dev("Cam", "Rally", "1.0", { id: "d1" }), dev("Cam", "Rally", "2.0", { id: "d1" })]), "r1", NOW);
+  assert.deepEqual(dup.firmwareMismatch, []);
+  const twins = await diagnoseRoom(fake([dev("Camera", "Rally", "1.0", { id: "d1" }), dev("Camera", "Rally", "2.0", { id: "d2" })]), "r1", NOW);
+  assert.match(diagnosisText(twins), /- Rally: 1\.0 \(Camera \(device d1\)\); 2\.0 \(Camera \(device d2\)\)\./);
+});

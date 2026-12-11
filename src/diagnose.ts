@@ -259,18 +259,30 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   // a placeholder or a generic word like "Camera"); a missing or placeholder firmware is never a version.
   // A leading "v" before a digit is no new version ("v1.8" is "1.8"), and the order goes by that key (Sonnet review of
   // 61924b5). Names and models are put on one line with no control characters before they reach the text.
-  const fwKey = (fw: string) => firmwareKey(fw).replace(/^v(?=\d)/, "");
-  const flat = (t: string) => t.replace(/[\p{C}]+/gu, " ").replace(/\s+/g, " ").trim();
+  // Invisible and control characters out first, so "1.0" and "1.0" with a zero-width space are one (Codex, 75a72fb).
+  const flat = (t: string) => t.replace(/[\p{Cc}]+/gu, " ").replace(/[\p{Cf}]+/gu, "").replace(/\s+/g, " ").trim();
+  const fwKey = (fw: string) => firmwareKey(flat(fw)).replace(/^v(?=\d)/, "");
+  // A plural category word ("Microphones", "Cameras") is no model either (Codex review of 75a72fb).
+  const generic = (m: string) => GENERIC_DEVICE.test(m) || GENERIC_DEVICE.test(m.replace(/s$/i, ""));
   const firmwareMismatch: FirmwareMismatch[] = (() => {
     type Group = { model: string; known: Map<string, { firmware: string; devices: string[] }>; unknown: string[] };
     const groups = new Map<string, Group>();
-    for (const d of deviceRows) {
-      const model = deviceModel(d);
-      if (!model || GENERIC_DEVICE.test(model.replace(/\s+/g, " ").trim())) continue;
-      const key = model.toLowerCase().replace(/\s+/g, " ").trim();
-      const g: Group = groups.get(key) ?? { model: flat(model), known: new Map(), unknown: [] };
+    // One device listed twice (same Zoom device id) counts once, its first row (Codex review of 75a72fb).
+    const seenIds = new Set<string>();
+    const ids = deviceRows.map((d) => str(d.id) || str(d.device_id));
+    for (const [i, d] of deviceRows.entries()) {
+      const id = ids[i]!;
+      if (id && seenIds.has(id)) continue;
+      if (id) seenIds.add(id);
+      const model = flat(deviceModel(d));
+      if (!model || generic(model)) continue;
+      const key = model.toLowerCase();
+      const g: Group = groups.get(key) ?? { model, known: new Map(), unknown: [] };
       groups.set(key, g);
-      const name = flat(deviceName(d)) || "Device";
+      // Two units with one name carry their Zoom device id, so it is clear which runs which version (Codex, 75a72fb).
+      const base = flat(deviceName(d)) || "Device";
+      const twin = deviceRows.filter((o, j) => j !== i && (flat(deviceName(o)) || "Device") === base && flat(deviceModel(o)).toLowerCase() === key).length > 0;
+      const name = twin && id ? `${base} (device ${flat(id)})` : base;
       const fw = realFirmware(deviceFirmware(d));
       if (!fw) g.unknown.push(name);
       else {
