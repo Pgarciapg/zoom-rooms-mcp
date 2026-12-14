@@ -154,10 +154,12 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
   const caseId = rooms.filter((x) => ids(x).some((i) => i.toLowerCase() === raw.toLowerCase()));
   const byId = exactId.length ? exactId : caseId;
   // Exact name first, then names that start with the query, then names containing it; ties by name. Spaces count both
-  // ways, so "boardroom" finds "Board-room" and "board room" finds "Boardroom" (Codex review of 609e07f).
+  // ways for a whole name or its start, so "boardroom" finds "Board-room" and "board room" finds "Boardroom" (Codex review of 609e07f).
   const tight = (s: string) => s.replace(/ /g, "");
   const qt = tight(q);
-  const fitKey = (k: string) => (k === q || tight(k) === qt ? 0 : k.startsWith(q) || tight(k).startsWith(qt) ? 1 : k.includes(q) || tight(k).includes(qt) ? 2 : 3);
+  // Spaces removed counts only for a whole name or its start, never in the middle: "g h" must not find "Big Huddle"
+  // (Sonnet review of fa2d172).
+  const fitKey = (k: string) => (k === q || tight(k) === qt ? 0 : k.startsWith(q) || tight(k).startsWith(qt) ? 1 : k.includes(q) ? 2 : 3);
   const fit = (x: Room) => Math.min(...x.keys.map(fitKey));
   const byName = rooms.filter((x) => fit(x) < 3);
   const hits = [...new Set([...byId, ...byName])].sort(

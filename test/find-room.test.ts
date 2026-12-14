@@ -220,3 +220,10 @@ test("one room's tool text carries the full diagnosis, firmware notice included 
   assert.match(r.content[0].text, /^Found Conference 4B: Offline, Critical, needs attention\.\n\nConference 4B/);
   assert.match(r.content[0].text, /Findings, worst first:/);
 });
+
+test("a spaced query never matches across words in the middle of a name (Sonnet review)", async () => {
+  const rows = [{ id: "a", name: "Cabin", status: "Available", health: "Healthy" }, { id: "b", name: "Big Huddle", status: "Available", health: "Healthy" }];
+  assert.equal((await findRoom(list(rows), "g h", NOW)).outcome, "none");
+  assert.equal((await findRoom(list(rows), "a b", NOW)).outcome, "none");
+  assert.equal((await findRoom(list(rows), "big hud", NOW)).matches[0]?.name, "Big Huddle");
+});
