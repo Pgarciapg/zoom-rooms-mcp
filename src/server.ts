@@ -7,6 +7,7 @@ import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
 import { KINDS, kindView } from "./problem-kinds.ts";
+import { sameElsewhere } from "./same-elsewhere.ts";
 import { findRoom, findRoomText, MATCH_LIST_LIMIT, QUERY_MAX } from "./find-room.ts";
 import { findFreeRoom } from "./free-room.ts";
 import { locationSummary } from "./location-summary.ts";
@@ -291,7 +292,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "diagnose_room",
     {
       title: "Diagnose one Zoom Room",
-      description: `Why one Zoom Room is unhappy and what to check first: the room computer, each open issue and each device that is not online, with an issue and the failing device it describes joined into one finding, worst first, each with one check. Says whether a meeting is running in it now and, for a room with a problem, names up to three other rooms in the same Zoom location that are healthy and free right now, each with its seats when Zoom gives them. Pass attendees (the meeting size) to see whether each room fits it; rooms that fit are named first. Without a meeting size, or when Zoom gives no seats for a room, it says "capacity not compared" and never guesses a fit. It also flags two or more devices of one reported model on different firmware in the room (a notice, not a fault). Anything it could not read is listed apart, and it never reports all clear while something could not be read${note}.`,
+      description: `Why one Zoom Room is unhappy and what to check first: the room computer, each open issue and each device that is not online, with an issue and the failing device it describes joined into one finding, worst first, each with one check. Says whether a meeting is running in it now and, for a room with a problem, names up to three other rooms in the same Zoom location that are healthy and free right now, each with its seats when Zoom gives them. Pass attendees (the meeting size) to see whether each room fits it; rooms that fit are named first. Without a meeting size, or when Zoom gives no seats for a room, it says "capacity not compared" and never guesses a fit. It also flags two or more devices of one reported model on different firmware in the room (a notice, not a fault), and for a room with a problem says which other rooms have the same kind of problem right now (camera, audio, offline, ...), or that none do, so a one-off reads as a one-off. Anything it could not read is listed apart, and it never reports all clear while something could not be read${note}.`,
       inputSchema: {
         roomId,
         attendees: z.number().int().min(1).max(MAX_ATTENDEES).optional().describe("How many people are in the meeting, if known. Used only to say whether each free room's seats fit; never guessed."),
@@ -300,8 +301,16 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     },
     inTime(budget, async ({ roomId, attendees }: { roomId: string; attendees?: number }, _late, startedAt) => {
       try {
-        const result = await diagnoseRoom(zoomFor(startedAt), roomId, undefined, undefined, undefined, { moveTo: true, attendees });
-        return { content: [{ type: "text" as const, text: diagnosisText(result) }], structuredContent: { source, ...result } as Record<string, unknown> };
+        const zoom = zoomFor(startedAt);
+        // Same kind of problem in other rooms right now (Muse assignment, 12/14): "fleet-wide" versus "just this room".
+        // The other rooms are read the way get_rooms_needing_attention reads them, at the same time as the diagnosis so
+        // the answer takes no longer; the line is shown only for a room with a problem.
+        const others = roomsNeedingAttention(zoom, undefined, now()).catch(() => null);
+        const result = await diagnoseRoom(zoom, roomId, undefined, undefined, undefined, { moveTo: true, attendees });
+        const fleet = await others;
+        const elsewhere = result.findings.length && fleet ? sameElsewhere(result, fleet, [roomId]) : null;
+        const text = diagnosisText(result) + (elsewhere ? `\n\n${elsewhere.text}` : "");
+        return { content: [{ type: "text" as const, text }], structuredContent: { source, ...result, sameElsewhere: elsewhere } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
       }

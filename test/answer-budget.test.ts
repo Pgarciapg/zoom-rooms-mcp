@@ -5,6 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { HttpZoomRoomsClient, type ZoomRoomsClient } from "../src/client.ts";
 import { MemorySnapshotStore, readAccount } from "../src/changes.ts";
 import { createServer } from "../src/server.ts";
+import { diagnoseRoom } from "../src/diagnose.ts";
 
 // Codex review of beaf5dc (11/25): three ways a slow Zoom could push a tool past a default MCP client's 60 s deadline.
 // These tests use small budgets so they run in about a second; the shape is the same at 50 s.
@@ -129,13 +130,23 @@ test("review: diagnose_room on an offline room answers within the budget even wh
 });
 
 test("review: diagnose_room reads the room profile and its devices at the same time", async () => {
-  const c = await connect(slowDetails(300), 5_000);
+  // The diagnosis itself, timed alone: since 12/14 the tool also reads the other rooms (same problem elsewhere) at the
+  // same time, which has its own reads, so the tool's total is checked against its budget in the test above instead.
+  const t0 = Date.now();
+  const d = await diagnoseRoom(slowDetails(300), "s0");
+  const took = Date.now() - t0;
+  assert.ok(d.room, d.summary);
+  // Serial reads take at least 600 ms (plus the list lookup); parallel ones about 300 ms.
+  assert.ok(took < 550, `took ${took} ms; profile and device reads ran one after the other`);
+});
+
+test("diagnose_room with the other-rooms read: still one answer within the budget on slow reads (12/14)", async () => {
+  const c = await connect(slowDetails(300), 1_000);
   const t0 = Date.now();
   const r = (await c.callTool({ name: "diagnose_room", arguments: { roomId: "s0" } })) as Result;
   const took = Date.now() - t0;
   assert.notEqual(r.isError, true, r.content[0]!.text);
-  // Serial reads take at least 600 ms (plus the list lookup); parallel ones about 300 ms.
-  assert.ok(took < 550, `took ${took} ms; profile and device reads ran one after the other`);
+  assert.ok(took < 1_200, `took ${took} ms against a 1,000 ms budget`);
 });
 
 test("review: a queued what_changed that was already cut off never reads Zoom, so retries do not pile up", async () => {

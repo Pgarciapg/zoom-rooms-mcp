@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { diagnosisKinds, sameElsewhere, ELSEWHERE_LIMIT } from "../src/same-elsewhere.ts";
+import { diagnoseRoom } from "../src/diagnose.ts";
+import { roomsNeedingAttention } from "../src/attention.ts";
+import { DemoZoomRoomsClient } from "../src/client.ts";
+import { createServer } from "../src/server.ts";
+
+const NOW = Date.parse("2026-03-28T17:00:00Z");
+const demo = () => new DemoZoomRoomsClient();
+const issue = (text: string) => ({ issue: text, severity: "warning", since: null });
+const other = (id: string, name: string, issues: string[], extra: any = {}) => ({ id, name, level: "warning", status: "Available", health: "Warning", where: `Floor ${id}`, inMeeting: false, lastOnline: null, issues: issues.map(issue), devices: [], next: "", moveTo: [], moveToNote: null, moveToSize: null, seats: null, ...extra });
+const att = (rooms: any[], extra: any = {}): any => ({ summary: "", total: rooms.length + 1, needAttention: rooms.length, counts: { critical: 0, warning: rooms.length }, rooms, notReadInDetail: [], couldNotCheck: [], allClear: false, devicesClear: false, placeNote: null, ...extra });
+const diag = (findings: { subject: string; detail: string }[], status = "Available"): any => ({ room: { id: "me", name: "Me", status }, findings: findings.map((f) => ({ level: "warning", since: null, check: "", ...f })) });
+
+test("the diagnosed room's kinds come from its findings", async () => {
+  const d = await diagnoseRoom(demo(), "rm-001", NOW);
+  assert.deepEqual(diagnosisKinds(d), ["offline", "camera"]);
+  assert.deepEqual(diagnosisKinds({ ...d, findings: [] }), []);
+});
+
+test("same kind in other rooms: how many, with names and places", () => {
+  const s = sameElsewhere(diag([{ subject: "Rally (Camera): Disconnected", detail: "Open issue: camera disconnected" }]), att([other("a", "A", ["USB camera disconnected"]), other("b", "B", ["Camera offline"]), other("c", "C", ["Microphone offline"])]))!;
+  assert.equal(s.kinds[0]!.kind, "camera");
+  assert.deepEqual(s.kinds[0]!.rooms.map((r) => r.name), ["A", "B"]);
+  assert.equal(s.text, "Same problem elsewhere: 2 other rooms have a camera problem right now (A (Floor a), B (Floor b)), so this may not be just this room.");
+});
+
+test("no other room with that kind: said plainly, a one-off reads as a one-off", () => {
+  const s = sameElsewhere(diag([{ subject: "Display disconnected", detail: "Open issue" }]), att([other("a", "A", ["Camera offline"])]))!;
+  assert.equal(s.text, "Same problem elsewhere: No other room has a display problem right now, so this looks like just this room.");
+});
+
+test("one other room reads in the singular; the room itself never counts", () => {
+  const s = sameElsewhere(diag([{ subject: "Mic (Microphone): Offline", detail: "" }]), att([other("me", "Me", ["Microphone offline"]), other("a", "A", ["Speaker offline"])]))!;
+  assert.match(s.text, /^Same problem elsewhere: 1 other room has an audio problem right now \(A \(Floor a\)\)/);
+});
+
+test("several kinds each get their own part; many rooms are capped and counted", () => {
+  const many = Array.from({ length: ELSEWHERE_LIMIT + 2 }, (_, i) => other(`r${i}`, `R${i}`, ["Camera offline"]));
+  const s = sameElsewhere(diag([{ subject: "Room computer offline", detail: "" }, { subject: "Cam (Camera): Disconnected", detail: "" }], "Offline"), att(many))!;
+  assert.deepEqual(s.kinds.map((k) => k.kind), ["offline", "camera"]);
+  assert.match(s.text, /No other room has a room computer offline right now, so this looks like just this room; 7 other rooms have a camera problem right now \(.*, and 2 more\)/);
+});
+
+test("unread problem rooms and gaps are said; a failed room list is said, never 'just this room'", () => {
+  const s = sameElsewhere(diag([{ subject: "Display disconnected", detail: "" }]), att([], { notReadInDetail: ["X", "Y"], couldNotCheck: ["Room X: 503"] }))!;
+  assert.match(s.text, /2 more problem rooms were not read in detail, so more rooms could share it\. Not everything about other rooms could be read/);
+  const failed = sameElsewhere(diag([{ subject: "Display disconnected", detail: "" }]), att([], { total: 0, summary: "Could not read the room list: Zoom said 401" }))!;
+  assert.equal(failed.text, "Same problem elsewhere: The room list could not be read, so other rooms were not compared.");
+});
+
+test("a room with only an unclassified problem gets no line", () => {
+  assert.equal(sameElsewhere(diag([{ subject: "Something odd", detail: "" }]), att([other("a", "A", ["Something odd"])])), null);
+});
+
+test("through the server: a problem room gets the line; a healthy room does not", async () => {
+  const server = createServer({ client: demo(), source: "demo", now: () => NOW } as any);
+  const client = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(x), server.connect(y)]);
+  const bad = (await client.callTool({ name: "diagnose_room", arguments: { roomId: "rm-001" } })) as any;
+  assert.match(bad.content[0].text, /\n\nSame problem elsewhere: /);
+  assert.ok(bad.structuredContent.sameElsewhere.kinds.length >= 1);
+  const ok = (await client.callTool({ name: "diagnose_room", arguments: { roomId: "rm-006" } })) as any;
+  assert.doesNotMatch(ok.content[0].text, /Same problem elsewhere/);
+  assert.equal(ok.structuredContent.sameElsewhere, null);
+  // The demo account's other problem rooms are counted the same way get_rooms_needing_attention sees them.
+  const a = await roomsNeedingAttention(demo(), undefined, NOW);
+  assert.ok(a.rooms.length > 1);
+});
