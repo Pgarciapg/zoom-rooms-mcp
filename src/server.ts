@@ -8,6 +8,7 @@ import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
 import { KINDS, kindView } from "./problem-kinds.ts";
 import { sameElsewhere } from "./same-elsewhere.ts";
+import { noPlaceText, placeFilter, placeText } from "./place-filter.ts";
 import { findRoom, findRoomText, MATCH_LIST_LIMIT, QUERY_MAX } from "./find-room.ts";
 import { findFreeRoom } from "./free-room.ts";
 import { locationSummary } from "./location-summary.ts";
@@ -145,34 +146,53 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
 
   const attentionConfig = {
     title: "Rooms needing attention",
-    description: `Start here. Which Zoom Rooms need attention right now: problem rooms worst first (critical, then warning; offline rooms first), each with its open issues, the devices that are not online, whether a meeting is running in it now, and a plain next step. Rooms it could not read are listed apart, and it never reports all clear while something could not be read. Pass kind (camera, audio, display, offline, ...) for only the rooms with that kind of problem now, worst first, or "all" for a count of each kind present${note}.`,
+    description: `Start here. Which Zoom Rooms need attention right now: problem rooms worst first (critical, then warning; offline rooms first), each with its open issues, the devices that are not online, whether a meeting is running in it now, and a plain next step. Rooms it could not read are listed apart, and it never reports all clear while something could not be read. Pass kind (camera, audio, display, offline, ...) for only the rooms with that kind of problem now, worst first, or "all" for a count of each kind present. Pass place (a building or floor) for only that place's problem rooms, alone or with kind${note}.`,
     inputSchema: {
       kind: z.string().max(60).optional().describe(`Only rooms with this kind of problem right now: ${KINDS.join(", ")} (everyday words like "mic" or "screen" work). Pass "all" for a count of every kind present. Leave out for the full list.`),
+      place: z.string().min(1).max(120).optional().describe('Only problem rooms in this place, by building or floor as the list shows it, like "Building 1" or "4th Floor" (whole words, so "Building 1" is never "Building 10"). Works with kind. A place that matches nothing names the places with a problem room now.'),
     },
     annotations: READ_ONLY,
   };
-  const runAttention = inTime(budget, async (args: { kind?: string }, _late, startedAt) => {
+  const runAttention = inTime(budget, async (args: { kind?: string; place?: string }, _late, startedAt) => {
     try {
       const result = await roomsNeedingAttention(zoomFor(startedAt), undefined, now(), { history: await savedHistory() });
-      // By kind of problem (Muse assignment, 12/14): current problems only, the same reads as the full list.
-      if (args?.kind !== undefined) {
-        const asked = args.kind.trim();
-        const view = kindView(result, /^(all|any|every|everything|\*)$/i.test(asked) ? "" : asked);
-        // The card and the data show what the text shows: the kind's rooms under the kind's own headline, never the full
-        // list's count (Sonnet review of 669146e). Never an all-clear: other kinds may still need attention.
-        const rooms = view.kind ? view.rooms : [];
+      // By kind of problem and/or place (Muse assignments, 12/14): current problems only, the same reads as the full list.
+      if (args?.kind !== undefined || args?.place !== undefined) {
+        const pf = args.place !== undefined ? placeFilter(result, args.place) : null;
+        const base = pf ? pf.attention : result;
+        const label = pf ? (pf.matched.length === 1 ? pf.matched[0]! : `places matching "${pf.asked}"`) : "";
+        let text: string;
+        let rooms = base.rooms;
+        let kindInfo: Record<string, unknown> | undefined;
+        if (pf && !pf.matched.length) {
+          text = noPlaceText(pf, result);
+          rooms = [];
+        } else if (args.kind !== undefined) {
+          const asked = args.kind.trim();
+          const view = kindView(base, /^(all|any|every|everything|\*)$/i.test(asked) ? "" : asked);
+          rooms = view.kind ? view.rooms : [];
+          // With a place, its own gap (rooms Zoom gave no place) is said too (Muse assignment, 12/14).
+          const noPlace = pf?.noPlace ? ` ${pf.noPlace === 1 ? "1 problem room has" : `${pf.noPlace} problem rooms have`} no place from Zoom, so ${pf.noPlace === 1 ? "it" : "they"} could be here too.` : "";
+          text = pf ? `In ${label}: ${view.text}${noPlace}` : view.text;
+          kindInfo = { kind: view.kind, unknown: view.unknown, counts: view.counts, rooms: view.rooms.map((r) => r.id) };
+        } else {
+          text = placeText(pf!, result);
+        }
+        // The card and the data show what the text shows: the filtered rooms under the filter's own headline, never the
+        // full list's count (Sonnet review of 669146e). Never an all-clear: other rooms may still need attention.
         const shown = {
           ...result,
-          summary: view.text,
+          summary: text,
           rooms,
           needAttention: rooms.length,
           counts: { critical: rooms.filter((r) => r.level === "critical").length, warning: rooms.filter((r) => r.level === "warning").length },
           allClear: false,
           devicesClear: false,
         };
+        const placeInfo = pf ? { asked: pf.asked, matched: pf.matched, present: pf.present, noPlace: pf.noPlace } : undefined;
         return {
-          content: [{ type: "text" as const, text: view.text }],
-          structuredContent: { source, ...shown, kindView: { kind: view.kind, unknown: view.unknown, counts: view.counts, rooms: view.rooms.map((r) => r.id) } } as Record<string, unknown>,
+          content: [{ type: "text" as const, text }],
+          structuredContent: { source, ...shown, ...(kindInfo ? { kindView: kindInfo } : {}), ...(placeInfo ? { placeView: placeInfo } : {}) } as Record<string, unknown>,
           _meta: { card: attentionCard(shown, source) },
         };
       }
