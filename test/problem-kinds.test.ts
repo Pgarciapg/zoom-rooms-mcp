@@ -45,7 +45,7 @@ test("one kind: its rooms worst first, each with location and first check", asyn
   assert.equal(v.kind, "camera");
   assert.ok(v.rooms.length >= 1);
   assert.equal(v.rooms[0]!.name, "Conference 4B");
-  assert.match(v.text, /^\d+ rooms? with a camera problem right now, worst first:\n1\. Conference 4B \(Building 1, 4th Floor\), critical: /);
+  assert.match(v.text, /^\d+ rooms? with a camera problem right now, worst first:\n1\. Conference 4B \(Building 1, 4th Floor\), id rm-001, critical: /);
   // Worst first: the order the attention list already uses.
   const order = a.rooms.map((r) => r.id).filter((id) => v.rooms.some((r) => r.id === id));
   assert.deepEqual(v.rooms.map((r) => r.id), order);
@@ -115,11 +115,40 @@ test("a kind call's card and data show the kind's rooms and headline (Sonnet rev
   assert.deepEqual(r.structuredContent.rooms.map((x: any) => x.id), ids);
   assert.equal(r.structuredContent.needAttention, ids.length);
   assert.equal(r.structuredContent.allClear, false);
-  if (r._meta?.card) {
-    assert.match(r._meta.card.headline, /with a camera problem right now/);
-    assert.equal(r._meta.card.rooms.length, ids.length);
-  }
+  assert.ok(r._meta?.card, "the card is sent");
+  assert.match(r._meta.card.headline, /with a camera problem right now/);
+  assert.equal(r._meta.card.rooms.length, ids.length);
   const all = (await client.callTool({ name: "get_rooms_needing_attention", arguments: { kind: "all" } })) as any;
   assert.equal(all.structuredContent.rooms.length, 0);
   assert.equal(all.structuredContent.allClear, false);
+});
+
+const base = (extra: any) => ({ id: "a", name: "A", level: "warning", status: "Available", health: "Warning", where: null, inMeeting: false, lastOnline: null, issues: [], devices: [], next: "Open the room in the Zoom admin portal.", moveTo: [], moveToNote: null, moveToSize: null, seats: null, ...extra });
+const att = (rooms: any[], notReadInDetail: string[] = []): any => ({ summary: "", total: rooms.length, needAttention: rooms.length, counts: { critical: 0, warning: rooms.length }, rooms, notReadInDetail, couldNotCheck: [], allClear: false, devicesClear: false, placeNote: null });
+
+test("an alert that the room computer is offline counts as offline (Codex review)", () => {
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Room computer offline")], devices: [] }), ["offline"]);
+});
+
+test("a product name is no evidence: an offline Amazon Echo controller is a controller problem (Codex review)", () => {
+  assert.deepEqual(roomKinds({ status: "Available", issues: [], devices: ["Amazon Echo (Controller): Offline"] }), ["controller"]);
+});
+
+test("a long question still finds its kind word (Codex review)", () => {
+  assert.equal(kindView(att([base({ issues: [issue("Camera offline")] })]), "show me the rooms that currently have a camera").kind, "camera");
+});
+
+test("the first check is for the kind asked; meetings and ids are said (Codex review)", () => {
+  const room = base({ inMeeting: true, status: "In Meeting", issues: [issue("USB camera disconnected"), issue("Microphone offline")] });
+  const v = kindView(att([room, base({ id: "b", issues: [issue("Microphone offline")] })]), "audio");
+  assert.match(v.text, /1\. A, id a, warning, in a meeting right now \(fix after it ends\): Check the microphone's network or PoE port/);
+  assert.match(v.text, /2\. A, id b, warning: /);
+});
+
+test("with unread problem rooms, 'no room' says it means the rooms read in detail (Codex review)", () => {
+  assert.match(kindView(att([base({ issues: [issue("Display disconnected")] })], ["Z"]), "camera").text, /^No room read in detail has a camera problem right now\./);
+});
+
+test("a controller that is down after a CPU overload is both kinds (Codex review)", () => {
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Controller disconnected after CPU overload")], devices: [] }), ["controller", "performance"]);
 });

@@ -1,7 +1,7 @@
 // Rooms by the kind of problem they have right now (Muse assignment, 12/14): camera, audio, display, offline and so on,
 // read from the same open issues and device rows get_rooms_needing_attention already reads. Current problems only; no
 // saved-history claims. With no kind it counts every kind present; a kind that matches nothing names the kinds that do.
-import type { Attention, AttentionRoom } from "./attention.ts";
+import { deviceStep, type Attention, type AttentionRoom } from "./attention.ts";
 
 /** Kinds in the order they are counted and listed. Each issue or device line gets the first kind whose words it uses. */
 export const KINDS = ["offline", "camera", "audio", "display", "controller", "performance", "firmware", "network", "other"] as const;
@@ -25,11 +25,13 @@ const LINE_RULES: [Exclude<Kind, "offline" | "other">, RegExp][] = [
   ["performance", /\b(cpu|memory|ram|overload\w*|high load|running slow\w*)\b/i],
   ["firmware", /\b(firmware|update|upgrade|out of date|outdated)\b/i],
   ["camera", /\b(camera\w*|cam|webcam\w*)\b/i],
-  ["audio", /\b(mic|mics|microphone\w*|speaker\w*|audio|soundbar|sound|echo)\b/i],
+  ["audio", /\b(mic|mics|microphone\w*|speaker\w*|audio|soundbar|sound)\b/i],
   ["display", /\b(display\w*|hdmi|screen\w*|monitor\w*|tv|projector\w*)\b/i],
   ["controller", /\b(controller\w*|touch|tablet|scheduler|tap)\b/i],
   ["network", /\b(network|wi-?fi|ethernet|lan|packet loss|bandwidth|dns|poe)\b/i],
 ];
+
+const ROOM_OFFLINE = /\b(room (computer|pc|system)|zoom rooms? (computer|app|pc))\b.*\b(offline|disconnected|unreachable|not responding)\b/i;
 
 /** Words people use for each kind, so "mic" or "cameras" asks for the right one. */
 const ALIASES: Record<string, Kind> = {
@@ -57,14 +59,16 @@ export const kindOf = (asked: string): Kind | null => {
 /** The kinds of problem one room has right now, in KINDS order; "other" only when nothing else names it. */
 export const roomKinds = (room: Pick<AttentionRoom, "status" | "issues" | "devices">): Kind[] => {
   const found = new Set<Kind>();
-  if (/^offline$/i.test(room.status.trim())) found.add("offline");
+  // An open alert that says the room computer is offline counts too, whatever the list status says (Codex review of 9d89a27).
+  if (/^offline$/i.test(room.status.trim()) || room.issues.some((i) => ROOM_OFFLINE.test(i.issue))) found.add("offline");
   // With the room computer offline, its devices read offline as a side effect: only open issues add kinds then, so a
   // camera listed down with the computer is no camera problem (Sonnet review of 669146e).
   const offline = found.has("offline");
   for (const line of [...room.issues.map((i) => i.issue), ...(offline ? [] : room.devices)]) {
     const kinds = LINE_RULES.filter(([, re]) => re.test(line))
       .map(([k]) => k)
-      .filter((k, _, all) => !(k === "controller" && all.includes("performance")));
+      // A controller under load is a load problem; one that is also down is a controller problem too (Codex review of 9d89a27).
+      .filter((k, _, all) => !(k === "controller" && all.includes("performance") && !/\b(disconnect\w*|offline|not responding|unreachable)\b/i.test(line)));
     if (!kinds.length) found.add("other");
     for (const k of kinds) found.add(k);
   }
@@ -113,7 +117,7 @@ export const kindView = (a: Attention, asked?: string | null): KindView => {
   if (!a.total && !a.rooms.length && a.couldNotCheck.some((c) => c.startsWith("Room list: ")) && /^Could not read the room list/.test(a.summary))
     return { kind: asked ? kindOf(asked) : null, unknown: null, counts: [], rooms: [], text: a.summary };
 
-  const cleaned = asked == null ? "" : asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 40);
+  const cleaned = asked == null ? "" : asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 60);
   if (!cleaned) {
     const text = a.rooms.length
       ? `Problem rooms by kind right now: ${counts.map((c) => `${c.words} ${c.rooms}`).join("; ")}. A room with two kinds counts in each.${unread}${gaps}`
@@ -129,10 +133,17 @@ export const kindView = (a: Attention, asked?: string | null): KindView => {
 
   const rooms = tagged.filter((t) => t.kinds.includes(kind)).map((t) => t.room);
   if (!rooms.length) {
-    const text = `No room has a ${KIND_WORDS[kind]} problem right now.${present ? ` Kinds present right now: ${present}.` : " No problem room was read in detail right now."}${unread}${gaps}`;
+    const text = `No room ${a.notReadInDetail.length ? "read in detail " : ""}has a ${KIND_WORDS[kind]} problem right now.${present ? ` Kinds present right now: ${present}.` : " No problem room was read in detail right now."}${unread}${gaps}`;
     return { kind, unknown: null, counts, rooms, text };
   }
-  const lines = rooms.map((r, i) => `${i + 1}. ${r.name}${where(r)}, ${r.level}: ${r.next}`);
+  // Each room's first check is for the kind asked, read from only its lines of that kind; a meeting running now is said,
+  // with when to fix; the id tells two rooms of one name apart (Codex review of 9d89a27).
+  const stepFor = (r: AttentionRoom) => {
+    if (kind === "offline") return r.next;
+    const own = (line: string) => LINE_RULES.some(([k, re]) => k === kind && re.test(line)) || (kind === "other" && !LINE_RULES.some(([, re]) => re.test(line)));
+    return deviceStep({ issues: r.issues.filter((i) => own(i.issue)), devices: r.devices.filter(own) }) ?? r.next;
+  };
+  const lines = rooms.map((r, i) => `${i + 1}. ${r.name}${where(r)}, id ${r.id}, ${r.level}${r.inMeeting ? ", in a meeting right now (fix after it ends)" : ""}: ${stepFor(r)}`);
   const text = `${plural(rooms.length, "room")} with a ${KIND_WORDS[kind]} problem right now, worst first:\n${lines.join("\n")}${unread || gaps ? `\n${(unread + gaps).trim()}` : ""}`;
   return { kind, unknown: null, counts, rooms, text };
 };
