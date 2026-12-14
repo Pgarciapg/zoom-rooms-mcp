@@ -47,8 +47,10 @@ const roomsOf = (data: unknown): any[] => (Array.isArray(data) ? data : Array.is
 export const normalize = (s: string): string =>
   s
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[\u0000-\u001f\u007f​-‏⁠﻿]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
+    // Zero-width characters join; tabs and other control characters part words, like a space.
+    .replace(/[\u200b-\u200f\u2060\ufeff]/g, "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
@@ -99,7 +101,8 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
   }
 
   // One room listed twice (two pages) is one room; rows that are not objects or have no id are skipped and counted.
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
+  const rank = (r: any) => (levelOf(r) === "critical" ? 2 : levelOf(r) === "warning" ? 1 : 0);
   const rooms: { row: any; id: string; name: string; key: string }[] = [];
   let bad = 0;
   for (const r of rows) {
@@ -108,10 +111,16 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
       continue;
     }
     const id = rowId(r);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const name = cleanName(str(r.name)) || id;
-    rooms.push({ row: r, id, name, key: normalize(name) });
+    // A room listed twice keeps its worse row, like get_rooms_needing_attention (Sonnet review of 4a6013d).
+    const at = seen.get(id);
+    if (at !== undefined) {
+      if (rank(r) > rank(rooms[at]!.row)) rooms[at]!.row = r;
+      continue;
+    }
+    seen.set(id, rooms.length);
+    // Matched on the whole name; only the shown name is cut to 60 characters (Sonnet review of 4a6013d).
+    const name = cleanName(str(r.name)) || cleanName(id);
+    rooms.push({ row: r, id, name, key: normalize(str(r.name)) || normalize(id) });
   }
   if (bad) couldNotCheck.push(`Room list: ${bad === 1 ? "1 row" : `${bad} rows`} could not be read and ${bad === 1 ? "was" : "were"} skipped.`);
 
@@ -123,15 +132,19 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     needsAttention: levelOf(x.row) !== null,
   });
 
-  // An exact id (either Zoom id) is that room.
-  const byId = rooms.filter((x) => str(x.row.id).trim() === str(query).trim() || str(x.row.room_id).trim() === str(query).trim());
+  // An exact id (either Zoom id, case ignored) is that room.
+  const idQ = str(query).trim().toLowerCase();
+  const byId = rooms.filter((x) => str(x.row.id).trim().toLowerCase() === idQ || str(x.row.room_id).trim().toLowerCase() === idQ);
   // Exact name first, then names that start with the query, then names containing it; ties by name.
-  const rank = (x: (typeof rooms)[number]) => (x.key === q ? 0 : x.key.startsWith(q) ? 1 : x.key.includes(q) ? 2 : 3);
+  const fit = (x: (typeof rooms)[number]) => (x.key === q ? 0 : x.key.startsWith(q) ? 1 : x.key.includes(q) ? 2 : 3);
   const hits = rooms
-    .filter((x) => rank(x) < 3)
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  const exact = hits.filter((x) => rank(x) === 0);
+    .filter((x) => fit(x) < 3)
+    .sort((a, b) => fit(a) - fit(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const exact = hits.filter((x) => fit(x) === 0);
 
+  // More pages than were read: another room there could match too, so every answer says so (Sonnet review of 4a6013d).
+  const partial = couldNotCheck.some((c) => c.startsWith("Room list: Zoom has more pages"));
+  const partialNote = partial ? " Zoom's room list was not read in full, so another room could match too." : "";
   const pick = byId.length === 1 ? byId[0]! : exact.length === 1 ? exact[0]! : hits.length === 1 ? hits[0]! : null;
   if (pick) {
     const others = hits.filter((x) => x.id !== pick.id);
@@ -140,12 +153,12 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
       ? ` Also matching "${shown}": ${others.slice(0, MATCH_LIST_LIMIT).map((x) => `${x.name} (${statusWords(asMatch(x))})`).join("; ")}${others.length > MATCH_LIST_LIMIT ? `; and ${others.length - MATCH_LIST_LIMIT} more` : ""}.`
       : "";
     const why = byId.length === 1 ? "by its id" : exact.length === 1 && others.length ? "by its exact name" : "";
-    const lead = `Found ${pick.name}${why ? ` ${why}` : ""}${pick.name === diagnosis.room?.name || !diagnosis.room ? "" : ` (Zoom now names it ${diagnosis.room.name})`}.`;
+    const lead = `Found ${pick.name}${why ? ` ${why}` : ""}${!diagnosis.room || normalize(diagnosis.room.name) === pick.key ? "" : ` (Zoom now names it ${cleanName(diagnosis.room.name)})`}.`;
     const matches = [pick, ...others].map(asMatch);
     return {
       ...base,
       outcome: "one",
-      summary: `${lead} ${diagnosis.summary}${also}`,
+      summary: `${lead} ${diagnosis.summary}${also}${partialNote}`,
       matches: matches.slice(0, MATCH_LIST_LIMIT),
       more: Math.max(0, matches.length - MATCH_LIST_LIMIT),
       diagnosis,
@@ -161,7 +174,7 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     return {
       ...base,
       outcome: "several",
-      summary: `${matches.length} rooms match "${shown}"${problems ? `, ${problems} needing attention` : ""}: ${lines.join("; ")}${matches.length > MATCH_LIST_LIMIT ? `; and ${matches.length - MATCH_LIST_LIMIT} more` : ""}. Say which one (a fuller name or its id) to check it.`,
+      summary: `${matches.length} rooms match "${shown}"${problems ? `, ${problems} needing attention` : ""}: ${lines.join("; ")}${matches.length > MATCH_LIST_LIMIT ? `; and ${matches.length - MATCH_LIST_LIMIT} more` : ""}. Say which one (a fuller name or its id) to check it.${partialNote}`,
       matches: listed,
       more: Math.max(0, matches.length - MATCH_LIST_LIMIT),
       couldNotCheck,
@@ -176,7 +189,6 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     .sort((a, b) => a.d - b.d || a.x.name.localeCompare(b.x.name))
     .slice(0, CLOSEST_LIMIT)
     .map((c) => c.x.name);
-  const partial = couldNotCheck.some((c) => c.startsWith("Room list: Zoom has more pages"));
   return {
     ...base,
     outcome: "none",

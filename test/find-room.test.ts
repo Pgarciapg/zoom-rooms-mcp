@@ -124,3 +124,31 @@ test("through the server: registered, read-only, answers in words", async () => 
   assert.match(r.content[0].text, /^4 rooms match "huddle": Huddle A .*; Huddle B .*; Bldg 2 Huddle/);
   assert.equal(r.structuredContent.outcome, "several");
 });
+
+test("a long name matches on its whole name; only the shown name is cut (Sonnet review)", async () => {
+  const name = "Headquarters Building North Wing Third Floor Executive Boardroom Alpha";
+  const a = await findRoom(list([{ id: "a", name, status: "Available", health: "Healthy" }]), "alpha", NOW);
+  assert.equal(a.outcome, "one");
+  assert.doesNotMatch(a.summary, /now names it/);
+});
+
+test("no rename note when only spacing differs (Sonnet review)", async () => {
+  const a = await findRoom(list([{ id: "a", name: "  Room\tA ", status: "Available", health: "Healthy" }]), "room a", NOW);
+  assert.equal(a.outcome, "one");
+  assert.doesNotMatch(a.summary, /now names it/);
+});
+
+test("a partial list is said in the headline for one and several matches (Sonnet review)", async () => {
+  const rows = [{ id: "a", name: "Lobby East", status: "Available", health: "Healthy" }, { id: "b", name: "Lobby West", status: "Available", health: "Healthy" }];
+  const one = await findRoom(list({ rooms: rows, next_page_token: "x" }), "lobby east", NOW);
+  assert.match(one.summary, /not read in full, so another room could match too\.$/);
+  const two = await findRoom(list({ rooms: rows, next_page_token: "x" }), "lobby", NOW);
+  assert.match(two.summary, /not read in full, so another room could match too\.$/);
+});
+
+test("a room listed twice keeps its worse row; ids match with any case (Sonnet review)", async () => {
+  const rows = [{ id: "AbC", name: "Lab", status: "Available", health: "Healthy" }, { id: "AbC", name: "Lab", status: "Offline", health: "Critical" }];
+  const a = await findRoom(list({ rooms: rows }), "abc", NOW);
+  assert.equal(a.outcome, "one");
+  assert.equal(a.matches[0]!.needsAttention, true);
+});
