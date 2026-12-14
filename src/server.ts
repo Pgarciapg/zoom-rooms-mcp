@@ -215,7 +215,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       title: "What changed since the last check",
       description: `Compares the Zoom Rooms account with the last time this tool ran: rooms that went offline or came back, health that got worse or better, issues opened or closed, devices that dropped or recovered, device firmware that changed, and rooms added or removed, worst first. It also says when a room recovered after 3 or more checks with a problem, and when a room becomes a repeat problem (a problem in this check and the 2 saved before it), counted apart from changes. Then saves this check as the new starting point, in a private file on this computer only (nothing is sent anywhere and nothing in Zoom changes). The first run says there is nothing to compare yet. Anything that could not be read now or last time is listed as not compared, never as fixed or cleared${note}.`,
       inputSchema: {
-        save: z.boolean().optional().describe("Save this check as the new starting point (default true; with place, default false so the rest of the account's changes are still there next time). Set false to compare without moving it."),
+        save: z.boolean().optional().describe("Save this check as the new starting point (default true). Set false to compare without moving it. Ignored with place: a place view never saves, so the rest of the account's changes are still there next time."),
         place: z.string().min(1).max(120).optional().describe('Only changes in this place, by building and/or floor in any order, like "Building 1" or "Building 1 Floor 4" ("Building 1" is never "Building 10"). A place that matches nothing names the places with rooms now.'),
       },
       annotations: SAVES_LOCALLY,
@@ -224,9 +224,9 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     // newer saved check. Each call waits for the one before it, then reads and saves on its own.
     // The wait behind an earlier call counts against this call's own budget (Codex review, 11/25).
     inTime(budget, ({ save, place }: { save?: boolean; place?: string }, late, startedAt) => {
-      // A place view leaves the starting point where it is unless asked: saving it would hide the rest of the account's
-      // changes from the next full check (12/14).
-      const keep = save ?? place === undefined;
+      // A place view never moves the starting point: saving it would hide the rest of the account's changes from the next
+      // full check (12/14).
+      const keep = place === undefined ? (save ?? true) : false;
       // A call already answered "too slow" while it waited never reads Zoom, so retries never pile up (Sonnet review, 11/26).
       const run = changesQueue.then(() => (late() ? tooSlow(budget) : whatChanged(keep, late, startedAt + Math.min(DETAIL_BUDGET_MS, budget * 0.8), place)));
       changesQueue = run.then(
@@ -281,10 +281,10 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
           }
           const placeNote = namer.note();
           view = changesInPlace(report, reading, placeOf, place, placeNote, save);
-          if (save && placeNote) {
-            save = false;
-            placeBlocked = "This check was NOT saved: some place names could not be read, so a change in this place could be missing from this answer. Run it again, or without a place, to save.";
-          }
+          // A place view never saves (Codex reviews of f481078 and 52c0890): the saved check covers the whole account, so
+          // saving it from an answer that shows one place would hide every change outside that answer from the next check.
+          save = false;
+          placeBlocked = "This check was NOT saved: a place view never saves, so no change outside this answer is lost. Run what_changed without a place to save a starting point.";
         }
         let saved = placeBlocked ? placeBlocked : save ? `This check was saved as the starting point for next time, in ${store.where}.` : "This check was not saved; the starting point is unchanged.";
         // This call already answered "too slow": never save a check nobody was shown.

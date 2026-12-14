@@ -62,7 +62,7 @@ test("through the server: a place view does not move the starting point unless a
   const c = await connect();
   const placed = await call(c, { place: "Building 1" });
   assert.match(placed.content[0].text, /in places matching "Building 1" since the last check|Nothing changed in places matching "Building 1"/);
-  assert.match(placed.content[0].text, /This check was not saved; the starting point is unchanged\./);
+  assert.match(placed.content[0].text, /This check was NOT saved: a place view never saves/);
   assert.ok(placed.structuredContent.changes.every((ch: any) => ch.roomId));
   const full = await call(c, { save: false });
   assert.equal(full.structuredContent.placeView, undefined);
@@ -88,7 +88,7 @@ test("a location name that could not be read is said; a first place view says ho
   const miss = changesInPlace(report([]), reading(["a"]), p, "Building 1", "Places show a Zoom location code because the location list could not be read.");
   assert.match(miss.text, /could not be read\.$/);
   const first = changesInPlace(report([], { firstRun: true, notCompared: ["Room list: more rooms exist"] }), reading(["a"]), places([["a", "Building 1, 4th Floor"]]), "Building 1", null, false);
-  assert.match(first.text, /Not everything could be read this time \(1\)\. Run what_changed without a place, or with save: true, to save a starting point\.$/);
+  assert.match(first.text, /Not everything could be read this time \(1\)\. Run what_changed without a place to save a starting point\.$/);
 });
 
 test("not-compared notes: this place's rooms and account-wide notes, never another room's (Sonnet review)", () => {
@@ -109,13 +109,14 @@ const connectWith = async (client: any) => {
   return c;
 };
 
-test("place with save: true saves the whole check when every place name was read (Codex review)", async () => {
+test("a place view never saves, even with save: true, so no change outside it is lost (Codex reviews)", async () => {
   const c = await connectWith(new DemoZoomRoomsClient());
-  const first = await call(c, { place: "Building 1", save: true });
-  assert.match(first.content[0].text, /This check was saved as the starting point for next time/);
-  const again = await call(c, { save: false });
-  // Only "repeat problem" notices remain: the room reads the same as the check just saved.
-  assert.deepEqual(again.structuredContent.changes.filter((ch: any) => ch.kind !== "repeat"), [], again.content[0].text);
+  const placed = await call(c, { place: "Building 1", save: true });
+  assert.match(placed.content[0].text, /This check was NOT saved: a place view never saves/);
+  const full = await call(c, { save: false });
+  const notRepeat = full.structuredContent.changes.filter((ch: any) => ch.kind !== "repeat");
+  assert.ok(notRepeat.some((ch: any) => ch.room === "Conference 4B"), "Building 1's changes are still there");
+  assert.ok(notRepeat.length >= placed.structuredContent.changes.length, "every change the place view showed is still there");
 });
 
 test("place with save: true never saves when place names could not be read, so no change is lost (Codex review)", async () => {
@@ -123,7 +124,7 @@ test("place with save: true never saves when place names could not be read, so n
   const broken = { listRooms: () => demo.listRooms(), getRoom: (id: string) => demo.getRoom(id), getRoomDevices: (id: string) => demo.getRoomDevices(id), listLocations: async () => { throw new Error("Zoom was slow"); } };
   const c = await connectWith(broken);
   const r = await call(c, { place: "Building 1", save: true });
-  assert.match(r.content[0].text, /This check was NOT saved: some place names could not be read/);
+  assert.match(r.content[0].text, /This check was NOT saved: a place view never saves/);
   const full = await call(c, { save: false });
   assert.ok(full.structuredContent.changes.length > 0, "the changes are still there for the next check");
 });

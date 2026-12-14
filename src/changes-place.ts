@@ -42,7 +42,7 @@ export const changesInPlace = (report: ChangeReport, reading: Reading, placeOf: 
   if (report.firstRun) {
     // Without a saved check a place view saves nothing by default, so the way to get a starting point is said (Sonnet
     // review of 8db1e55); gaps in this first reading are counted too.
-    const how = saved ? "" : " Run what_changed without a place, or with save: true, to save a starting point.";
+    const how = saved ? "" : " Run what_changed without a place to save a starting point.";
     const gapNote = report.notCompared.length ? ` Not everything could be read this time (${report.notCompared.length}).` : "";
     return { text: `${label}: no earlier saved check to compare against, so nothing there can be called changed yet. ${rooms} there ${ids.size === 1 ? "was" : "were"} read this time.${gapNote}${noPlaceNote}${how}`, changes: [], matched, present };
   }
