@@ -40,7 +40,7 @@ test("one other room reads in the singular; the room itself never counts", () =>
 
 test("several kinds each get their own part; many rooms are capped and counted", () => {
   const many = Array.from({ length: ELSEWHERE_LIMIT + 2 }, (_, i) => other(`r${i}`, `R${i}`, ["Camera offline"]));
-  const s = sameElsewhere(diag([{ subject: "Room computer offline", detail: "" }, { subject: "Cam (Camera): Disconnected", detail: "" }], "Offline"), att(many))!;
+  const s = sameElsewhere(diag([{ subject: "Room computer offline", detail: "" }, { subject: "Cam (Camera): Disconnected", detail: "Open issue: camera disconnected" }], "Offline"), att(many))!;
   assert.deepEqual(s.kinds.map((k) => k.kind), ["offline", "camera"]);
   assert.match(s.text, /No other room has a room computer offline right now, so this looks like just this room; 7 other rooms have a camera problem right now \(.*, and 2 more\)/);
 });
@@ -70,4 +70,40 @@ test("through the server: a problem room gets the line; a healthy room does not"
   // The demo account's other problem rooms are counted the same way get_rooms_needing_attention sees them.
   const a = await roomsNeedingAttention(demo(), undefined, NOW);
   assert.ok(a.rooms.length > 1);
+});
+
+test("an offline room's side-effect device findings add no kinds; issue-backed ones still do (Sonnet review)", () => {
+  const d = diag([{ subject: "Room computer offline", detail: "last online 1 h ago" }, { subject: "Rally (Camera): Offline", detail: "Device status Offline. The room computer is offline too." }], "Offline");
+  assert.deepEqual(diagnosisKinds(d), ["offline"]);
+  const withIssue = diag([{ subject: "Rally (Camera): Disconnected", detail: "Open issue: USB camera disconnected" }], "Offline");
+  assert.deepEqual(diagnosisKinds(withIssue), ["offline", "camera"]);
+});
+
+test("with other rooms not all read, 'just this room' is never claimed (Sonnet review)", () => {
+  const s = sameElsewhere(diag([{ subject: "Display disconnected", detail: "" }]), att([], { couldNotCheck: ["Room B: Zoom was slow"] }))!;
+  assert.match(s.text, /^Same problem elsewhere: No other room that could be read has a display problem right now\. Not everything/);
+  assert.doesNotMatch(s.text, /just this room/);
+});
+
+test("the room itself is never one of the unread problem rooms (Sonnet review)", () => {
+  const s = sameElsewhere(diag([{ subject: "Display disconnected", detail: "" }]), att([], { notReadInDetail: ["Me", "Other"] }))!;
+  assert.match(s.text, /1 more problem room was not read in detail/);
+});
+
+test("a healthy room never waits for a slow read of the other rooms (Sonnet review)", async () => {
+  const rows = [{ id: "a", name: "A", status: "Available", health: "Healthy" }, ...Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, name: `P${i}`, status: "Offline", health: "Critical" }))];
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const client: any = {
+    listRooms: async () => ({ rooms: rows }),
+    getRoom: async (id: string) => (id === "a" ? { ...rows[0], issues: [] } : (await wait(3_000), { id, issues: [] })),
+    getRoomDevices: async (id: string) => (id === "a" ? { devices: [] } : (await wait(3_000), { devices: [] })),
+  };
+  const server = createServer({ client, source: "zoom", cardHtml: null, account: "acct", answerBudgetMs: 2_000 } as any);
+  const c = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(x), server.connect(y)]);
+  const t0 = Date.now();
+  const r = (await c.callTool({ name: "diagnose_room", arguments: { roomId: "a" } })) as any;
+  assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
+  assert.equal(r.structuredContent.sameElsewhere, null);
 });

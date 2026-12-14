@@ -307,8 +307,10 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
         // the answer takes no longer; the line is shown only for a room with a problem.
         const others = roomsNeedingAttention(zoom, undefined, now()).catch(() => null);
         const result = await diagnoseRoom(zoom, roomId, undefined, undefined, undefined, { moveTo: true, attendees });
-        const fleet = await others;
-        const elsewhere = result.findings.length && fleet ? sameElsewhere(result, fleet, [roomId]) : null;
+        // A room with no problem never waits for the other rooms (Sonnet review of 6a44d4a); their read is left to end at
+        // the call's deadline and its answer is dropped.
+        const fleet = result.findings.length ? await others : null;
+        const elsewhere = fleet ? sameElsewhere(result, fleet, [roomId]) : null;
         const text = diagnosisText(result) + (elsewhere ? `\n\n${elsewhere.text}` : "");
         return { content: [{ type: "text" as const, text }], structuredContent: { source, ...result, sameElsewhere: elsewhere } as Record<string, unknown> };
       } catch (error) {

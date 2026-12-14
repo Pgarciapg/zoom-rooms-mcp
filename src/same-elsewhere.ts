@@ -31,8 +31,13 @@ const KIND_NAMES: Record<Kind, string> = {
 /** This room's kinds now, from its diagnosis: each finding's subject and evidence, read like an open alert. */
 export const diagnosisKinds = (d: RoomDiagnosis): Kind[] => {
   if (!d.room || !d.findings.length) return [];
-  const lines = d.findings.map((f) => ({ issue: `${f.subject}: ${f.detail}`, severity: f.level, since: f.since }));
-  return roomKinds({ status: d.room.status, issues: lines, devices: [] }).filter((k) => k !== "other");
+  // A finding resting on an open issue reads as an issue; one resting only on a device row ("Rally (Camera): Offline")
+  // reads as a device, so an offline computer's side-effect device outages add no kinds, as in the attention list
+  // (Sonnet review of 6a44d4a).
+  const fromIssue = (f: RoomDiagnosis["findings"][number]) => /^Open issue/i.test(f.detail) || !/\([^()]+\): /.test(f.subject);
+  const issues = d.findings.filter(fromIssue).map((f) => ({ issue: `${f.subject}: ${f.detail}`, severity: f.level, since: f.since }));
+  const devices = d.findings.filter((f) => !fromIssue(f)).map((f) => f.subject);
+  return roomKinds({ status: d.room.status, issues, devices }).filter((k) => k !== "other");
 };
 
 /** Same kinds elsewhere, or null when this room has no problem of a known kind (nothing to compare). */
@@ -48,7 +53,8 @@ export const sameElsewhere = (d: RoomDiagnosis, a: Attention, ids: string[] = []
 
   // The other rooms' kinds come from a fresh read of the account; a part not read means more rooms could share it.
   const listFailed = !a.total && !a.rooms.length && /^Could not read the room list/.test(a.summary);
-  const unread = a.notReadInDetail.filter((n) => !self.has(n)).length;
+  // notReadInDetail holds names: the room itself is never one of "more problem rooms" (Sonnet review of 6a44d4a).
+  const unread = a.notReadInDetail.filter((n) => !self.has(n) && n !== d.room?.name).length;
   const gaps = [
     listFailed ? "The room list could not be read, so other rooms were not compared." : "",
     !listFailed && unread ? `${unread} more problem ${unread === 1 ? "room was" : "rooms were"} not read in detail, so more rooms could share it.` : "",
@@ -60,7 +66,8 @@ export const sameElsewhere = (d: RoomDiagnosis, a: Attention, ids: string[] = []
   const place = (r: { name: string; where: string | null }) => `${r.name}${r.where ? ` (${r.where})` : ""}`;
   const parts = entries.map((e) => {
     const n = e.rooms.length + e.more;
-    if (!n) return `no other room has ${KIND_NAMES[e.kind]} right now, so this looks like just this room`;
+    // With anything about other rooms unread, "just this room" is never claimed (Sonnet review of 6a44d4a).
+    if (!n) return note ? `no other room that could be read has ${KIND_NAMES[e.kind]} right now` : `no other room has ${KIND_NAMES[e.kind]} right now, so this looks like just this room`;
     const names = `${e.rooms.map(place).join(", ")}${e.more ? `, and ${e.more} more` : ""}`;
     return `${n === 1 ? "1 other room has" : `${n} other rooms have`} ${KIND_NAMES[e.kind]} right now (${names}), so this may not be just this room`;
   });
