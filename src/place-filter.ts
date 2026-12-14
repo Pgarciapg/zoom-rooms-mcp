@@ -17,14 +17,26 @@ export interface PlaceFilter {
   noPlace: number;
 }
 
-/** A place matches when the asked words appear in its label as whole words: "building 1" is never "Building 10". */
-const matches = (label: string, q: string) => ` ${normalize(label)} `.includes(` ${q} `);
+/** A place as tokens: "building N" and "floor N" (also "Nth floor", "bldg", "level") become one token each, so word
+ *  order and ordinals do not matter and "Building 1" is never "Building 10" (Sonnet review of bfc0198). */
+export const placeTokens = (text: string): Set<string> => {
+  let t = ` ${normalize(text)} `;
+  t = t.replace(/ (?:building|bldg|bld) ([a-z0-9]+) /g, " building:$1 ").replace(/ (?:building|bldg|bld) ([a-z0-9]+) /g, " building:$1 ");
+  t = t.replace(/ (\d+)(?:st|nd|rd|th)? (?:floor|fl|level|lvl) /g, " floor:$1 ").replace(/ (?:floor|fl|level|lvl) (\d+)(?:st|nd|rd|th)? /g, " floor:$1 ");
+  return new Set(t.split(" ").filter(Boolean));
+};
+
+/** A place matches when every asked token is in its label: "building 1 floor 4" finds "Building 1, 4th Floor". */
+const matches = (label: string, want: Set<string>) => {
+  const have = placeTokens(label);
+  return [...want].every((w) => have.has(w));
+};
 
 export const placeFilter = (a: Attention, asked: string): PlaceFilter => {
   const shown = asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 80);
-  const q = normalize(shown);
   const present = [...new Set(a.rooms.map((r) => r.where).filter((w): w is string => !!w))];
-  const rooms = q ? a.rooms.filter((r) => r.where && matches(r.where, q)) : [];
+  const want = placeTokens(shown);
+  const rooms = want.size ? a.rooms.filter((r) => r.where && matches(r.where, want)) : [];
   const matched = [...new Set(rooms.map((r) => r.where!))];
   const count = (rs: AttentionRoom[], level: "critical" | "warning") => rs.filter((r) => r.level === level).length;
   return {
@@ -64,5 +76,7 @@ export const noPlaceText = (f: PlaceFilter, a: Attention): string => {
   if (listFailed) return a.summary;
   const shown = f.present.slice(0, 15);
   const present = shown.length ? ` Places with a problem room right now: ${shown.join("; ")}${f.present.length > shown.length ? `; and ${f.present.length - shown.length} more` : ""}.` : " No problem room with a reported place was read right now.";
-  return `No problem room ${gaps ? "that could be read " : ""}is in a place matching "${f.asked}" right now.${present}${gaps ? ` ${gaps}` : ""}`;
+  if (!placeTokens(f.asked).size) return `Give a building or floor to look in, like "Building 1" or "4th Floor".${present}`;
+  // A real place whose rooms are all fine reads the same as a typo, so both are said (Sonnet review of bfc0198).
+  return `No problem room ${gaps ? "that could be read " : ""}is in a place matching "${f.asked}" right now: either every room there is fine, or the place is named differently.${present}${gaps ? ` ${gaps}` : ""}`;
 };

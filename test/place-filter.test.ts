@@ -40,7 +40,7 @@ test("one matching place is named by its label", () => {
 
 test("a place that matches nothing names the places with a problem room now", () => {
   const a = att([room("a", "Building 1, 4th Floor"), room("b", "Building 2, 1st Floor")]);
-  assert.equal(noPlaceText(placeFilter(a, "Annex"), a), 'No problem room is in a place matching "Annex" right now. Places with a problem room right now: Building 1, 4th Floor; Building 2, 1st Floor.');
+  assert.equal(noPlaceText(placeFilter(a, "Annex"), a), 'No problem room is in a place matching "Annex" right now: either every room there is fine, or the place is named differently. Places with a problem room right now: Building 1, 4th Floor; Building 2, 1st Floor.');
 });
 
 test("rooms with no place and unread rooms are said, never guessed", () => {
@@ -70,7 +70,28 @@ test("through the server: place alone, place with kind, unknown place, and no pl
   assert.match(both.content[0].text, /^In places matching "Building 1": \d+ rooms? with a camera problem right now/);
   assert.ok(both.structuredContent.rooms.every((r: any) => /Building 1\b/.test(r.where)));
   const none = await call(c, { place: "Annex" });
-  assert.match(none.content[0].text, /^No problem room is in a place matching "Annex" right now\. Places with a problem room right now: /);
+  assert.match(none.content[0].text, /^No problem room is in a place matching "Annex" right now: either every room there is fine, or the place is named differently\. Places with a problem room right now: /);
   assert.equal(none.structuredContent.rooms.length, 0);
   assert.equal(none.structuredContent.allClear, false);
+});
+
+test("natural phrasings match: any order, ordinals, bldg; Building 1 is still never Building 10 (Sonnet review)", () => {
+  const a = att([room("a", "Building 1, 4th Floor"), room("b", "Building 10, 1st Floor")]);
+  const ids = (q: string) => placeFilter(a, q).attention.rooms.map((r) => r.id);
+  assert.deepEqual(ids("Building 1 Floor 4"), ["a"]);
+  assert.deepEqual(ids("Bldg. 1 – Floor 4"), ["a"]);
+  assert.deepEqual(ids("4th floor, building 1"), ["a"]);
+  assert.deepEqual(ids("Floor 1"), ["b"]);
+  assert.deepEqual(ids("Building 1"), ["a"]);
+});
+
+test("a blank place asks for one (Sonnet review)", () => {
+  const a = att([room("a", "Building 1, 4th Floor")]);
+  assert.match(noPlaceText(placeFilter(a, "   "), a), /^Give a building or floor to look in/);
+});
+
+test("place with kind keeps the unread-place caveat (Sonnet review)", async () => {
+  const c = await connect();
+  const r = await call(c, { place: "Building 1", kind: "camera" });
+  assert.match(r.content[0].text, /^In places matching "Building 1": /);
 });

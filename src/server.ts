@@ -149,7 +149,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     description: `Start here. Which Zoom Rooms need attention right now: problem rooms worst first (critical, then warning; offline rooms first), each with its open issues, the devices that are not online, whether a meeting is running in it now, and a plain next step. Rooms it could not read are listed apart, and it never reports all clear while something could not be read. Pass kind (camera, audio, display, offline, ...) for only the rooms with that kind of problem now, worst first, or "all" for a count of each kind present. Pass place (a building or floor) for only that place's problem rooms, alone or with kind${note}.`,
     inputSchema: {
       kind: z.string().max(60).optional().describe(`Only rooms with this kind of problem right now: ${KINDS.join(", ")} (everyday words like "mic" or "screen" work). Pass "all" for a count of every kind present. Leave out for the full list.`),
-      place: z.string().min(1).max(120).optional().describe('Only problem rooms in this place, by building or floor as the list shows it, like "Building 1" or "4th Floor" (whole words, so "Building 1" is never "Building 10"). Works with kind. A place that matches nothing names the places with a problem room now.'),
+      place: z.string().min(1).max(120).optional().describe('Only problem rooms in this place, by building or floor as the list shows it, like "Building 1", "4th Floor" or "Building 1 Floor 4" (any order; "Building 1" is never "Building 10"). Works with kind. A place that matches nothing names the places with a problem room now.'),
     },
     annotations: READ_ONLY,
   };
@@ -173,7 +173,9 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
           rooms = view.kind ? view.rooms : [];
           // With a place, its own gap (rooms Zoom gave no place) is said too (Muse assignment, 12/14).
           const noPlace = pf?.noPlace ? ` ${pf.noPlace === 1 ? "1 problem room has" : `${pf.noPlace} problem rooms have`} no place from Zoom, so ${pf.noPlace === 1 ? "it" : "they"} could be here too.` : "";
-          text = pf ? `In ${label}: ${view.text}${noPlace}` : view.text;
+          // Unread rooms' place is unknown as well as their kind, so they could be here (Sonnet review of bfc0198).
+          const unreadPlace = pf && result.notReadInDetail.length ? ` Their place is not known either, so ${result.notReadInDetail.length === 1 ? "it" : "they"} could be here.` : "";
+          text = pf ? `In ${label}: ${view.text}${unreadPlace}${noPlace}` : view.text;
           kindInfo = { kind: view.kind, unknown: view.unknown, counts: view.counts, rooms: view.rooms.map((r) => r.id) };
         } else {
           text = placeText(pf!, result);
