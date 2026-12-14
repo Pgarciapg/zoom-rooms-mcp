@@ -35,7 +35,7 @@ test("no earlier saved check: never an invented baseline", () => {
 
 test("a place that matches nothing names the places present; a blank place asks for one", () => {
   const p = places([["a", "Building 1, 4th Floor"], ["b", "Building 2, 1st Floor"], ["c", null]]);
-  assert.equal(changesInPlace(report([]), reading(["a", "b", "c"]), p, "Annex").text, 'No room is in a place matching "Annex" right now. Places with rooms right now: Building 1, 4th Floor; Building 2, 1st Floor. 1 room has no place from Zoom, so it could be there too.');
+  assert.equal(changesInPlace(report([]), reading(["a", "b", "c"]), p, "Annex").text, `No room is in a place matching "Annex" right now. Places with rooms right now: Building 1, 4th Floor; Building 2, 1st Floor. 1 room has no place in Zoom's room list, so it could be there too.`);
   assert.match(changesInPlace(report([]), reading(["a"]), p, "  ").text, /^Give a building or floor to look in/);
 });
 
@@ -46,7 +46,7 @@ test("changes that cannot be placed, rooms with no place and gaps are said; 'not
     places([["a", "Building 1, 4th Floor"], ["b", null]]),
     "Building 1",
   );
-  assert.match(v.text, /^Nothing changed in Building 1, 4th Floor since the last check in what could be compared \(1 room there\)\.\n1 change elsewhere could not be placed .* 1 room has no place from Zoom, so it could be there too\. Not compared here: Room a: its devices could not be read; Room list: more rooms exist than were read\.$/);
+  assert.match(v.text, /^Nothing changed in Building 1, 4th Floor since the last check in what could be compared \(1 room there\)\.\n1 change elsewhere could not be placed .* 1 room has no place in Zoom.s room list, so it could be there too\. Not compared here: Room a: its devices could not be read; Room list: more rooms exist than were read\.$/);
 });
 
 const connect = async () => {
@@ -81,4 +81,22 @@ test("through the server with no saved check: the place says there is nothing to
   await Promise.all([c.connect(x), server.connect(y)]);
   const r = (await c.callTool({ name: "what_changed", arguments: { place: "Building 2" } })) as any;
   assert.match(r.content[0].text, /no earlier saved check to compare against, so nothing there can be called changed yet/);
+});
+
+test("a location name that could not be read is said; a first place view says how to save a starting point (Sonnet review)", () => {
+  const p = places([["a", "F4"]]);
+  const miss = changesInPlace(report([]), reading(["a"]), p, "Building 1", "Places show a Zoom location code because the location list could not be read.");
+  assert.match(miss.text, /could not be read\.$/);
+  const first = changesInPlace(report([], { firstRun: true, notCompared: ["Room list: more rooms exist"] }), reading(["a"]), places([["a", "Building 1, 4th Floor"]]), "Building 1", null, false);
+  assert.match(first.text, /Not everything could be read this time \(1\)\. Run what_changed without a place, or with save: true, to save a starting point\.$/);
+});
+
+test("not-compared notes: this place's rooms and account-wide notes, never another room's (Sonnet review)", () => {
+  const v = changesInPlace(
+    report([], { notCompared: ["Open issues for Lab: not read", "Open issues for Lab East: not read", "3 rooms were compared with an older reading"] }),
+    { rooms: new Map([["a", { name: "Lab", status: "", health: "" }], ["b", { name: "Lab East", status: "", health: "" }]]) } as any,
+    places([["a", "Building 1, 1st Floor"], ["b", "Building 2, 1st Floor"]]),
+    "Building 1",
+  );
+  assert.match(v.text, /Not compared here: Open issues for Lab: not read; 3 rooms were compared with an older reading\.$/);
 });

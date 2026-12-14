@@ -300,7 +300,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
             const code = reading.places?.get(id);
             placeOf.set(id, code ? await namer.name(code) : null);
           }
-          const view = changesInPlace(report, reading, placeOf, place);
+          const view = changesInPlace(report, reading, placeOf, place, namer.note(), save);
           const text = [view.text, ...(note2 ? ["", note2] : []), "", saved].join("\n");
           return { content: [{ type: "text" as const, text }], structuredContent: { source, summary: view.text.split("\n")[0], firstRun: report.firstRun, changes: view.changes, notCompared: report.notCompared, placeView: { asked: place, matched: view.matched, present: view.present } } as Record<string, unknown> };
         }
