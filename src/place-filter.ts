@@ -21,7 +21,9 @@ export interface PlaceFilter {
  *  order and ordinals do not matter and "Building 1" is never "Building 10" (Sonnet review of bfc0198). */
 export const placeTokens = (text: string): Set<string> => {
   let t = ` ${normalize(text)} `;
-  t = t.replace(/ (?:building|bldg|bld) ([a-z0-9]+) /g, " building:$1 ").replace(/ (?:building|bldg|bld) ([a-z0-9]+) /g, " building:$1 ");
+  // Only a number or a one-letter code names a building ("Building 1", "Bldg B2"); "North Building, Floor 4" keeps
+  // "building" as a word (Codex review of 9fa77ac).
+  t = t.replace(/ (?:building|bldg|bld) ([0-9][a-z0-9]*|[a-z][0-9]*) /g, " building:$1 ").replace(/ (?:building|bldg|bld) ([0-9][a-z0-9]*|[a-z][0-9]*) /g, " building:$1 ");
   t = t.replace(/ (\d+)(?:st|nd|rd|th)? (?:floor|fl|level|lvl) /g, " floor:$1 ").replace(/ (?:floor|fl|level|lvl) (\d+)(?:st|nd|rd|th)? /g, " floor:$1 ");
   return new Set(t.split(" ").filter(Boolean));
 };
@@ -33,7 +35,7 @@ const matches = (label: string, want: Set<string>) => {
 };
 
 export const placeFilter = (a: Attention, asked: string): PlaceFilter => {
-  const shown = asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 80);
+  const shown = asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 120);
   const present = [...new Set(a.rooms.map((r) => r.where).filter((w): w is string => !!w))];
   const want = placeTokens(shown);
   const rooms = want.size ? a.rooms.filter((r) => r.where && matches(r.where, want)) : [];

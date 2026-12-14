@@ -95,3 +95,13 @@ test("place with kind keeps the unread-place caveat (Sonnet review)", async () =
   const r = await call(c, { place: "Building 1", kind: "camera" });
   assert.match(r.content[0].text, /^In places matching "Building 1": /);
 });
+
+test("a named building keeps its words; long names match themselves (Codex review)", () => {
+  const long = "The Very Long Named Corporate Headquarters Campus North Tower Executive Wing Floor 12";
+  const a = att([room("a", "North Building, Floor 4"), room("b", "Building B2, 1st Floor"), room("c", long)]);
+  const ids = (q: string) => placeFilter(a, q).attention.rooms.map((r) => r.id);
+  assert.deepEqual(ids("North Building"), ["a"]);
+  assert.deepEqual(ids("north building floor 4"), ["a"]);
+  assert.deepEqual(ids("bldg b2"), ["b"]);
+  assert.deepEqual(ids(long), ["c"]);
+});
