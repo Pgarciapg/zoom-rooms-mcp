@@ -11,7 +11,7 @@ const prev = () => nextSnapshot(r("a", "Old Name"), null, "acct", NOW - 3_600_00
 
 test("same id, new name: renamed, with the old name, under the new one", () => {
   const c = compare(r("a", "New Name"), prev(), NOW);
-  assert.deepEqual(c.changes, [{ room: "New Name", direction: "changed", text: 'Renamed from "Old Name".' }]);
+  assert.deepEqual(c.changes, [{ room: "New Name", roomId: "a", direction: "changed", text: 'Renamed from "Old Name".' }]);
   assert.equal(c.summary, "1 room changed since the last check (1 hour ago).");
   assert.match(c.text, /\nNew Name:\n- \[changed\] Renamed from "Old Name"\./);
 });

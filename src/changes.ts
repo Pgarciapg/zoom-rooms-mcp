@@ -272,6 +272,9 @@ export interface Reading {
   emptyList?: boolean;
   /** When the held empty read still waiting for its confirmation started (kept, so the wait is not restarted). */
   emptyHeldAt?: string;
+  /** Each room's Zoom location code from the room list, when it gives one (12/14, for what_changed's place filter).
+   *  Read from the same list call; never saved. */
+  places?: Map<string, string>;
 }
 
 const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDetailFacts> => {
@@ -495,6 +498,7 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
     couldNotCheck.push(`Room list: Zoom counts ${counted} rooms but returned ${rawRows.length}, so rooms are not called added or removed`);
   }
   const rooms = new Map<string, RoomListFacts>();
+  const places = new Map<string, string>();
   for (const r of rows) {
     const id = isObj(r) ? str((r as any).id) : "";
     if (!id) {
@@ -508,6 +512,8 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
     }
     // Zoom's own "Unknown" (any case) is the same as not given (Codex review, 11/30).
     const given = (v: unknown) => (/^unknown$/i.test(str(v)) ? "" : str(v));
+    const code = str((r as any).location_id);
+    if (code) places.set(id, code);
     rooms.set(id, { name: str((r as any).name) || id, status: given((r as any).status) || "unknown", health: given((r as any).health) || "unknown" });
   }
   // An empty list where there were rooms last time is more likely a bad read than a deleted account, so the first one
@@ -583,7 +589,7 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
     if (failed.has(id)) couldNotCheck.push(`${noteName(id, f)}: issues and devices could not be read (${failed.get(id)})`);
     else couldNotCheck.push(`${noteName(id, f)}: issues and devices not read; Zoom was slow, so room details stopped after ${Math.max(0, Math.round(budgetMs / 1000))} s to answer in time`);
   }
-  return { rooms, details, fullList, couldNotCheck, skippedDetail, detailNoted, ...(emptyList ? { emptyList } : {}), ...(emptyHeldAt ? { emptyHeldAt } : {}) };
+  return { rooms, details, fullList, couldNotCheck, skippedDetail, detailNoted, places, ...(emptyList ? { emptyList } : {}), ...(emptyHeldAt ? { emptyHeldAt } : {}) };
 };
 
 // ---------- comparing ----------
@@ -591,6 +597,8 @@ export const readAccount = async (client: ZoomRoomsClient, previous: Snapshot | 
 export type Direction = "worse" | "better" | "changed";
 export interface Change {
   room: string;
+  /** Zoom's room id for `room` (12/14), so a change can be placed in a building and floor. */
+  roomId?: string;
   direction: Direction;
   text: string;
   /** "repeat" on a "Now a repeat problem" line (12/11): the room reads the same as last check, so it is counted apart
@@ -650,7 +658,10 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     return { summary, text, changes: [], notCompared, firstRun: true };
   }
   const changes: Change[] = [];
-  const add = (room: string, direction: Direction, text: string) => changes.push({ room, direction, text });
+  const add = (room: string, direction: Direction, text: string) => {
+    const roomId = idOf.get(room);
+    changes.push({ room, direction, text, ...(roomId ? { roomId } : {}) });
+  };
   // Two rooms with one name ("Lobby" in two buildings) carry Zoom's room id, so their changes are never merged under one
   // heading or counted as one room (Codex review, 11/25).
   const nameCount = new Map<string, number>();
@@ -658,6 +669,14 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
   for (const f of reading.rooms.values()) count(f.name);
   for (const [id, before] of Object.entries(previous.rooms)) if (!reading.rooms.has(id)) count(before.list.name);
   const labelFor = (id: string, name: string) => ((nameCount.get(name.toLowerCase()) ?? 0) > 1 && name !== id ? `${name} (Zoom room ${id})` : name);
+  // Each label's room id, so every change carries it (12/14); a label two rooms share gets no id rather than a wrong one.
+  const idOf = new Map<string, string | null>();
+  const note = (id: string, name: string) => {
+    const l = labelFor(id, name);
+    idOf.set(l, idOf.has(l) && idOf.get(l) !== id ? null : id);
+  };
+  for (const [id, f] of reading.rooms) note(id, f.name);
+  for (const [id, before] of Object.entries(previous.rooms)) if (!reading.rooms.has(id)) note(id, before.list.name);
   const times: string[] = [];
   const timeRooms: [string, string][] = [];
   // Rooms whose only line is a confirmation of a new room: counted apart, not as changed since the last check (Codex, 12/1).

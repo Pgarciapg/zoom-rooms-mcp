@@ -9,6 +9,8 @@ import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
 import { KINDS, kindView } from "./problem-kinds.ts";
 import { sameElsewhere } from "./same-elsewhere.ts";
 import { noPlaceText, placeFilter, placeText } from "./place-filter.ts";
+import { changesInPlace } from "./changes-place.ts";
+import { PlaceNamer } from "./locations.ts";
 import { findRoom, findRoomText, MATCH_LIST_LIMIT, QUERY_MAX } from "./find-room.ts";
 import { findFreeRoom } from "./free-room.ts";
 import { locationSummary } from "./location-summary.ts";
@@ -212,15 +214,21 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     {
       title: "What changed since the last check",
       description: `Compares the Zoom Rooms account with the last time this tool ran: rooms that went offline or came back, health that got worse or better, issues opened or closed, devices that dropped or recovered, device firmware that changed, and rooms added or removed, worst first. It also says when a room recovered after 3 or more checks with a problem, and when a room becomes a repeat problem (a problem in this check and the 2 saved before it), counted apart from changes. Then saves this check as the new starting point, in a private file on this computer only (nothing is sent anywhere and nothing in Zoom changes). The first run says there is nothing to compare yet. Anything that could not be read now or last time is listed as not compared, never as fixed or cleared${note}.`,
-      inputSchema: { save: z.boolean().optional().describe("Save this check as the new starting point (default true). Set false to compare without moving it.") },
+      inputSchema: {
+        save: z.boolean().optional().describe("Save this check as the new starting point (default true; with place, default false so the rest of the account's changes are still there next time). Set false to compare without moving it."),
+        place: z.string().min(1).max(120).optional().describe('Only changes in this place, by building and/or floor in any order, like "Building 1" or "Building 1 Floor 4" ("Building 1" is never "Building 10"). A place that matches nothing names the places with rooms now.'),
+      },
       annotations: SAVES_LOCALLY,
     },
     // One what_changed at a time (Codex review, 11/25): a slow older call finishing last would otherwise overwrite the
     // newer saved check. Each call waits for the one before it, then reads and saves on its own.
     // The wait behind an earlier call counts against this call's own budget (Codex review, 11/25).
-    inTime(budget, ({ save = true }: { save?: boolean }, late, startedAt) => {
+    inTime(budget, ({ save, place }: { save?: boolean; place?: string }, late, startedAt) => {
+      // A place view leaves the starting point where it is unless asked: saving it would hide the rest of the account's
+      // changes from the next full check (12/14).
+      const keep = save ?? place === undefined;
       // A call already answered "too slow" while it waited never reads Zoom, so retries never pile up (Sonnet review, 11/26).
-      const run = changesQueue.then(() => (late() ? tooSlow(budget) : whatChanged(save, late, startedAt + Math.min(DETAIL_BUDGET_MS, budget * 0.8))));
+      const run = changesQueue.then(() => (late() ? tooSlow(budget) : whatChanged(keep, late, startedAt + Math.min(DETAIL_BUDGET_MS, budget * 0.8), place)));
       changesQueue = run.then(
         () => undefined,
         () => undefined,
@@ -242,7 +250,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     }
   }
 
-  async function whatChanged(save: boolean, late: () => boolean, deadline: number) {
+  async function whatChanged(save: boolean, late: () => boolean, deadline: number, place?: string) {
       try {
         const t = now();
         if (!accountKey) throw new Error("what_changed needs the Zoom account to keep its checks apart; start the server with credentials or --demo.");
@@ -283,6 +291,18 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
           } catch (error) {
             saved = `This check could NOT be saved (${error instanceof Error ? error.message : String(error)}), so next time compares against the older check.`;
           }
+        }
+        if (place !== undefined) {
+          // One place (Muse assignment, 12/14): rooms placed by the room list's location codes, named like the attention list.
+          const namer = new PlaceNamer(timedClient(client, deadline));
+          const placeOf = new Map<string, string | null>();
+          for (const id of reading.rooms.keys()) {
+            const code = reading.places?.get(id);
+            placeOf.set(id, code ? await namer.name(code) : null);
+          }
+          const view = changesInPlace(report, reading, placeOf, place);
+          const text = [view.text, ...(note2 ? ["", note2] : []), "", saved].join("\n");
+          return { content: [{ type: "text" as const, text }], structuredContent: { source, summary: view.text.split("\n")[0], firstRun: report.firstRun, changes: view.changes, notCompared: report.notCompared, placeView: { asked: place, matched: view.matched, present: view.present } } as Record<string, unknown> };
         }
         const text = [report.text, ...(note2 ? ["", note2] : []), "", saved].join("\n");
         return { content: [{ type: "text" as const, text }], structuredContent: { source, summary: report.summary, firstRun: report.firstRun, changes: report.changes, notCompared: report.notCompared } as Record<string, unknown> };
