@@ -1,19 +1,26 @@
 // "How are the rooms in each building and floor doing?" (2026-12-03). rooms_by_location answers it in one reply from
 // Zoom's room list alone: per Zoom location, how many rooms, how many are in a meeting, available, offline or of unknown
 // status, and which have problems (offline, or Critical or Warning health), worst place first. It only reads: the room
-// list, plus each free room's profile for its seats (capped), never devices, so it stays fast on a big account. It never says "no problems" while part of the list
+// list, plus each free room's profile for its seats (capped), and since 12/14 each named problem room's issues and devices for
+// its standing (capped at KIND_LOOKUP_TOTAL), so it stays fast on a big account. It never says "no problems" while part of the list
 // could not be read, or while Zoom gives no health for some rooms (Zoom's documented room list often has none).
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, readCapacity } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
 import { REPEAT_MIN, type CheckHistoryInput } from "./diagnose-rooms.ts";
 import { ago } from "./ago.ts";
+import { roomKinds } from "./problem-kinds.ts";
+import { deviceName } from "./device-fields.ts";
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : v == null ? "" : typeof v === "object" ? "" : String(v));
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 /** Control characters out, but never cut: a cut place name can make two places read as one (Sonnet review, 12/3). */
 const tidy = (n: string) => n.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Named problem rooms whose issues and devices are read for their kind of problem (2 Zoom calls each), in all. */
+export const KIND_LOOKUP_TOTAL = 30;
+const OK_DEVICE = /^(online|connected|available|in ?use)$/i;
 
 /** How many problem rooms a place names before "and N more". */
 const NAMED_PROBLEMS = 3;
@@ -65,7 +72,7 @@ export interface PlaceSummary {
   /** Rooms with a health word other than Healthy, Warning or Critical, as "name: word". */
   otherHealth: string[];
   /** Problem rooms, worst first: offline or Critical first, then Warning. */
-  problems: { id: string; name: string; text: string }[];
+  problems: { id: string; name: string; text: string; standing?: string }[];
   /** Rooms free right now: Available, and Healthy or no health from Zoom (like find_free_room). */
   freeNow: number;
   /** The largest free room with known seats (of those looked up); null when none has known seats or none is free. */
@@ -271,6 +278,35 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     if (places.some((p) => p.name.toLowerCase() === l.toLowerCase())) l = `${l} (${c ? `location ${tidy(c)}` : "no Zoom location"})`;
     return l;
   };
+  // Each named problem room's standing (Muse assignment, 12/14): the kind of problem from its open issues and devices,
+  // by get_rooms_needing_attention's kind rules. Only the rooms the answer names, capped; a room whose detail could not
+  // be read says so, never a guessed kind. The counts above never change.
+  {
+    const named = places.flatMap((p) => p.problems.slice(0, NAMED_PROBLEMS)).filter((x) => x.id);
+    const statusById = new Map<string, string>();
+    for (const r of rooms.values()) if (r.id && !statusById.has(r.id)) statusById.set(r.id, r.status === "offline" ? "Offline" : "Available");
+    await Promise.all(
+      named.map(async (x, i) => {
+        if (i >= KIND_LOOKUP_TOTAL) {
+          x.standing = `needs attention; kind not read (past the ${KIND_LOOKUP_TOTAL}-room limit)`;
+          return;
+        }
+        try {
+          const [detail, devs] = await Promise.all([client.getRoom(x.id), client.getRoomDevices(x.id)]);
+          const issues = (Array.isArray((detail as any)?.issues) ? (detail as any).issues : [])
+            .filter((i: unknown) => isObj(i))
+            .map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: null }));
+          const devices = (Array.isArray((devs as any)?.devices) ? (devs as any).devices : [])
+            .filter((d: unknown) => isObj(d) && !OK_DEVICE.test(str((d as any).status)))
+            .map((d: any) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
+          const kinds = roomKinds({ status: statusById.get(x.id) ?? str((detail as any)?.status), issues, devices });
+          x.standing = `needs attention: ${kinds.join(", ")}`;
+        } catch {
+          x.standing = "needs attention; its detail could not be read, so the kind of problem is not known";
+        }
+      }),
+    );
+  }
   for (const p of places)
     for (const x of p.problems) {
       const others = alsoIn.get(x) ?? [];
@@ -457,7 +493,9 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const more = p.problems.length > shown.length ? ` and ${p.problems.length - shown.length} more` : "";
     // "No problems" only when the whole list was read and every room here has a known status and health (Sonnet review, 12/3).
     const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || placeGap || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
-    return `- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`;
+    // Each named problem room's standing on its own line under the place, so the place line reads as before (12/14).
+    const standing = p.problems.slice(0, NAMED_PROBLEMS).filter((x) => x.standing).map((x) => `  - ${x.name}: ${x.standing}.`);
+    return [`- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...standing].join("\n");
   });
   const out = [head, "", ...lines];
   if (repeatNote && troubled.length) out.push("", repeatNote);
