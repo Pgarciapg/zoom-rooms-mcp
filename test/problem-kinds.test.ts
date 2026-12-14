@@ -152,3 +152,25 @@ test("with unread problem rooms, 'no room' says it means the rooms read in detai
 test("a controller that is down after a CPU overload is both kinds (Codex review)", () => {
   assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Controller disconnected after CPU overload")], devices: [] }), ["controller", "performance"]);
 });
+
+test("a kind with no device rule gets its own check, never another kind's (Sonnet review)", () => {
+  const v = kindView(att([base({ issues: [issue("Network packet loss"), issue("Camera disconnected")] })]), "network");
+  assert.match(v.text, /: Check the room's network cable or Wi-Fi and its switch port/);
+  assert.doesNotMatch(v.text, /Reseat the camera/);
+});
+
+test("an offline room asked by another kind says the computer comes first (Sonnet review)", () => {
+  const v = kindView(att([base({ status: "Offline", level: "critical", issues: [issue("Camera disconnected")] })]), "camera");
+  assert.match(v.text, /: The room computer is offline, so bring it back first \(power and network\)\. Then: Reseat the camera's USB/);
+});
+
+test("a room offline only by its alert is told so when asked as offline (Sonnet review)", () => {
+  const v = kindView(att([base({ issues: [issue("Room computer offline")] })]), "offline");
+  assert.match(v.text, /: An open alert says the room computer is offline/);
+});
+
+test("'back online' and the Zoom Rooms app are no room-computer outage; 'an audio' reads right (Sonnet review)", () => {
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Zoom room PC back online, not offline anymore")], devices: [] }), ["other"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Zoom Rooms app offline on controller")], devices: [] }), ["controller"]);
+  assert.match(kindView(att([base({ issues: [issue("Display disconnected")] })]), "audio").text, /^No room has an audio \(microphone or speaker\) problem/);
+});

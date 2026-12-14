@@ -31,7 +31,25 @@ const LINE_RULES: [Exclude<Kind, "offline" | "other">, RegExp][] = [
   ["network", /\b(network|wi-?fi|ethernet|lan|packet loss|bandwidth|dns|poe)\b/i],
 ];
 
-const ROOM_OFFLINE = /\b(room (computer|pc|system)|zoom rooms? (computer|app|pc))\b.*\b(offline|disconnected|unreachable|not responding)\b/i;
+// The room computer named, then an outage word close after it; "back online" or "no longer offline" is no outage
+// (Sonnet review of 7bac2ef). The Zoom Rooms app alone is not the computer.
+const ROOM_OFFLINE = /\b(room (computer|pc|system)|zoom rooms? (computer|pc))\b.{0,30}?\b(offline|disconnected|unreachable|not responding)\b/i;
+const roomOfflineAlert = (line: string) => ROOM_OFFLINE.test(line) && !/\b(back online|online again|no longer offline|not offline)\b/i.test(line);
+
+/** The check for a kind when its lines match no device rule. */
+const KIND_CHECK: Record<Kind, string> = {
+  offline: "Check the room computer's power and network, then restart Zoom Rooms.",
+  camera: "Check the camera's cable and power at the room computer, then restart the Zoom Rooms app.",
+  audio: "Check the microphone and speaker cables and power, then reselect them in the room's audio settings.",
+  display: "Check the display's power and HDMI, and that it is on the right input.",
+  controller: "Check the controller's network cable or Wi-Fi, then re-pair it with the room.",
+  performance: "Restart the controller. If it comes back, check for a firmware or Zoom Rooms update.",
+  firmware: "Update the device firmware from the Zoom admin portal.",
+  network: "Check the room's network cable or Wi-Fi and its switch port, then restart the Zoom Rooms app.",
+  other: "Open the room in the Zoom admin portal and read its full alert.",
+};
+
+const an = (words: string) => (/^[aeiou]/i.test(words) ? `an ${words}` : `a ${words}`);
 
 /** Words people use for each kind, so "mic" or "cameras" asks for the right one. */
 const ALIASES: Record<string, Kind> = {
@@ -60,7 +78,7 @@ export const kindOf = (asked: string): Kind | null => {
 export const roomKinds = (room: Pick<AttentionRoom, "status" | "issues" | "devices">): Kind[] => {
   const found = new Set<Kind>();
   // An open alert that says the room computer is offline counts too, whatever the list status says (Codex review of 9d89a27).
-  if (/^offline$/i.test(room.status.trim()) || room.issues.some((i) => ROOM_OFFLINE.test(i.issue))) found.add("offline");
+  if (/^offline$/i.test(room.status.trim()) || room.issues.some((i) => roomOfflineAlert(i.issue))) found.add("offline");
   // With the room computer offline, its devices read offline as a side effect: only open issues add kinds then, so a
   // camera listed down with the computer is no camera problem (Sonnet review of 669146e).
   const offline = found.has("offline");
@@ -133,17 +151,24 @@ export const kindView = (a: Attention, asked?: string | null): KindView => {
 
   const rooms = tagged.filter((t) => t.kinds.includes(kind)).map((t) => t.room);
   if (!rooms.length) {
-    const text = `No room ${a.notReadInDetail.length ? "read in detail " : ""}has a ${KIND_WORDS[kind]} problem right now.${present ? ` Kinds present right now: ${present}.` : " No problem room was read in detail right now."}${unread}${gaps}`;
+    const text = `No room ${a.notReadInDetail.length ? "read in detail " : ""}has ${an(KIND_WORDS[kind])} problem right now.${present ? ` Kinds present right now: ${present}.` : " No problem room was read in detail right now."}${unread}${gaps}`;
     return { kind, unknown: null, counts, rooms, text };
   }
   // Each room's first check is for the kind asked, read from only its lines of that kind; a meeting running now is said,
   // with when to fix; the id tells two rooms of one name apart (Codex review of 9d89a27).
   const stepFor = (r: AttentionRoom) => {
-    if (kind === "offline") return r.next;
+    const down = /^offline$/i.test(r.status.trim());
+    const alertDown = !down && r.issues.some((i) => roomOfflineAlert(i.issue));
+    if (kind === "offline")
+      return alertDown ? `An open alert says the room computer is offline: check its power and network, then restart Zoom Rooms.` : r.next;
+    // Only this kind's lines pick the step, and never another kind's step: a kind with no rule of its own gets its own
+    // plain check (Sonnet review of 7bac2ef).
     const own = (line: string) => LINE_RULES.some(([k, re]) => k === kind && re.test(line)) || (kind === "other" && !LINE_RULES.some(([, re]) => re.test(line)));
-    return deviceStep({ issues: r.issues.filter((i) => own(i.issue)), devices: r.devices.filter(own) }) ?? r.next;
+    const step = deviceStep({ issues: r.issues.filter((i) => own(i.issue)), devices: r.devices.filter(own) }) ?? KIND_CHECK[kind];
+    // A room whose computer is down: that comes first, or the step cannot be done (Sonnet review of 7bac2ef).
+    return down || alertDown ? `The room computer is offline, so bring it back first (power and network). Then: ${step}` : step;
   };
   const lines = rooms.map((r, i) => `${i + 1}. ${r.name}${where(r)}, id ${r.id}, ${r.level}${r.inMeeting ? ", in a meeting right now (fix after it ends)" : ""}: ${stepFor(r)}`);
-  const text = `${plural(rooms.length, "room")} with a ${KIND_WORDS[kind]} problem right now, worst first:\n${lines.join("\n")}${unread || gaps ? `\n${(unread + gaps).trim()}` : ""}`;
+  const text = `${plural(rooms.length, "room")} with ${an(KIND_WORDS[kind])} problem right now, worst first:\n${lines.join("\n")}${unread || gaps ? `\n${(unread + gaps).trim()}` : ""}`;
   return { kind, unknown: null, counts, rooms, text };
 };
