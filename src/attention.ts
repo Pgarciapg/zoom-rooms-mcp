@@ -221,7 +221,8 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
         // `issues: null` is no list either, never "no alerts" (Codex review, 11/27).
         noAlerts: !!detail && typeof detail === "object" && (!("issues" in detail) || detail.issues === null),
       });
-      const issues: RoomIssue[] = arr(detail?.issues).map((i) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: i.since ? str(i.since) : null, age: i.since ? ago(str(i.since), now) : null }));
+      // An issue row that is not an object is skipped, never a crash of the whole list (Codex review of cfdeb11).
+      const issues: RoomIssue[] = arr(detail?.issues).filter((i) => i && typeof i === "object" && !Array.isArray(i)).map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: i.since ? str(i.since) : null, age: i.since ? ago(str(i.since), now) : null }));
       const bad = devices.filter((d) => !OK_DEVICE.test(str(d.status))).map((d) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
       const base = { status: str(r.status), issues, devices: bad, lastOnline: detail?.last_online ? str(detail.last_online) : null };
       // Exactly "In Meeting" (any case or spacing): "Not in meeting" is not a meeting.

@@ -67,7 +67,11 @@ export const sameElsewhere = (d: RoomDiagnosis, a: Attention, ids: string[] = []
   const parts = entries.map((e) => {
     const n = e.rooms.length + e.more;
     // With anything about other rooms unread, "just this room" is never claimed (Sonnet review of 6a44d4a).
-    if (!n) return note ? `no other room that could be read has ${KIND_NAMES[e.kind]} right now` : `no other room has ${KIND_NAMES[e.kind]} right now, so this looks like just this room`;
+    // Only rooms Zoom's room list shows with a problem are read, so the claim is about those (Codex review of cfdeb11).
+    if (!n)
+      return note
+        ? `no other problem room that could be read has ${KIND_NAMES[e.kind]} right now`
+        : `no other room Zoom lists with a problem has ${KIND_NAMES[e.kind]} right now, so this looks like just this room`;
     const names = `${e.rooms.map(place).join(", ")}${e.more ? `, and ${e.more} more` : ""}`;
     return `${n === 1 ? "1 other room has" : `${n} other rooms have`} ${KIND_NAMES[e.kind]} right now (${names}), so this may not be just this room`;
   });

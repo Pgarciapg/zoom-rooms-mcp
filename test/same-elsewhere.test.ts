@@ -30,7 +30,7 @@ test("same kind in other rooms: how many, with names and places", () => {
 
 test("no other room with that kind: said plainly, a one-off reads as a one-off", () => {
   const s = sameElsewhere(diag([{ subject: "Display disconnected", detail: "Open issue" }]), att([other("a", "A", ["Camera offline"])]))!;
-  assert.equal(s.text, "Same problem elsewhere: No other room has a display problem right now, so this looks like just this room.");
+  assert.equal(s.text, "Same problem elsewhere: No other room Zoom lists with a problem has a display problem right now, so this looks like just this room.");
 });
 
 test("one other room reads in the singular; the room itself never counts", () => {
@@ -42,7 +42,7 @@ test("several kinds each get their own part; many rooms are capped and counted",
   const many = Array.from({ length: ELSEWHERE_LIMIT + 2 }, (_, i) => other(`r${i}`, `R${i}`, ["Camera offline"]));
   const s = sameElsewhere(diag([{ subject: "Room computer offline", detail: "" }, { subject: "Cam (Camera): Disconnected", detail: "Open issue: camera disconnected" }], "Offline"), att(many))!;
   assert.deepEqual(s.kinds.map((k) => k.kind), ["offline", "camera"]);
-  assert.match(s.text, /No other room has a room computer offline right now, so this looks like just this room; 7 other rooms have a camera problem right now \(.*, and 2 more\)/);
+  assert.match(s.text, /No other room Zoom lists with a problem has a room computer offline right now, so this looks like just this room; 7 other rooms have a camera problem right now \(.*, and 2 more\)/);
 });
 
 test("unread problem rooms and gaps are said; a failed room list is said, never 'just this room'", () => {
@@ -81,7 +81,7 @@ test("an offline room's side-effect device findings add no kinds; issue-backed o
 
 test("with other rooms not all read, 'just this room' is never claimed (Sonnet review)", () => {
   const s = sameElsewhere(diag([{ subject: "Display disconnected", detail: "" }]), att([], { couldNotCheck: ["Room B: Zoom was slow"] }))!;
-  assert.match(s.text, /^Same problem elsewhere: No other room that could be read has a display problem right now\. Not everything/);
+  assert.match(s.text, /^Same problem elsewhere: No other problem room that could be read has a display problem right now\. Not everything/);
   assert.doesNotMatch(s.text, /just this room/);
 });
 
@@ -106,4 +106,37 @@ test("a healthy room never waits for a slow read of the other rooms (Sonnet revi
   const r = (await c.callTool({ name: "diagnose_room", arguments: { roomId: "a" } })) as any;
   assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
   assert.equal(r.structuredContent.sameElsewhere, null);
+});
+
+test("a healthy room's diagnosis reads no other room (Codex review)", async () => {
+  const rows = [{ id: "a", name: "A", status: "Available", health: "Healthy" }, { id: "b", name: "B", status: "Offline", health: "Critical" }];
+  const read: string[] = [];
+  const client: any = {
+    listRooms: async () => ({ rooms: rows }),
+    getRoom: async (id: string) => (read.push(id), { ...rows.find((r) => r.id === id), issues: [] }),
+    getRoomDevices: async (id: string) => (read.push(id), { devices: [] }),
+  };
+  const server = createServer({ client, source: "zoom", cardHtml: null, account: "acct" } as any);
+  const c = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(x), server.connect(y)]);
+  await c.callTool({ name: "diagnose_room", arguments: { roomId: "a" } });
+  assert.deepEqual([...new Set(read)], ["a"]);
+});
+
+test("a bad issue row in another room never drops the comparison (Codex review)", async () => {
+  const rows = [{ id: "me", name: "Me", status: "Available", health: "Warning" }, { id: "b", name: "B", status: "Available", health: "Warning" }];
+  const client: any = {
+    listRooms: async () => ({ rooms: rows }),
+    getRoom: async (id: string) => (id === "me" ? { ...rows[0], issues: [{ issue: "Display disconnected", severity: "warning" }] } : { ...rows[1], issues: [null, { issue: "Display offline", severity: "warning" }] }),
+    getRoomDevices: async () => ({ devices: [] }),
+  };
+  const a = await roomsNeedingAttention(client, undefined, NOW);
+  assert.equal(a.rooms.length, 2);
+  const server = createServer({ client, source: "zoom", cardHtml: null, account: "acct" } as any);
+  const c = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(x), server.connect(y)]);
+  const r = (await c.callTool({ name: "diagnose_room", arguments: { roomId: "me" } })) as any;
+  assert.match(r.content[0].text, /Same problem elsewhere: 1 other room has a display problem right now \(B\)/);
 });
