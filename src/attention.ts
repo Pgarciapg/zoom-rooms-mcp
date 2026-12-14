@@ -216,12 +216,17 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
           typeof detail === "object" &&
           devices.length > 0 &&
           (detail.issues == null || Array.isArray(detail.issues)) &&
+          // An issue row that could not be read is a gap, never part of an all-clear (Codex review of 5a15922).
+          !arr(detail.issues).some((i) => !i || typeof i !== "object" || Array.isArray(i)) &&
           (!str(detail.status) || UP_STATUS.test(str(detail.status))) &&
           (!str(detail.health) || /^healthy$/i.test(str(detail.health))),
         // `issues: null` is no list either, never "no alerts" (Codex review, 11/27).
         noAlerts: !!detail && typeof detail === "object" && (!("issues" in detail) || detail.issues === null),
       });
-      // An issue row that is not an object is skipped, never a crash of the whole list (Codex review of cfdeb11).
+      // An issue row that is not an object is skipped and said, never a crash of the whole list (Codex reviews of cfdeb11
+      // and 5a15922).
+      const badIssues = arr(detail?.issues).filter((i) => !i || typeof i !== "object" || Array.isArray(i)).length;
+      if (badIssues) couldNotCheck.push(`${name} open issues: ${badIssues === 1 ? "1 issue row" : `${badIssues} issue rows`} could not be read and ${badIssues === 1 ? "was" : "were"} skipped.`);
       const issues: RoomIssue[] = arr(detail?.issues).filter((i) => i && typeof i === "object" && !Array.isArray(i)).map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: i.since ? str(i.since) : null, age: i.since ? ago(str(i.since), now) : null }));
       const bad = devices.filter((d) => !OK_DEVICE.test(str(d.status))).map((d) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
       const base = { status: str(r.status), issues, devices: bad, lastOnline: detail?.last_online ? str(detail.last_online) : null };

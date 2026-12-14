@@ -140,3 +140,14 @@ test("a bad issue row in another room never drops the comparison (Codex review)"
   const r = (await c.callTool({ name: "diagnose_room", arguments: { roomId: "me" } })) as any;
   assert.match(r.content[0].text, /Same problem elsewhere: 1 other room has a display problem right now \(B\)/);
 });
+
+test("a skipped issue row is said and blocks an all-clear (Codex review)", async () => {
+  const client: any = {
+    listRooms: async () => ({ rooms: [{ id: "a", name: "A", status: "Available" }] }),
+    getRoom: async () => ({ id: "a", status: "Available", issues: [null] }),
+    getRoomDevices: async () => ({ devices: [{ device_name: "Cam", device_type: "Camera", status: "Online" }] }),
+  };
+  const a = await roomsNeedingAttention(client, undefined, NOW);
+  assert.equal(a.allClear, false);
+  assert.ok(a.couldNotCheck.includes("A open issues: 1 issue row could not be read and was skipped."), a.couldNotCheck.join(" | "));
+});
