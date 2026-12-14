@@ -100,3 +100,30 @@ test("not-compared notes: this place's rooms and account-wide notes, never anoth
   );
   assert.match(v.text, /Not compared here: Open issues for Lab: not read; 3 rooms were compared with an older reading\.$/);
 });
+
+const connectWith = async (client: any) => {
+  const server = createServer({ client, source: "demo", now: () => NOW } as any);
+  const c = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(x), server.connect(y)]);
+  return c;
+};
+
+test("place with save: true saves the whole check when every place name was read (Codex review)", async () => {
+  const c = await connectWith(new DemoZoomRoomsClient());
+  const first = await call(c, { place: "Building 1", save: true });
+  assert.match(first.content[0].text, /This check was saved as the starting point for next time/);
+  const again = await call(c, { save: false });
+  // Only "repeat problem" notices remain: the room reads the same as the check just saved.
+  assert.deepEqual(again.structuredContent.changes.filter((ch: any) => ch.kind !== "repeat"), [], again.content[0].text);
+});
+
+test("place with save: true never saves when place names could not be read, so no change is lost (Codex review)", async () => {
+  const demo = new DemoZoomRoomsClient();
+  const broken = { listRooms: () => demo.listRooms(), getRoom: (id: string) => demo.getRoom(id), getRoomDevices: (id: string) => demo.getRoomDevices(id), listLocations: async () => { throw new Error("Zoom was slow"); } };
+  const c = await connectWith(broken);
+  const r = await call(c, { place: "Building 1", save: true });
+  assert.match(r.content[0].text, /This check was NOT saved: some place names could not be read/);
+  const full = await call(c, { save: false });
+  assert.ok(full.structuredContent.changes.length > 0, "the changes are still there for the next check");
+});

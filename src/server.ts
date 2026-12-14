@@ -267,7 +267,26 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
         if (previous && previous.account !== accountKey) throw new Error("The saved check belongs to a different Zoom account, so nothing was compared or saved. Point ZOOM_ROOMS_STATE at a file for this account.");
         const reading = await readAccount(timedClient(client, deadline), previous, { deadline });
         const report = compare(reading, previous, t);
-        let saved = save ? `This check was saved as the starting point for next time, in ${store.where}.` : "This check was not saved; the starting point is unchanged.";
+        // One place (Muse assignment, 12/14): built before any save, so a check is never saved when the place view could
+        // be missing a change (Codex review of f481078: a slow location lookup left rooms unplaced, and the save then
+        // lost their changes for good).
+        let view: ReturnType<typeof changesInPlace> | null = null;
+        let placeBlocked = "";
+        if (place !== undefined) {
+          const namer = new PlaceNamer(timedClient(client, deadline));
+          const placeOf = new Map<string, string | null>();
+          for (const id of reading.rooms.keys()) {
+            const code = reading.places?.get(id);
+            placeOf.set(id, code ? await namer.name(code) : null);
+          }
+          const placeNote = namer.note();
+          view = changesInPlace(report, reading, placeOf, place, placeNote, save);
+          if (save && placeNote) {
+            save = false;
+            placeBlocked = "This check was NOT saved: some place names could not be read, so a change in this place could be missing from this answer. Run it again, or without a place, to save.";
+          }
+        }
+        let saved = placeBlocked ? placeBlocked : save ? `This check was saved as the starting point for next time, in ${store.where}.` : "This check was not saved; the starting point is unchanged.";
         // This call already answered "too slow": never save a check nobody was shown.
         if (late()) save = false;
         if (save) {
@@ -292,15 +311,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
             saved = `This check could NOT be saved (${error instanceof Error ? error.message : String(error)}), so next time compares against the older check.`;
           }
         }
-        if (place !== undefined) {
-          // One place (Muse assignment, 12/14): rooms placed by the room list's location codes, named like the attention list.
-          const namer = new PlaceNamer(timedClient(client, deadline));
-          const placeOf = new Map<string, string | null>();
-          for (const id of reading.rooms.keys()) {
-            const code = reading.places?.get(id);
-            placeOf.set(id, code ? await namer.name(code) : null);
-          }
-          const view = changesInPlace(report, reading, placeOf, place, namer.note(), save);
+        if (view) {
           const text = [view.text, ...(note2 ? ["", note2] : []), "", saved].join("\n");
           return { content: [{ type: "text" as const, text }], structuredContent: { source, summary: view.text.split("\n")[0], firstRun: report.firstRun, changes: view.changes, notCompared: report.notCompared, placeView: { asked: place, matched: view.matched, present: view.present } } as Record<string, unknown> };
         }
