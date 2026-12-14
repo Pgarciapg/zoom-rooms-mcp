@@ -6,6 +6,7 @@ import { attentionCard } from "./card-model.ts";
 import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
+import { KINDS, kindView } from "./problem-kinds.ts";
 import { findRoom, findRoomText, MATCH_LIST_LIMIT, QUERY_MAX } from "./find-room.ts";
 import { findFreeRoom } from "./free-room.ts";
 import { locationSummary } from "./location-summary.ts";
@@ -143,13 +144,26 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
 
   const attentionConfig = {
     title: "Rooms needing attention",
-    description: `Start here. Which Zoom Rooms need attention right now: problem rooms worst first (critical, then warning; offline rooms first), each with its open issues, the devices that are not online, whether a meeting is running in it now, and a plain next step. Rooms it could not read are listed apart, and it never reports all clear while something could not be read${note}.`,
-    inputSchema: {},
+    description: `Start here. Which Zoom Rooms need attention right now: problem rooms worst first (critical, then warning; offline rooms first), each with its open issues, the devices that are not online, whether a meeting is running in it now, and a plain next step. Rooms it could not read are listed apart, and it never reports all clear while something could not be read. Pass kind (camera, audio, display, offline, ...) for only the rooms with that kind of problem now, worst first, or "all" for a count of each kind present${note}.`,
+    inputSchema: {
+      kind: z.string().max(60).optional().describe(`Only rooms with this kind of problem right now: ${KINDS.join(", ")} (everyday words like "mic" or "screen" work). Pass "all" for a count of every kind present. Leave out for the full list.`),
+    },
     annotations: READ_ONLY,
   };
-  const runAttention = inTime(budget, async (_args: unknown, _late, startedAt) => {
+  const runAttention = inTime(budget, async (args: { kind?: string }, _late, startedAt) => {
     try {
       const result = await roomsNeedingAttention(zoomFor(startedAt), undefined, now(), { history: await savedHistory() });
+      // By kind of problem (Muse assignment, 12/14): current problems only, the same reads as the full list.
+      if (args?.kind !== undefined) {
+        const asked = args.kind.trim();
+        const view = kindView(result, /^(all|any|every|everything|\*)$/i.test(asked) ? "" : asked);
+        const shown = { ...result, rooms: view.kind ? view.rooms : result.rooms };
+        return {
+          content: [{ type: "text" as const, text: view.text }],
+          structuredContent: { source, ...result, kindView: { kind: view.kind, unknown: view.unknown, counts: view.counts, rooms: view.rooms.map((r) => r.id) } } as Record<string, unknown>,
+          _meta: { card: attentionCard(shown, source) },
+        };
+      }
       // The card reads _meta.card; content and structuredContent are exactly what they are without the card.
       return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown>, _meta: { card: attentionCard(result, source) } };
     } catch (error) {

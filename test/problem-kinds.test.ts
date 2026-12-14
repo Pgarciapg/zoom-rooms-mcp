@@ -1,0 +1,85 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { kindOf, kindView, roomKinds } from "../src/problem-kinds.ts";
+import { roomsNeedingAttention } from "../src/attention.ts";
+import { DemoZoomRoomsClient } from "../src/client.ts";
+import { createServer } from "../src/server.ts";
+
+const NOW = Date.parse("2026-03-28T17:00:00Z");
+const issue = (text: string) => ({ issue: text, severity: "warning", since: null });
+const demoAttention = () => roomsNeedingAttention(new DemoZoomRoomsClient(), undefined, NOW);
+
+test("each issue or device line gets one kind; CPU on a controller is a load problem", () => {
+  assert.deepEqual(roomKinds({ status: "Offline", issues: [issue("USB camera disconnected")], devices: [] }), ["offline", "camera"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Controller high CPU (92%)")], devices: [] }), ["performance"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [], devices: ["Shure MXA920 (Microphone): Offline"] }), ["audio"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Display disconnected")], devices: [] }), ["display"]);
+});
+
+test("a problem room with nothing to read is 'other'; 'other' is dropped next to a known kind", () => {
+  assert.deepEqual(roomKinds({ status: "Available", issues: [], devices: [] }), ["other"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Something odd")], devices: ["Cam (Camera): Offline"] }), ["camera"]);
+});
+
+test("everyday words ask for the right kind", () => {
+  assert.equal(kindOf("mic"), "audio");
+  assert.equal(kindOf("Cameras"), "camera");
+  assert.equal(kindOf("screen problems"), "display");
+  assert.equal(kindOf("down"), "offline");
+  assert.equal(kindOf("toaster"), null);
+});
+
+test("no kind: a grouped count of every kind present", async () => {
+  const v = kindView(await demoAttention(), "");
+  assert.equal(v.kind, null);
+  assert.ok(v.counts.length > 0);
+  assert.match(v.text, /^Problem rooms by kind right now: .*\. A room with two kinds counts in each\./);
+  assert.ok(v.counts.some((c) => c.kind === "offline" && c.rooms >= 1));
+});
+
+test("one kind: its rooms worst first, each with location and first check", async () => {
+  const a = await demoAttention();
+  const v = kindView(a, "camera");
+  assert.equal(v.kind, "camera");
+  assert.ok(v.rooms.length >= 1);
+  assert.equal(v.rooms[0]!.name, "Conference 4B");
+  assert.match(v.text, /^\d+ rooms? with a camera problem right now, worst first:\n1\. Conference 4B \(Building 1, 4th Floor\), critical: /);
+  // Worst first: the order the attention list already uses.
+  const order = a.rooms.map((r) => r.id).filter((id) => v.rooms.some((r) => r.id === id));
+  assert.deepEqual(v.rooms.map((r) => r.id), order);
+});
+
+test("a kind with no rooms now names the kinds that are present", async () => {
+  const v = kindView(await demoAttention(), "network");
+  assert.equal(v.rooms.length, 0);
+  assert.match(v.text, /^No room has a network problem right now\. Kinds present right now: /);
+});
+
+test("a word that is no kind names the kinds present and the known kinds", async () => {
+  const v = kindView(await demoAttention(), "toaster");
+  assert.equal(v.unknown, "toaster");
+  assert.match(v.text, /^"toaster" is not a kind of problem this tool knows\. Kinds present right now: .*\. Known kinds: offline, camera, audio/);
+});
+
+test("problem rooms not read in detail are said, never given a guessed kind", () => {
+  const a: any = { summary: "", total: 20, needAttention: 16, counts: { critical: 0, warning: 1 }, rooms: [{ id: "a", name: "A", level: "warning", status: "Available", health: "Warning", where: null, inMeeting: false, lastOnline: null, issues: [issue("Camera offline")], devices: [], next: "Reseat.", moveTo: [], moveToNote: null, moveToSize: null, seats: null }], notReadInDetail: ["B", "C"], couldNotCheck: [], allClear: false, devicesClear: false, placeNote: null };
+  assert.match(kindView(a, "camera").text, /2 more problem rooms were not read in detail, so their kind is not known\./);
+  assert.match(kindView(a, "").text, /2 more problem rooms were not read in detail/);
+});
+
+test("through the server: kind filters, 'all' counts, no kind keeps the full list", async () => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source: "demo", now: () => NOW } as any);
+  const client = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(x), server.connect(y)]);
+  const cam = (await client.callTool({ name: "get_rooms_needing_attention", arguments: { kind: "camera" } })) as any;
+  assert.match(cam.content[0].text, /with a camera problem right now, worst first/);
+  assert.equal(cam.structuredContent.kindView.kind, "camera");
+  const all = (await client.callTool({ name: "get_rooms_needing_attention", arguments: { kind: "all" } })) as any;
+  assert.match(all.content[0].text, /^Problem rooms by kind right now/);
+  const full = (await client.callTool({ name: "get_rooms_needing_attention", arguments: {} })) as any;
+  assert.equal(full.structuredContent.kindView, undefined);
+  assert.doesNotMatch(full.content[0].text, /^Problem rooms by kind/);
+});
