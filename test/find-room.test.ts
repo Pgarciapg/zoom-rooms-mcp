@@ -20,7 +20,7 @@ test("one match by part of the name: the room's status and the first thing to ch
   assert.equal(a.outcome, "one");
   assert.equal(a.matches[0]!.name, "Conference 4B");
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Found Conference 4B\. Conference 4B \(Building 1, 4th Floor\): 2 critical\. Start with Room computer offline/);
+  assert.match(a.summary, /^Found Conference 4B: Offline, Critical, needs attention\. Conference 4B \(Building 1, 4th Floor\): 2 critical\. Start with Room computer offline/);
   assert.equal(a.diagnosis?.room?.id, "rm-001");
 });
 
@@ -46,11 +46,11 @@ test("several matches: all listed with status and id, none picked", async () => 
 });
 
 test("many matches are capped and the rest counted", async () => {
-  const rows = Array.from({ length: 14 }, (_, i) => ({ id: `r${i}`, name: `Room ${100 + i}`, status: "Available", health: "Healthy" }));
+  const rows = Array.from({ length: 29 }, (_, i) => ({ id: `r${i}`, name: `Room ${100 + i}`, status: "Available", health: "Healthy" }));
   const a = await findRoom(list({ rooms: rows }), "room", NOW);
   assert.equal(a.matches.length, MATCH_LIST_LIMIT);
   assert.equal(a.more, 4);
-  assert.match(a.summary, /^14 rooms match "room": .*; and 4 more\./);
+  assert.match(a.summary, /^29 rooms match "room": .*; and 4 more\./);
 });
 
 test("names starting with the query come before names that only contain it", async () => {
@@ -69,8 +69,8 @@ test("an exact name wins over longer names, which are named too", async () => {
   const a = await findRoom(list(rows), "huddle a", NOW);
   assert.equal(a.outcome, "one");
   assert.equal(a.diagnosis?.room?.id, "a");
-  assert.match(a.summary, /^Found Huddle A by its exact name\./);
-  assert.match(a.summary, /Also matching "huddle a": Huddle AB \(Offline, Critical\)\./);
+  assert.match(a.summary, /^Found Huddle A by its exact name: Available, Healthy\./);
+  assert.match(a.summary, /Also matching "huddle a": Huddle AB \(Offline, Critical, needs attention, id b\)\./);
 });
 
 test("a room id finds that room", async () => {
@@ -146,9 +146,77 @@ test("a partial list is said in the headline for one and several matches (Sonnet
   assert.match(two.summary, /not read in full, so another room could match too\.$/);
 });
 
-test("a room listed twice keeps its worse row; ids match with any case (Sonnet review)", async () => {
-  const rows = [{ id: "AbC", name: "Lab", status: "Available", health: "Healthy" }, { id: "AbC", name: "Lab", status: "Offline", health: "Critical" }];
-  const a = await findRoom(list({ rooms: rows }), "abc", NOW);
-  assert.equal(a.outcome, "one");
+test("a room listed twice keeps its worse row and is found by either name (Sonnet and Codex reviews)", async () => {
+  const rows = [{ id: "x1", name: "Old Lab", status: "Available", health: "Healthy" }, { id: "x1", name: "New Lab", status: "Offline", health: "Critical" }];
+  const c = list({ rooms: rows }, { getRoom: async () => ({ ...rows[1], issues: [] }) });
+  for (const q of ["old lab", "new lab"]) {
+    const a = await findRoom(c, q, NOW);
+    assert.equal(a.outcome, "one", q);
+    assert.equal(a.matches[0]!.needsAttention, true);
+  }
+});
+
+test("ids: exact case first; ids that differ only in case are both listed (Codex review)", async () => {
+  const rows = [{ id: "AbC", name: "One", status: "Available", health: "Healthy" }, { id: "aBc", name: "Two", status: "Available", health: "Healthy" }];
+  const exact = await findRoom(list({ rooms: rows }), "AbC", NOW);
+  assert.equal(exact.outcome, "one");
+  assert.equal(exact.diagnosis?.room?.id, "AbC");
+  const loose = await findRoom(list({ rooms: rows }), "abc", NOW);
+  assert.equal(loose.outcome, "several");
+  assert.deepEqual(loose.matches.map((m) => m.id).sort(), ["AbC", "aBc"]);
+  assert.equal((await findRoom(list({ rooms: [rows[0]] }), "abc", NOW)).outcome, "one");
+});
+
+test("the picked room's status comes from its detail when the list row is older (Codex review)", async () => {
+  const row = { id: "a", name: "Lab", status: "Available", health: "Healthy" };
+  const a = await findRoom(list({ rooms: [row] }, { getRoom: async () => ({ ...row, status: "Offline", health: "Critical", issues: [] }) }), "lab", NOW);
+  assert.equal(a.matches[0]!.status, "Offline");
   assert.equal(a.matches[0]!.needsAttention, true);
+  assert.match(a.summary, /^Found Lab: Offline, Critical, needs attention\./);
+});
+
+test("an open device problem on a healthy-looking room still needs attention (Codex review)", async () => {
+  const row = { id: "a", name: "Lab", status: "Available", health: "Healthy" };
+  const c = list({ rooms: [row] }, { getRoomDevices: async () => ({ devices: [{ device_type: "Camera", device_name: "Cam", status: "Offline" }] }) });
+  const a = await findRoom(c, "lab", NOW);
+  assert.ok(a.diagnosis!.findings.length > 0);
+  assert.equal(a.matches[0]!.needsAttention, true);
+  assert.match(a.summary, /^Found Lab: Available, Healthy, needs attention\./);
+});
+
+test("hyphens and spaces inside names do not block a match (Codex review)", async () => {
+  const rows = [{ id: "a", name: "Board-room", status: "Available", health: "Healthy" }, { id: "b", name: "Bigroom", status: "Available", health: "Healthy" }];
+  assert.equal((await findRoom(list(rows), "boardroom", NOW)).matches[0]?.name, "Board-room");
+  assert.equal((await findRoom(list(rows), "big room", NOW)).matches[0]?.name, "Bigroom");
+});
+
+test("two swapped letters are one slip for the closest names (Codex review)", async () => {
+  const a = await findRoom(list([{ id: "a", name: "Lab", status: "Available", health: "Healthy" }]), "lba", NOW);
+  assert.deepEqual(a.closest, ["Lab"]);
+});
+
+test("an empty partial list or only unreadable rows is never 'Zoom listed no rooms' (Codex review)", async () => {
+  const partial = await findRoom(list({ rooms: [], next_page_token: "x" }), "lab", NOW);
+  assert.doesNotMatch(partial.summary, /Zoom listed no rooms/);
+  const junk = await findRoom(list({ rooms: [{ name: "Lab" }] }), "lab", NOW);
+  assert.match(junk.summary, /No room could be read/);
+  assert.match((await findRoom(list({ rooms: [] }), "lab", NOW)).summary, /Zoom listed no rooms\.$/);
+});
+
+test("text and structured matches agree on how many are shown (Codex review)", async () => {
+  const rows = [{ id: "x", name: "Lab", status: "Available", health: "Healthy" }, ...Array.from({ length: 30 }, (_, i) => ({ id: `r${i}`, name: `Lab ${i + 10}`, status: "Available", health: "Healthy" }))];
+  const a = await findRoom(list({ rooms: rows }), "lab", NOW);
+  assert.equal(a.matches.length, MATCH_LIST_LIMIT);
+  assert.equal(a.more, 31 - MATCH_LIST_LIMIT);
+  assert.match(a.summary, new RegExp(`; and ${31 - MATCH_LIST_LIMIT} more\\.`));
+});
+
+test("one room's tool text carries the full diagnosis, firmware notice included (Codex review)", async () => {
+  const server = createServer({ client: demo(), source: "demo", now: () => NOW } as any);
+  const client = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(x), server.connect(y)]);
+  const r = (await client.callTool({ name: "find_room", arguments: { name: "4b" } })) as any;
+  assert.match(r.content[0].text, /^Found Conference 4B: Offline, Critical, needs attention\.\n\nConference 4B/);
+  assert.match(r.content[0].text, /Findings, worst first:/);
 });

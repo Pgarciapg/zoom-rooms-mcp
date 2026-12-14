@@ -6,7 +6,7 @@ import { attentionCard } from "./card-model.ts";
 import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
-import { findRoom, QUERY_MAX } from "./find-room.ts";
+import { findRoom, findRoomText, MATCH_LIST_LIMIT, QUERY_MAX } from "./find-room.ts";
 import { findFreeRoom } from "./free-room.ts";
 import { locationSummary } from "./location-summary.ts";
 import { CARD_HTML } from "./generated/card.ts";
@@ -287,7 +287,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "find_room",
     {
       title: "Find a Zoom Room by name",
-      description: `Find a room from part of its name ("is that the room I mean, and is it okay?"). Case, accents and punctuation do not matter; a room id works too. Exactly one match: that room's status, whether it needs attention and the first thing to check, as diagnose_room gives them. Several matches: every one is listed with its status and id, and none is picked. No match: says so and names the closest room names, so a typo is fixed in one step. Anything it could not read is listed apart${note}.`,
+      description: `Find a room from part of its name ("is that the room I mean, and is it okay?"). Case, accents and punctuation do not matter; a room id works too. Exactly one match: that room's status, whether it needs attention and the first thing to check, as diagnose_room gives them. Several matches: up to ${MATCH_LIST_LIMIT} are listed with their status and id (the rest counted), and none is picked; an exact name or id picks that room and still names the other matches with their ids. No match: says so and names the closest room names, so a typo is fixed in one step. Anything it could not read is listed apart${note}.`,
       inputSchema: {
         name: z.string().min(1).max(QUERY_MAX).describe("Part of the room's name as the person said it, e.g. \"board east\" or \"4b\"."),
       },
@@ -297,7 +297,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       try {
         const result = await findRoom(zoomFor(startedAt), name, now());
         const extra = result.couldNotCheck.length ? `\n\nCould not check: ${result.couldNotCheck.join(" ")}` : "";
-        return { content: [{ type: "text" as const, text: result.summary + extra }], structuredContent: { source, ...result } as Record<string, unknown> };
+        return { content: [{ type: "text" as const, text: findRoomText(result) + extra }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
       }
