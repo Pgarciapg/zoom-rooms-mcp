@@ -151,7 +151,8 @@ export const kindView = (a: Attention, asked?: string | null): KindView => {
 
   const rooms = tagged.filter((t) => t.kinds.includes(kind)).map((t) => t.room);
   if (!rooms.length) {
-    const text = `No room ${a.notReadInDetail.length ? "read in detail " : ""}has ${an(KIND_WORDS[kind])} problem right now.${present ? ` Kinds present right now: ${present}.` : " No problem room was read in detail right now."}${unread}${gaps}`;
+    // Something unread: "no room read" is all it can say (Codex review of ab77934).
+    const text = `No room ${a.notReadInDetail.length || a.couldNotCheck.length ? "that could be read in detail " : ""}has ${an(KIND_WORDS[kind])} problem right now.${present ? ` Kinds present right now: ${present}.` : " No problem room was read in detail right now."}${unread}${gaps}`;
     return { kind, unknown: null, counts, rooms, text };
   }
   // Each room's first check is for the kind asked, read from only its lines of that kind; a meeting running now is said,
@@ -168,7 +169,10 @@ export const kindView = (a: Attention, asked?: string | null): KindView => {
     // A room whose computer is down: that comes first, or the step cannot be done (Sonnet review of 7bac2ef).
     return down || alertDown ? `The room computer is offline, so bring it back first (power and network). Then: ${step}` : step;
   };
-  const lines = rooms.map((r, i) => `${i + 1}. ${r.name}${where(r)}, id ${r.id}, ${r.level}${r.inMeeting ? ", in a meeting right now (fix after it ends)" : ""}: ${stepFor(r)}`);
+  // The kind's own first check goes into each room's `next` too, so the card and data say what the text says (Codex
+  // review of ab77934).
+  const shownRooms = rooms.map((r) => ({ ...r, next: stepFor(r) }));
+  const lines = shownRooms.map((r, i) => `${i + 1}. ${r.name}${where(r)}, id ${r.id}, ${r.level}${r.inMeeting ? ", in a meeting right now (fix after it ends)" : ""}: ${r.next}`);
   const text = `${plural(rooms.length, "room")} with ${an(KIND_WORDS[kind])} problem right now, worst first:\n${lines.join("\n")}${unread || gaps ? `\n${(unread + gaps).trim()}` : ""}`;
-  return { kind, unknown: null, counts, rooms, text };
+  return { kind, unknown: null, counts, rooms: shownRooms, text };
 };

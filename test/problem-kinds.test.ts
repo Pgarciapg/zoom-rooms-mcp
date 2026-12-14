@@ -146,7 +146,7 @@ test("the first check is for the kind asked; meetings and ids are said (Codex re
 });
 
 test("with unread problem rooms, 'no room' says it means the rooms read in detail (Codex review)", () => {
-  assert.match(kindView(att([base({ issues: [issue("Display disconnected")] })], ["Z"]), "camera").text, /^No room read in detail has a camera problem right now\./);
+  assert.match(kindView(att([base({ issues: [issue("Display disconnected")] })], ["Z"]), "camera").text, /^No room that could be read in detail has a camera problem right now\./);
 });
 
 test("a controller that is down after a CPU overload is both kinds (Codex review)", () => {
@@ -173,4 +173,17 @@ test("'back online' and the Zoom Rooms app are no room-computer outage; 'an audi
   assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Zoom room PC back online, not offline anymore")], devices: [] }), ["other"]);
   assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Zoom Rooms app offline on controller")], devices: [] }), ["controller"]);
   assert.match(kindView(att([base({ issues: [issue("Display disconnected")] })]), "audio").text, /^No room has an audio \(microphone or speaker\) problem/);
+});
+
+test("the kind's first check is each shown room's next, so card and text agree (Codex review)", () => {
+  const room = base({ issues: [issue("USB camera disconnected"), issue("Microphone offline")], next: "Reseat the camera's USB." });
+  const v = kindView(att([room]), "audio");
+  assert.match(v.rooms[0]!.next, /^Check the microphone's network or PoE port/);
+  assert.ok(v.text.includes(v.rooms[0]!.next));
+});
+
+test("with unread parts, 'no room' says it means the rooms that could be read (Codex review)", () => {
+  const a = att([base({ issues: [issue("Display disconnected")] })]);
+  a.couldNotCheck = ["Room A devices: Zoom said 503"];
+  assert.match(kindView(a, "camera").text, /^No room that could be read in detail has a camera problem/);
 });
