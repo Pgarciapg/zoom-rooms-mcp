@@ -158,8 +158,8 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
   const tight = (s: string) => s.replace(/ /g, "");
   const qt = tight(q);
   // Spaces removed counts only for a whole name or its start, never in the middle: "g h" must not find "Big Huddle"
-  // (Sonnet review of fa2d172).
-  const fitKey = (k: string) => (k === q || tight(k) === qt ? 0 : k.startsWith(q) || tight(k).startsWith(qt) ? 1 : k.includes(q) ? 2 : 3);
+  // (Sonnet review of fa2d172). A match inside a name starts at a word, so "lab" never finds "Collaboration".
+  const fitKey = (k: string) => (k === q || tight(k) === qt ? 0 : k.startsWith(q) || tight(k).startsWith(qt) ? 1 : ` ${k}`.includes(` ${q}`) ? 2 : 3);
   const fit = (x: Room) => Math.min(...x.keys.map(fitKey));
   const byName = rooms.filter((x) => fit(x) < 3);
   const hits = [...new Set([...byId, ...byName])].sort(

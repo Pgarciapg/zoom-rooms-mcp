@@ -226,4 +226,6 @@ test("a spaced query never matches across words in the middle of a name (Sonnet 
   assert.equal((await findRoom(list(rows), "g h", NOW)).outcome, "none");
   assert.equal((await findRoom(list(rows), "a b", NOW)).outcome, "none");
   assert.equal((await findRoom(list(rows), "big hud", NOW)).matches[0]?.name, "Big Huddle");
+  assert.equal((await findRoom(list(rows), "hud", NOW)).matches[0]?.name, "Big Huddle");
+  assert.equal((await findRoom(list([{ id: "c", name: "Collaboration Hub", status: "Available", health: "Healthy" }]), "lab", NOW)).outcome, "none");
 });
