@@ -6,6 +6,7 @@ import { attentionCard } from "./card-model.ts";
 import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
+import { findRoom, QUERY_MAX } from "./find-room.ts";
 import { findFreeRoom } from "./free-room.ts";
 import { locationSummary } from "./location-summary.ts";
 import { CARD_HTML } from "./generated/card.ts";
@@ -97,7 +98,7 @@ const guard =
 /** what_changed writes only its own snapshot file on this computer; it never changes anything in Zoom. */
 export const SAVES_LOCALLY = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true } as const;
 
-export const TOOL_NAMES = ["get_rooms_needing_attention", "what_changed", "diagnose_rooms", "diagnose_room", "find_free_room", "rooms_by_location", "list_zoom_rooms", "get_zoom_room", "get_zoom_room_devices"] as const;
+export const TOOL_NAMES = ["get_rooms_needing_attention", "what_changed", "diagnose_rooms", "diagnose_room", "find_room", "find_free_room", "rooms_by_location", "list_zoom_rooms", "get_zoom_room", "get_zoom_room_devices"] as const;
 
 /**
  * The client a tool call uses: every room-list read stops paging at the call's own deadline and returns what it read,
@@ -276,6 +277,27 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       try {
         const result = await diagnoseRoom(zoomFor(startedAt), roomId, undefined, undefined, undefined, { moveTo: true, attendees });
         return { content: [{ type: "text" as const, text: diagnosisText(result) }], structuredContent: { source, ...result } as Record<string, unknown> };
+      } catch (error) {
+        return fail(error);
+      }
+    }),
+  );
+
+  server.registerTool(
+    "find_room",
+    {
+      title: "Find a Zoom Room by name",
+      description: `Find a room from part of its name ("is that the room I mean, and is it okay?"). Case, accents and punctuation do not matter; a room id works too. Exactly one match: that room's status, whether it needs attention and the first thing to check, as diagnose_room gives them. Several matches: every one is listed with its status and id, and none is picked. No match: says so and names the closest room names, so a typo is fixed in one step. Anything it could not read is listed apart${note}.`,
+      inputSchema: {
+        name: z.string().min(1).max(QUERY_MAX).describe("Part of the room's name as the person said it, e.g. \"board east\" or \"4b\"."),
+      },
+      annotations: READ_ONLY,
+    },
+    inTime(budget, async ({ name }: { name: string }, _late, startedAt) => {
+      try {
+        const result = await findRoom(zoomFor(startedAt), name, now());
+        const extra = result.couldNotCheck.length ? `\n\nCould not check: ${result.couldNotCheck.join(" ")}` : "";
+        return { content: [{ type: "text" as const, text: result.summary + extra }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
       }
