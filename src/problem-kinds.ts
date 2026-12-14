@@ -165,7 +165,10 @@ export const kindView = (a: Attention, asked?: string | null): KindView => {
     // Only this kind's lines pick the step, and never another kind's step: a kind with no rule of its own gets its own
     // plain check (Sonnet review of 7bac2ef).
     const own = (line: string) => LINE_RULES.some(([k, re]) => k === kind && re.test(line)) || (kind === "other" && !LINE_RULES.some(([, re]) => re.test(line)));
-    const step = deviceStep({ issues: r.issues.filter((i) => own(i.issue)), devices: r.devices.filter(own) }) ?? KIND_CHECK[kind];
+    // Firmware, network and load lines name a device too ("Camera firmware outdated"), so the device rules would pick that
+    // device's step; those kinds always get their own check (Codex review of 52817ef).
+    const ownCheck = kind === "firmware" || kind === "network" || kind === "performance" || kind === "other";
+    const step = (ownCheck ? null : deviceStep({ issues: r.issues.filter((i) => own(i.issue)), devices: r.devices.filter(own) })) ?? KIND_CHECK[kind];
     // A room whose computer is down: that comes first, or the step cannot be done (Sonnet review of 7bac2ef).
     return down || alertDown ? `The room computer is offline, so bring it back first (power and network). Then: ${step}` : step;
   };

@@ -187,3 +187,19 @@ test("with unread parts, 'no room' says it means the rooms that could be read (C
   a.couldNotCheck = ["Room A devices: Zoom said 503"];
   assert.match(kindView(a, "camera").text, /^No room that could be read in detail has a camera problem/);
 });
+
+test("a firmware ask gets the firmware check even when the line names a camera (Codex review)", () => {
+  const v = kindView(att([base({ issues: [issue("Camera firmware outdated")], devices: ["Rally (Camera): Disconnected"] })]), "firmware");
+  assert.equal(v.rooms[0]!.next, "Update the device firmware from the Zoom admin portal.");
+});
+
+test("through the server, the card carries the kind's own check (Codex review)", async () => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source: "demo", now: () => NOW } as any);
+  const client = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(x), server.connect(y)]);
+  const r = (await client.callTool({ name: "get_rooms_needing_attention", arguments: { kind: "audio" } })) as any;
+  assert.ok(r._meta.card.rooms.length >= 1);
+  for (const room of r._meta.card.rooms) assert.ok(r.content[0].text.includes(room.next), room.next);
+  assert.deepEqual(r._meta.card.rooms.map((x: any) => x.id), r.structuredContent.kindView.rooms);
+});
