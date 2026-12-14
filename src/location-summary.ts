@@ -72,7 +72,7 @@ export interface PlaceSummary {
   /** Rooms with a health word other than Healthy, Warning or Critical, as "name: word". */
   otherHealth: string[];
   /** Problem rooms, worst first: offline or Critical first, then Warning. */
-  problems: { id: string; name: string; text: string; standing?: string }[];
+  problems: { id: string; name: string; text: string; standing?: string; label?: string }[];
   /** Rooms free right now: Available, and Healthy or no health from Zoom (like find_free_room). */
   freeNow: number;
   /** The largest free room with known seats (of those looked up); null when none has known seats or none is free. */
@@ -222,7 +222,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
         const k = r.id ? 0 : (idless.set(r.name.toLowerCase(), (idless.get(r.name.toLowerCase()) ?? 0) + 1), idless.get(r.name.toLowerCase())!);
         const label = twin ? `${r.name} (${r.id ? `Zoom room ${cleanName(r.id)}` : `no Zoom id, #${k}`})` : r.name;
         const others = [...(moved.get(keyOf.get(r)!) ?? [])].filter((c) => c !== r.code);
-        const problem = { id: r.id, name: r.name, text: `${label} (${what}` };
+        const problem = { id: r.id, name: r.name, label, text: `${label} (${what}` };
         alsoIn.set(problem, others);
         return problem;
       });
@@ -278,35 +278,6 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     if (places.some((p) => p.name.toLowerCase() === l.toLowerCase())) l = `${l} (${c ? `location ${tidy(c)}` : "no Zoom location"})`;
     return l;
   };
-  // Each named problem room's standing (Muse assignment, 12/14): the kind of problem from its open issues and devices,
-  // by get_rooms_needing_attention's kind rules. Only the rooms the answer names, capped; a room whose detail could not
-  // be read says so, never a guessed kind. The counts above never change.
-  {
-    const named = places.flatMap((p) => p.problems.slice(0, NAMED_PROBLEMS)).filter((x) => x.id);
-    const statusById = new Map<string, string>();
-    for (const r of rooms.values()) if (r.id && !statusById.has(r.id)) statusById.set(r.id, r.status === "offline" ? "Offline" : "Available");
-    await Promise.all(
-      named.map(async (x, i) => {
-        if (i >= KIND_LOOKUP_TOTAL) {
-          x.standing = `needs attention; kind not read (past the ${KIND_LOOKUP_TOTAL}-room limit)`;
-          return;
-        }
-        try {
-          const [detail, devs] = await Promise.all([client.getRoom(x.id), client.getRoomDevices(x.id)]);
-          const issues = (Array.isArray((detail as any)?.issues) ? (detail as any).issues : [])
-            .filter((i: unknown) => isObj(i))
-            .map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: null }));
-          const devices = (Array.isArray((devs as any)?.devices) ? (devs as any).devices : [])
-            .filter((d: unknown) => isObj(d) && !OK_DEVICE.test(str((d as any).status)))
-            .map((d: any) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
-          const kinds = roomKinds({ status: statusById.get(x.id) ?? str((detail as any)?.status), issues, devices });
-          x.standing = `needs attention: ${kinds.join(", ")}`;
-        } catch {
-          x.standing = "needs attention; its detail could not be read, so the kind of problem is not known";
-        }
-      }),
-    );
-  }
   for (const p of places)
     for (const x of p.problems) {
       const others = alsoIn.get(x) ?? [];
@@ -339,6 +310,43 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     }
     looseRooms = n;
     for (let i = places.length - 1; i >= 0; i--) if (!scope.codes.has(places[i]!.code)) places.splice(i, 1);
+  }
+  // Each named problem room's standing (Muse assignment, 12/14): the kind of problem from its open issues and devices,
+  // by get_rooms_needing_attention's kind rules. Only the rooms the answer names, in the places shown (after place
+  // scoping), worst first, capped, a few at a time; a room whose detail could not be read says so, never a guessed kind.
+  // The counts above never change (Sonnet review of ce78a11).
+  {
+    const severe = (x: { text: string }) => (/\(offline|, critical|\(critical/.test(x.text) ? 1 : 0);
+    const named = places.flatMap((p) => p.problems.slice(0, NAMED_PROBLEMS)).map((x, i) => ({ x, i })).sort((a, b) => severe(b.x) - severe(a.x) || a.i - b.i).map(({ x }) => x);
+    const listStatus = new Map<string, string>();
+    for (const r of rooms.values()) if (r.id && !listStatus.has(r.id)) listStatus.set(r.id, r.status === "offline" ? "Offline" : r.status === "in_meeting" ? "In Meeting" : r.status === "available" ? "Available" : "");
+    const work = named.filter((x) => {
+      if (!x.id) x.standing = "needs attention; Zoom gives it no room id, so its issues and devices could not be read";
+      return !!x.id;
+    });
+    work.slice(KIND_LOOKUP_TOTAL).forEach((x) => (x.standing = `needs attention; kind not read (past the ${KIND_LOOKUP_TOTAL}-room limit)`));
+    const queue = work.slice(0, KIND_LOOKUP_TOTAL);
+    const one = async (x: (typeof queue)[number]) => {
+      try {
+        const [detail, devs] = await Promise.all([client.getRoom(x.id), client.getRoomDevices(x.id)]);
+        const issues = (Array.isArray((detail as any)?.issues) ? (detail as any).issues : [])
+          .filter((i: unknown) => isObj(i))
+          .map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: null }));
+        const devices = (Array.isArray((devs as any)?.devices) ? (devs as any).devices : [])
+          .filter((d: unknown) => isObj(d) && !OK_DEVICE.test(str((d as any).status)))
+          .map((d: any) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
+        // The room's own detail status is newer than the list row when Zoom gives one.
+        const kinds = roomKinds({ status: str((detail as any)?.status) || listStatus.get(x.id) || "", issues, devices });
+        x.standing =
+          kinds.length === 1 && kinds[0] === "other" && !issues.length && !devices.length
+            ? "needs attention: Warning or Critical health, but no open issue or device fault was found"
+            : `needs attention: ${kinds.join(", ")}`;
+      } catch {
+        x.standing = "needs attention; its detail could not be read, so the kind of problem is not known";
+      }
+    };
+    // A few rooms at a time, so a big account is not hit with 60 calls at once.
+    for (let i = 0; i < queue.length; i += 5) await Promise.all(queue.slice(i, i + 5).map(one));
   }
   const inScope = (codes: Set<string>) => !scope || [...codes].some((c) => scope!.codes.has(c));
   const unsure = new Set([...moved.values()].filter(inScope).flatMap((c) => [...c]));
@@ -494,7 +502,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     // "No problems" only when the whole list was read and every room here has a known status and health (Sonnet review, 12/3).
     const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || placeGap || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
     // Each named problem room's standing on its own line under the place, so the place line reads as before (12/14).
-    const standing = p.problems.slice(0, NAMED_PROBLEMS).filter((x) => x.standing).map((x) => `  - ${x.name}: ${x.standing}.`);
+    const standing = p.problems.slice(0, NAMED_PROBLEMS).filter((x) => x.standing).map((x) => `  - ${x.label ?? x.name}: ${x.standing}.`);
     return [`- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...standing].join("\n");
   });
   const out = [head, "", ...lines];

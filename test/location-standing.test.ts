@@ -46,3 +46,31 @@ test("counts are the same as before; the demo names kinds", async () => {
   assert.match(a.summary, /\n  - Conference 4B: needs attention: offline, camera\./);
   assert.ok(a.places.every((p) => p.problems.slice(0, 3).every((x) => !x.id || x.standing)));
 });
+
+test("with a place, standings are read only for rooms in it (Sonnet review)", async () => {
+  const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }, ...Array.from({ length: 40 }, (_, i) => ({ id: `o${i}`, name: `Other ${i}`, type: "building", parent_location_id: "" }))] };
+  const rooms = [...Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, name: `X${i}`, status: "Offline", health: "Critical", location_id: `o${i}` })), { id: "z", name: "Z", status: "Offline", health: "Critical", location_id: "b1" }];
+  const read: string[] = [];
+  const c: any = { listRooms: async () => ({ rooms }), getRoom: async (id: string) => (read.push(id), { id, issues: [] }), getRoomDevices: async () => ({ devices: [] }), listLocations: async () => tree };
+  const a = await locationSummary(c, { place: "Building 1" });
+  assert.deepEqual(read, ["z"]);
+  assert.match(a.summary, /\n  - Z: needs attention: offline\./);
+});
+
+test("twin names carry their id; id-less rooms say why; health-only problems read plainly (Sonnet review)", async () => {
+  const rows = [
+    { id: "a", name: "Dup", status: "Available", health: "Warning", location_id: "f1" },
+    { id: "b", name: "Dup", status: "Available", health: "Warning", location_id: "f1" },
+    { name: "Nook", status: "Offline", health: "Critical", location_id: "f1" },
+  ];
+  const c = fake(rows, { a: { issues: [{ issue: "Camera offline" }] }, b: { issues: [] } });
+  const s = (await locationSummary(c as any)).summary;
+  assert.match(s, /\n  - Dup \(Zoom room a\): needs attention: camera\./);
+  assert.match(s, /\n  - Dup \(Zoom room b\): needs attention: Warning or Critical health, but no open issue or device fault was found\./);
+  assert.match(s, /\n  - Nook: needs attention; Zoom gives it no room id, so its issues and devices could not be read\./);
+});
+
+test("the room's own detail status wins over the list row (Sonnet review)", async () => {
+  const c = fake([room("a", "Offline", "Critical")], { a: { status: "Available", issues: [{ issue: "Display disconnected" }] } });
+  assert.equal((await locationSummary(c as any)).places[0]!.problems[0]!.standing, "needs attention: display");
+});
