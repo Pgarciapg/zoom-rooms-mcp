@@ -19,11 +19,12 @@ const KIND_WORDS: Record<Kind, string> = {
   other: "other problem (no camera, audio, display or other known kind in the alert)",
 };
 
-// Performance and firmware come first: "Controller high CPU" is a load problem, not a broken controller.
+// A line gets every kind whose words it uses ("Camera firmware out of date" is camera and firmware), except that a load
+// problem on a controller is a load problem, not a broken controller (Sonnet review of 669146e).
 const LINE_RULES: [Exclude<Kind, "offline" | "other">, RegExp][] = [
-  ["performance", /\b(cpu|memory|ram|overload\w*|slow|high load)\b/i],
+  ["performance", /\b(cpu|memory|ram|overload\w*|high load|running slow\w*)\b/i],
   ["firmware", /\b(firmware|update|upgrade|out of date|outdated)\b/i],
-  ["camera", /\b(camera|cam|webcam|video)\b/i],
+  ["camera", /\b(camera\w*|cam|webcam\w*)\b/i],
   ["audio", /\b(mic|mics|microphone\w*|speaker\w*|audio|soundbar|sound|echo)\b/i],
   ["display", /\b(display\w*|hdmi|screen\w*|monitor\w*|tv|projector\w*)\b/i],
   ["controller", /\b(controller\w*|touch|tablet|scheduler|tap)\b/i],
@@ -32,7 +33,7 @@ const LINE_RULES: [Exclude<Kind, "offline" | "other">, RegExp][] = [
 
 /** Words people use for each kind, so "mic" or "cameras" asks for the right one. */
 const ALIASES: Record<string, Kind> = {
-  offline: "offline", down: "offline", disconnected: "offline", unreachable: "offline", computer: "offline", pc: "offline",
+  offline: "offline", down: "offline", unreachable: "offline", computer: "offline", pc: "offline",
   camera: "camera", cam: "camera", cameras: "camera", video: "camera", webcam: "camera",
   audio: "audio", mic: "audio", mics: "audio", microphone: "audio", microphones: "audio", speaker: "audio", speakers: "audio", sound: "audio",
   display: "display", displays: "display", screen: "display", screens: "display", tv: "display", monitor: "display", hdmi: "display",
@@ -57,9 +58,15 @@ export const kindOf = (asked: string): Kind | null => {
 export const roomKinds = (room: Pick<AttentionRoom, "status" | "issues" | "devices">): Kind[] => {
   const found = new Set<Kind>();
   if (/^offline$/i.test(room.status.trim())) found.add("offline");
-  for (const line of [...room.issues.map((i) => i.issue), ...room.devices]) {
-    const rule = LINE_RULES.find(([, re]) => re.test(line));
-    found.add(rule ? rule[0] : "other");
+  // With the room computer offline, its devices read offline as a side effect: only open issues add kinds then, so a
+  // camera listed down with the computer is no camera problem (Sonnet review of 669146e).
+  const offline = found.has("offline");
+  for (const line of [...room.issues.map((i) => i.issue), ...(offline ? [] : room.devices)]) {
+    const kinds = LINE_RULES.filter(([, re]) => re.test(line))
+      .map(([k]) => k)
+      .filter((k, _, all) => !(k === "controller" && all.includes("performance")));
+    if (!kinds.length) found.add("other");
+    for (const k of kinds) found.add(k);
   }
   // A problem room with no issue, no device line and an up computer: its health said Warning or Critical, nothing more.
   if (!found.size) found.add("other");
@@ -101,6 +108,10 @@ export const kindView = (a: Attention, asked?: string | null): KindView => {
     : "";
   const gaps = a.couldNotCheck.length ? ` Not everything could be read (${a.couldNotCheck.length}), so a room's kind could be missing.` : "";
   const present = counts.length ? counts.map((c) => `${c.kind} ${c.rooms}`).join(", ") : "";
+
+  // The room list itself could not be read: that error is the answer, never "no room has" (Sonnet review of 669146e).
+  if (!a.total && !a.rooms.length && a.couldNotCheck.some((c) => c.startsWith("Room list: ")) && /^Could not read the room list/.test(a.summary))
+    return { kind: asked ? kindOf(asked) : null, unknown: null, counts: [], rooms: [], text: a.summary };
 
   const cleaned = asked == null ? "" : asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 40);
   if (!cleaned) {

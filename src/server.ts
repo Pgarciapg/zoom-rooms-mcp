@@ -157,10 +157,21 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       if (args?.kind !== undefined) {
         const asked = args.kind.trim();
         const view = kindView(result, /^(all|any|every|everything|\*)$/i.test(asked) ? "" : asked);
-        const shown = { ...result, rooms: view.kind ? view.rooms : result.rooms };
+        // The card and the data show what the text shows: the kind's rooms under the kind's own headline, never the full
+        // list's count (Sonnet review of 669146e). Never an all-clear: other kinds may still need attention.
+        const rooms = view.kind ? view.rooms : [];
+        const shown = {
+          ...result,
+          summary: view.text,
+          rooms,
+          needAttention: rooms.length,
+          counts: { critical: rooms.filter((r) => r.level === "critical").length, warning: rooms.filter((r) => r.level === "warning").length },
+          allClear: false,
+          devicesClear: false,
+        };
         return {
           content: [{ type: "text" as const, text: view.text }],
-          structuredContent: { source, ...result, kindView: { kind: view.kind, unknown: view.unknown, counts: view.counts, rooms: view.rooms.map((r) => r.id) } } as Record<string, unknown>,
+          structuredContent: { source, ...shown, kindView: { kind: view.kind, unknown: view.unknown, counts: view.counts, rooms: view.rooms.map((r) => r.id) } } as Record<string, unknown>,
           _meta: { card: attentionCard(shown, source) },
         };
       }

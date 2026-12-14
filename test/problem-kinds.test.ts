@@ -83,3 +83,43 @@ test("through the server: kind filters, 'all' counts, no kind keeps the full lis
   assert.equal(full.structuredContent.kindView, undefined);
   assert.doesNotMatch(full.content[0].text, /^Problem rooms by kind/);
 });
+
+test("an offline room's side-effect device outages add no kinds; its open issues still do (Sonnet review)", () => {
+  const devices = ["Cam (Camera): Offline", "Mic (Microphone): Offline", "LG (Display): Offline"];
+  assert.deepEqual(roomKinds({ status: "Offline", issues: [], devices }), ["offline"]);
+  assert.deepEqual(roomKinds({ status: "Offline", issues: [issue("USB camera disconnected")], devices }), ["offline", "camera"]);
+});
+
+test("a line can be two kinds; video and slow alone are no kind (Sonnet review)", () => {
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Camera firmware out of date")], devices: [] }), ["camera", "firmware"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Network camera offline")], devices: [] }), ["camera", "network"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Video conferencing app crashed")], devices: [] }), ["other"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Camera is not detected on the Slow USB hub")], devices: [] }), ["camera"]);
+  assert.deepEqual(roomKinds({ status: "Available", issues: [issue("Controller high CPU (92%)")], devices: [] }), ["performance"]);
+  assert.equal(kindOf("disconnected"), null);
+});
+
+test("a failed room list answers with its error, never 'no room has' (Sonnet review)", async () => {
+  const failing: any = { listRooms: async () => { throw new Error("Zoom said 401"); }, getRoom: async () => ({}), getRoomDevices: async () => ({}) };
+  const v = kindView(await roomsNeedingAttention(failing, undefined, NOW), "camera");
+  assert.match(v.text, /^Could not read the room list: Zoom said 401/);
+});
+
+test("a kind call's card and data show the kind's rooms and headline (Sonnet review)", async () => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source: "demo", now: () => NOW } as any);
+  const client = new Client({ name: "t", version: "0" });
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(x), server.connect(y)]);
+  const r = (await client.callTool({ name: "get_rooms_needing_attention", arguments: { kind: "camera" } })) as any;
+  const ids = r.structuredContent.kindView.rooms;
+  assert.deepEqual(r.structuredContent.rooms.map((x: any) => x.id), ids);
+  assert.equal(r.structuredContent.needAttention, ids.length);
+  assert.equal(r.structuredContent.allClear, false);
+  if (r._meta?.card) {
+    assert.match(r._meta.card.headline, /with a camera problem right now/);
+    assert.equal(r._meta.card.rooms.length, ids.length);
+  }
+  const all = (await client.callTool({ name: "get_rooms_needing_attention", arguments: { kind: "all" } })) as any;
+  assert.equal(all.structuredContent.rooms.length, 0);
+  assert.equal(all.structuredContent.allClear, false);
+});
