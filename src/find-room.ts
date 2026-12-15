@@ -257,7 +257,9 @@ export const classifyFindings = (d: RoomDiagnosis): { counted: { f: RoomFinding;
   const kindsOf = (f: RoomFinding): Kind[] => {
     const device = /\(([^()]*)\): [^():]*$/.exec(f.subject);
     const issue = /^Open issue: (.*?)(?: \(since [^)]*\))?\.(?: |$)/.exec(f.detail);
-    const k = isHealth(f) ? [] : f.subject === "Room computer offline" ? (["offline"] as Kind[]) : issue ? lineKinds(issue[1]!) : device ? lineKinds(device[1]!) : lineKinds(f.subject);
+    // A device joined to an alert is both: the alert's kinds and the device's type (Sonnet review of 67ddc85).
+    const both = (a: Kind[], b: Kind[]) => KINDS.filter((x) => a.includes(x) || b.includes(x));
+    const k = isHealth(f) ? [] : f.subject === "Room computer offline" ? (["offline"] as Kind[]) : issue && device ? both(lineKinds(issue[1]!), lineKinds(device[1]!)) : issue ? lineKinds(issue[1]!) : device ? lineKinds(device[1]!) : lineKinds(f.subject);
     return k.length ? k : device && lineKinds(f.subject).length ? lineKinds(f.subject) : ["other"];
   };
   const real = d.findings.filter((f) => !isHealth(f) && !sideEffect(f));

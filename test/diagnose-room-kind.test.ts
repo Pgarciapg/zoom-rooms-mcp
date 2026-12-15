@@ -35,7 +35,7 @@ test("a kind leads with its findings and checks, others counted in one line, ful
 test("no problem of that kind but another kind: said plainly", async () => {
   const c = await connect();
   const t = (await call(c, { roomId: "rm-001", kind: "mic" })).content[0].text as string;
-  assert.match(t, /^Focus on audio \(microphone or speaker\): no audio \(microphone or speaker\) problem read for this room right now, but it has 2 other problems: room computer offline 1; camera 1\./);
+  assert.match(t, /^Focus on audio \(microphone or speaker\): no problem of this kind read for this room right now, but it has 2 other problems: room computer offline 1; camera 1\./);
   assert.match((await call(c, { roomId: "rm-001", kind: "banana" })).content[0].text, /^"banana" is not a kind of problem\./);
 });
 
@@ -43,7 +43,16 @@ test("clean only off a complete read", async () => {
   const row = { id: "a", name: "A", status: "Available", health: "Healthy" };
   const clean: ZoomRoomsClient = { listRooms: async () => ({ rooms: [row] }), getRoom: async () => ({ ...row, issues: [] }), getRoomDevices: async () => ({ devices: [{ name: "Controller", device_type: "Controller", status: "Online" }] }) };
   const d = await diagnoseRoom(clean, "a", NOW);
-  assert.match(kindFocus(d, "camera").text, /^Focus on camera: no camera problem read, and no other problem either/);
+  assert.match(kindFocus(d, "camera").text, /^Focus on camera: no problem of this kind read, and no other problem either/);
   const gap = await diagnoseRoom({ ...clean, getRoomDevices: async () => { throw new Error("Zoom said 500"); } }, "a", NOW);
-  assert.match(kindFocus(gap, "camera").text, /^Focus on camera: no camera problem found, but not everything about this room could be read/);
+  assert.match(kindFocus(gap, "camera").text, /^Focus on camera: no problem of this kind found, but not everything about this room could be read/);
+});
+
+test("a device joined to an alert of another kind still counts as its own type (Sonnet review of 67ddc85)", async () => {
+  const row = { id: "a", name: "A", status: "Available", health: "Warning" };
+  const z: ZoomRoomsClient = { listRooms: async () => ({ rooms: [row] }), getRoom: async () => ({ ...row, issues: [{ issue: "Rally firmware update failed, device not working", severity: "warning" }] }), getRoomDevices: async () => ({ devices: [{ name: "Rally", device_type: "Camera", status: "Disconnected" }] }) };
+  const d = await diagnoseRoom(z, "a", NOW);
+  const f = kindFocus(d, "camera");
+  assert.equal(f.matching, 1, f.text);
+  assert.match(f.text, /^Focus on camera: 1 finding/);
 });

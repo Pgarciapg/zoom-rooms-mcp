@@ -33,13 +33,15 @@ export const kindFocus = (d: RoomDiagnosis, asked: string): KindFocus => {
   const sideMine = side.filter((c) => c.kinds.includes(kind)).length;
   const sideNote = sideMine ? ` ${plural(sideMine, "device of this kind also reads", "devices of this kind also read")} offline with the room computer and ${sideMine === 1 ? "is" : "are"} not counted.` : "";
   const gap = complete ? "" : " Not everything about this room could be read, so there may be more.";
-  const otherLine = rest.length ? `Other problems in this room: ${rest.length} (${restBy}).` : "No other problem read in this room.";
+  // The health word is not a problem of its own when others are, but Zoom saying Critical is never left out (Sonnet review).
+  const health = d.findings.some((f) => /^Health is /.test(f.subject)) && !counted.some((c) => /^Health is /.test(c.f.subject)) ? ` Zoom reports its health as ${d.room.health}.` : "";
+  const otherLine = `${rest.length ? `Other problems in this room: ${rest.length} (${restBy}).` : "No other problem read in this room."}${health}`;
   let text: string;
   if (mine.length) {
     const lines = mine.map((c) => `- [${c.f.level}] ${c.f.subject}: ${c.f.detail} Check: ${c.f.check}`);
     text = `Focus on ${words}: ${plural(mine.length, "finding")} for this room right now, worst first:\n${lines.join("\n")}${sideNote ? `\n${sideNote.trim()}` : ""}\n${otherLine}${gap}`;
-  } else if (rest.length) text = `Focus on ${words}: no ${words} problem read for this room right now, but it has ${plural(rest.length, "other problem")}: ${restBy}.${sideNote}${gap}`;
-  else if (complete) text = `Focus on ${words}: no ${words} problem read, and no other problem either; its details, alerts and devices read clean.`;
-  else text = `Focus on ${words}: no ${words} problem found, but not everything about this room could be read (see below), so one could be missed.`;
+  } else if (rest.length) text = `Focus on ${words}: no problem of this kind read for this room right now, but it has ${plural(rest.length, "other problem")}: ${restBy}.${health}${sideNote}${gap}`;
+  else if (complete) text = `Focus on ${words}: no problem of this kind read, and no other problem either; its details, alerts and devices read clean.`;
+  else text = `Focus on ${words}: no problem of this kind found, but not everything about this room could be read (see below), so one could be missed.`;
   return { kind, matching: mine.length, others: rest.length, text };
 };
