@@ -8,6 +8,7 @@ import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
 import { KINDS, kindOf, kindView, roomKinds } from "./problem-kinds.ts";
 import { changesOfKind } from "./changes-kind.ts";
+import { kindFocus } from "./diagnose-kind.ts";
 import { sameElsewhere } from "./same-elsewhere.ts";
 import { noPlaceText, placeFilter, placeMatcher, placeText } from "./place-filter.ts";
 import { changesInPlace } from "./changes-place.ts";
@@ -386,14 +387,15 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     "diagnose_room",
     {
       title: "Diagnose one Zoom Room",
-      description: `Why one Zoom Room is unhappy and what to check first: the room computer, each open issue and each device that is not online, with an issue and the failing device it describes joined into one finding, worst first, each with one check. Says whether a meeting is running in it now and, for a room with a problem, names up to three other rooms in the same Zoom location that are healthy and free right now, each with its seats when Zoom gives them. Pass attendees (the meeting size) to see whether each room fits it; rooms that fit are named first. Without a meeting size, or when Zoom gives no seats for a room, it says "capacity not compared" and never guesses a fit. It also flags two or more devices of one reported model on different firmware in the room (a notice, not a fault), and for a room with a problem says which other rooms Zoom lists with a problem have the same kind of problem right now (camera, audio, offline, ...), or that none do, so a one-off reads as a one-off. Anything it could not read is listed apart, and it never reports all clear while something could not be read${note}.`,
+      description: `Why one Zoom Room is unhappy and what to check first: the room computer, each open issue and each device that is not online, with an issue and the failing device it describes joined into one finding, worst first, each with one check. Says whether a meeting is running in it now and, for a room with a problem, names up to three other rooms in the same Zoom location that are healthy and free right now, each with its seats when Zoom gives them. Pass attendees (the meeting size) to see whether each room fits it; rooms that fit are named first. Without a meeting size, or when Zoom gives no seats for a room, it says "capacity not compared" and never guesses a fit. It also flags two or more devices of one reported model on different firmware in the room (a notice, not a fault), and for a room with a problem says which other rooms Zoom lists with a problem have the same kind of problem right now (camera, audio, offline, ...), or that none do, so a one-off reads as a one-off. Pass kind (camera, audio, ...) to lead with that kind's findings and checks, the room's other problems counted in one line. Anything it could not read is listed apart, and it never reports all clear while something could not be read${note}.`,
       inputSchema: {
         roomId,
         attendees: z.number().int().min(1).max(MAX_ATTENDEES).optional().describe("How many people are in the meeting, if known. Used only to say whether each free room's seats fit; never guessed."),
+        kind: z.string().min(1).max(60).optional().describe(`Lead with one kind of problem: ${KINDS.join(", ")} (everyday words like "mic" or "screen" work). Its findings and checks come first, the room's other problems are counted in one line, and the full answer follows.`),
       },
       annotations: READ_ONLY,
     },
-    inTime(budget, async ({ roomId, attendees }: { roomId: string; attendees?: number }, _late, startedAt) => {
+    inTime(budget, async ({ roomId, attendees, kind }: { roomId: string; attendees?: number; kind?: string }, _late, startedAt) => {
       try {
         const zoom = zoomFor(startedAt);
         // Same kind of problem in other rooms right now (Muse assignment, 12/14): "fleet-wide" versus "just this room".
@@ -403,8 +405,10 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
         const result = await diagnoseRoom(zoom, roomId, undefined, undefined, undefined, { moveTo: true, attendees });
         const fleet = result.findings.length ? await roomsNeedingAttention(zoom, undefined, now()).catch(() => null) : null;
         const elsewhere = fleet ? sameElsewhere(result, fleet, [roomId]) : null;
-        const text = diagnosisText(result) + (elsewhere ? `\n\n${elsewhere.text}` : "");
-        return { content: [{ type: "text" as const, text }], structuredContent: { source, ...result, sameElsewhere: elsewhere } as Record<string, unknown> };
+        // A kind (Muse assignment, 12/15) leads with that kind; the full answer follows unchanged. No kind: as before.
+        const focus = kind !== undefined ? kindFocus(result, kind) : null;
+        const text = (focus ? `${focus.text}\n\n` : "") + diagnosisText(result) + (elsewhere ? `\n\n${elsewhere.text}` : "");
+        return { content: [{ type: "text" as const, text }], structuredContent: { source, ...result, sameElsewhere: elsewhere, ...(focus ? { kindFocus: { asked: kind, kind: focus.kind, matching: focus.matching, others: focus.others } } : {}) } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
       }

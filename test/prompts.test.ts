@@ -96,7 +96,7 @@ test("the arguments the steps name exist on the tools they are passed to", async
   const client = await connect();
   const { tools } = await client.listTools();
   const props = (n: string) => Object.keys((tools.find((t) => t.name === n)!.inputSchema as any).properties ?? {});
-  assert.deepEqual(props("diagnose_room").sort(), ["attendees", "roomId"]);
+  assert.deepEqual(props("diagnose_room").sort(), ["attendees", "kind", "roomId"]);
   assert.ok(props("find_free_room").includes("near") && props("find_free_room").includes("attendees"));
   const { prompts } = await client.listPrompts();
   const ready = prompts.find((p) => p.name === "room_ready_check")!;

@@ -248,24 +248,30 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
 /** A matched room's standing (Muse assignment, 12/15): its problems read right now, counted by kind, by the same word
  *  rules as the attention list ("other" when a finding names no kind). "No problems read" only off a complete read: when
  *  its details, alerts or devices could not all be read, that is said instead. */
-export const roomStanding = (d: RoomDiagnosis): NonNullable<FindRoomAnswer["standing"]> => {
-  const complete = d.room !== null && d.couldNotCheck.length === 0;
-  // The same rules as the attention list (Sonnet review of cba80d6): a device that reads offline only alongside the room
-  // computer, with no open issue of its own, is a side effect and not counted; the health word is a problem only when
-  // nothing else is (then it is "other"); a device is classed by its type, never its name.
+/** A room's findings classed by kind, by the attention list's rules (Sonnet review of cba80d6): a device that reads
+ *  offline only alongside the room computer, with no open issue of its own, is a side effect and not counted; the health
+ *  word is a problem only when nothing else is (then it is "other"); a device is classed by its type, never its name. */
+export const classifyFindings = (d: RoomDiagnosis): { counted: { f: RoomFinding; kinds: Kind[] }[]; side: { f: RoomFinding; kinds: Kind[] }[] } => {
   const isHealth = (f: RoomFinding) => /^Health is /.test(f.subject);
   const sideEffect = (f: RoomFinding) => /^No open issue names it\b/.test(f.detail) && /The room computer is offline too\b/.test(f.detail);
-  const real = d.findings.filter((f) => !isHealth(f) && !sideEffect(f));
-  const counted = real.length ? real : d.findings.filter(isHealth).slice(0, 1);
-  const side = d.findings.filter(sideEffect).length;
-  const counts = new Map<Kind, number>();
-  for (const f of counted) {
+  const kindsOf = (f: RoomFinding): Kind[] => {
     const device = /\(([^()]*)\): [^():]*$/.exec(f.subject);
     const issue = /^Open issue: (.*?)(?: \(since [^)]*\))?\.(?: |$)/.exec(f.detail);
     const k = isHealth(f) ? [] : f.subject === "Room computer offline" ? (["offline"] as Kind[]) : issue ? lineKinds(issue[1]!) : device ? lineKinds(device[1]!) : lineKinds(f.subject);
-    const kinds: Kind[] = k.length ? k : device && lineKinds(f.subject).length ? lineKinds(f.subject) : ["other"];
-    for (const x of kinds) counts.set(x, (counts.get(x) ?? 0) + 1);
-  }
+    return k.length ? k : device && lineKinds(f.subject).length ? lineKinds(f.subject) : ["other"];
+  };
+  const real = d.findings.filter((f) => !isHealth(f) && !sideEffect(f));
+  const counted = (real.length ? real : d.findings.filter(isHealth).slice(0, 1)).map((f) => ({ f, kinds: kindsOf(f) }));
+  return { counted, side: d.findings.filter(sideEffect).map((f) => ({ f, kinds: kindsOf(f) })) };
+};
+
+export const roomStanding = (d: RoomDiagnosis): NonNullable<FindRoomAnswer["standing"]> => {
+  const complete = d.room !== null && d.couldNotCheck.length === 0;
+  const { counted: classed, side: sides } = classifyFindings(d);
+  const counted = classed.map((c) => c.f);
+  const side = sides.length;
+  const counts = new Map<Kind, number>();
+  for (const c of classed) for (const x of c.kinds) counts.set(x, (counts.get(x) ?? 0) + 1);
   const kinds = KINDS.filter((k) => counts.has(k)).map((kind) => ({ kind, findings: counts.get(kind)! }));
   const n = counted.length;
   const sideNote = side ? ` ${side === 1 ? "1 device also reads" : `${side} devices also read`} offline with the room computer and ${side === 1 ? "is" : "are"} not counted.` : "";
