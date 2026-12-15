@@ -73,8 +73,8 @@ export interface RoomsDiagnosis {
   /** Problem rooms past the detail limit: counted and named, not diagnosed. */
   notDiagnosed: string[];
   /** The diagnosed rooms by outcome (12/15): critical and warning from rooms whose diagnosis finished, and those that
-   *  could not be read counted apart, never as fine. Absent when no room needed a diagnosis. */
-  outcomes?: { diagnosed: number; critical: number; warning: number; couldNotBeRead: number; notDiagnosed: number };
+   *  could not be read, or were only partly read, counted apart, never as fine. Absent when no room needed a diagnosis. */
+  outcomes?: { diagnosed: number; critical: number; warning: number; partlyRead: number; couldNotBeRead: number; notDiagnosed: number };
   couldNotCheck: string[];
   allClear: boolean;
   /**
@@ -606,10 +606,14 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     // The outcome counts (Muse assignment, 12/15), in the words the per-room list uses: a room that could not be read
     // (its whole diagnosis, or all but the room list's health word) is counted apart, never as critical, warning or fine.
     // Problem rooms past the limit are said as not diagnosed. Second line, so the headline and the card read as before.
+    // A room read with some parts unread did not finish either: counted apart as partly read, its level so far said
+    // in the per-room list (Sonnet review of 9b49844).
     const unreadRows = rows.filter((r) => r.triage === "unread").length;
-    outcomes = { diagnosed: rows.length, critical: rows.filter((r) => r.triage !== "unread" && r.level === "critical").length, warning: rows.filter((r) => r.triage !== "unread" && r.level === "warning").length, couldNotBeRead: unreadRows, notDiagnosed: notDiagnosed.length };
+    const partRead = (r: RoomRow) => r.triage !== "unread" && r.couldNotCheck > 0;
+    const done = (r: RoomRow, level: string) => r.triage !== "unread" && !partRead(r) && r.level === level;
+    outcomes = { diagnosed: rows.length, critical: rows.filter((r) => done(r, "critical")).length, warning: rows.filter((r) => done(r, "warning")).length, partlyRead: rows.filter(partRead).length, couldNotBeRead: unreadRows, notDiagnosed: notDiagnosed.length };
     if (rows.length) {
-      const parts = [outcomes.critical && `${outcomes.critical} critical`, outcomes.warning && `${outcomes.warning} warning`, outcomes.couldNotBeRead && `${outcomes.couldNotBeRead} could not be read`].filter(Boolean).join(", ");
+      const parts = [outcomes.critical && `${outcomes.critical} critical`, outcomes.warning && `${outcomes.warning} warning`, outcomes.partlyRead && `${outcomes.partlyRead} partly read`, outcomes.couldNotBeRead && `${outcomes.couldNotBeRead} could not be read`].filter(Boolean).join(", ");
       lines.push(`Diagnosed: ${plural(rows.length, "room")} (${parts})${notDiagnosed.length ? `; ${plural(notDiagnosed.length, "more problem room")} not diagnosed` : ""}.`);
     }
     if (patterns.length) {
