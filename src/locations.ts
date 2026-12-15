@@ -119,6 +119,15 @@ export class PlaceNamer {
     return label;
   }
 
+  /** The place name for a location code, or null when Zoom's location list does not name it. Never shown, so it adds
+   *  nothing to note(): used to choose which rooms to read in detail. */
+  async peek(code: string): Promise<string | null> {
+    if (!code) return null;
+    this.loading ??= this.load();
+    const label = (await this.loading).labels.get(code);
+    return label && label.issue !== "unnamed" ? label.text : null;
+  }
+
   /** The place name for a location code, or the code itself when no name is known. */
   async name(code: string): Promise<string> {
     return (await this.lookup(code)).text;

@@ -34,6 +34,12 @@ const matches = (label: string, want: Set<string>) => {
   return [...want].every((w) => have.has(w));
 };
 
+/** A matcher for an asked place, or null when it names no building or floor. */
+export const placeMatcher = (asked: string): ((label: string) => boolean) | null => {
+  const want = placeTokens(asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 120));
+  return want.size ? (label: string) => matches(label, want) : null;
+};
+
 export const placeFilter = (a: Attention, asked: string): PlaceFilter => {
   const shown = asked.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 120);
   const present = [...new Set(a.rooms.map((r) => r.where).filter((w): w is string => !!w))];
@@ -50,11 +56,15 @@ export const placeFilter = (a: Attention, asked: string): PlaceFilter => {
   };
 };
 
+/** Unread problem rooms that could be in the asked place: all of them, less those Zoom's location code puts elsewhere. */
+export const unreadHere = (a: Attention): number => Math.max(0, a.notReadInDetail.length - (a.unreadElsewhere ?? 0));
+
 /** The caveats a place answer always carries: rooms whose place is unknown could be in it. */
 export const placeGaps = (f: PlaceFilter, a: Attention): string => {
   const parts: string[] = [];
   if (f.noPlace) parts.push(`${f.noPlace === 1 ? "1 problem room has" : `${f.noPlace} problem rooms have`} no place from Zoom, so ${f.noPlace === 1 ? "it" : "they"} could be here too.`);
-  if (a.notReadInDetail.length) parts.push(`${a.notReadInDetail.length === 1 ? "1 more problem room was" : `${a.notReadInDetail.length} more problem rooms were`} not read in detail, so ${a.notReadInDetail.length === 1 ? "its" : "their"} place is not known.`);
+  const unknown = unreadHere(a);
+  if (unknown) parts.push(`${unknown === 1 ? "1 more problem room was" : `${unknown} more problem rooms were`} not read in detail, so ${unknown === 1 ? "its" : "their"} place is not known.`);
   if (a.couldNotCheck.length) parts.push(`Not everything could be read (${a.couldNotCheck.length}), so a room here could be missing.`);
   return parts.join(" ");
 };

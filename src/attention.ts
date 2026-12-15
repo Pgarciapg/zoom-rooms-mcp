@@ -66,6 +66,8 @@ export interface Attention {
   rooms: AttentionRoom[];
   /** Problem rooms past the detail limit: counted and named, not read in detail. */
   notReadInDetail: string[];
+  /** With a place only: how many of notReadInDetail Zoom's location code puts in another place. */
+  unreadElsewhere?: number;
   couldNotCheck: string[];
   allClear: boolean;
   /** Every room up and every device read online; the only gap is that Zoom's room profile gave no alerts for some rooms. */
@@ -120,7 +122,7 @@ export const deviceStep = (room: Pick<AttentionRoom, "issues" | "devices">): str
   return null;
 };
 
-export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DETAIL_LIMIT, now = Date.now(), opts: { history?: SavedChecks } = {}): Promise<Attention> => {
+export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DETAIL_LIMIT, now = Date.now(), opts: { history?: SavedChecks; place?: ((label: string) => boolean) | null } = {}): Promise<Attention> => {
   const couldNotCheck: string[] = [];
   let rooms: any[];
   try {
@@ -179,6 +181,20 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
     .sort((a, b) => (a.level === b.level ? Number(str(b.r.status).toLowerCase() === "offline") - Number(str(a.r.status).toLowerCase() === "offline") || streakFor(b.r) - streakFor(a.r) : a.level === "critical" ? -1 : 1));
 
   const places = new PlaceNamer(client);
+  // With a place (Muse assignment, 12/15): the rooms Zoom's own location code puts there are read in detail first, then
+  // rooms with no named code, and rooms the code puts elsewhere last, so a place's problem rooms are not cut by the
+  // detail limit when other places' rooms rank worse. Order within each group is unchanged; with no place, nothing moves.
+  const elsewhere = new Set<any>();
+  if (opts.place) {
+    const match = opts.place;
+    const side = new Map<any, number>();
+    for (const r of rooms) {
+      const label = await places.peek(str(r.location_id));
+      side.set(r, label === null ? 1 : match(label) ? 0 : 2);
+      if (side.get(r) === 2) elsewhere.add(r);
+    }
+    problems.sort((a, b) => side.get(a.r)! - side.get(b.r)!);
+  }
   // How each room's own reads went, for the no-health rooms read below.
   const readOk = new Map<string, { clean: boolean; noAlerts: boolean }>();
   // Each detailed room's own `id` in the room list, the key what_changed saves problem rooms by (never room_id).
@@ -244,6 +260,7 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   // Zoom's documented room list has no health field (Codex review, 11/25): an up room with none could still have a
   // device down or an open issue, so it is read too, with whatever room is left under the limit.
   const quiet = rooms.filter((r) => !levelOf(r) && !str(r.health) && UP_STATUS.test(str(r.status)) && rowId(r));
+  if (opts.place) quiet.sort((a, b) => Number(elsewhere.has(a)) - Number(elsewhere.has(b)));
   const spare = Math.max(0, limit - detailed.length);
   let alertsUnread = 0;
   for (const room of await Promise.all(quiet.slice(0, spare).map((r) => readOne({ r, level: "warning" })))) {
@@ -299,7 +316,10 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
 
   const counts = { critical: problems.filter((p) => p.level === "critical").length, warning: problems.filter((p) => p.level === "warning").length };
   const hidden = problems.length - detailed.length;
-  const notReadInDetail = problems.slice(limit).map((p) => str(p.r.name) || rowId(p.r));
+  const unread = problems.slice(limit);
+  const notReadInDetail = unread.map((p) => str(p.r.name) || rowId(p.r));
+  // With a place, the unread rooms Zoom's location code puts elsewhere are counted apart: they are not "could be here".
+  const unreadElsewhere = opts.place ? unread.filter((p) => elsewhere.has(p.r)).length : 0;
   const allClear = problems.length === 0 && couldNotCheck.length === 0;
   const devicesClear = !allClear && rooms.length > 0 && problems.length === 0 && alertsUnread > 0 && couldNotCheck.length === 1 && rooms.every((r) => UP_STATUS.test(str(r.status)));
   const lines: string[] = [];
@@ -331,5 +351,5 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
   const placeNote = places.note();
   if (placeNote) lines.push("", placeNote);
-  return { summary: lines.join("\n"), total: rooms.length, needAttention: problems.length, counts, rooms: detailed, notReadInDetail, couldNotCheck, allClear, devicesClear, placeNote, ...(history ? { history } : {}) };
+  return { summary: lines.join("\n"), total: rooms.length, needAttention: problems.length, counts, rooms: detailed, notReadInDetail, couldNotCheck, allClear, devicesClear, placeNote, ...(history ? { history } : {}), ...(opts.place ? { unreadElsewhere } : {}) };
 };
