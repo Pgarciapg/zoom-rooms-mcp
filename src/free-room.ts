@@ -45,6 +45,9 @@ export interface FreeRoomAnswer {
   /** With a meeting size no free room fits (12/10): the largest free room with known seats, too small for the group;
    *  null otherwise. `where` is its Zoom place, or null when Zoom gives the room no location. */
   largestTooSmall?: { id: string; name: string; seats: number; where: string | null } | null;
+  /** With a seat floor (12/15): the floor, how many free rooms read as too small (left out), and how many have no known
+   *  capacity (listed apart, never counted as fitting). `rooms` then holds only the fitting rooms, then the unknown ones. */
+  minSeats?: { floor: number; fitting: number; tooSmall: number; unknown: number };
   couldNotCheck: string[];
   /** Reliability notes (12/11): how many saved checks were looked at, or why none could be. Absent when not asked. */
   history?: { checks: number; note: string | null; /** Free rooms listed without the id the saved checks use. */ unchecked?: number };
@@ -53,7 +56,7 @@ export interface FreeRoomAnswer {
 // Not "healthy" for every room: Zoom's documented room list gives no health, and such rooms are marked (11/26).
 const CALENDAR = "Free here means not in a meeting in Zoom's room list right now, and healthy where Zoom gives health; Zoom's room list does not show later bookings, so check the room's calendar before taking it.";
 
-export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: number | null; near?: string | null; history?: SavedChecks; now?: number } = {}): Promise<FreeRoomAnswer> => {
+export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: number | null; near?: string | null; history?: SavedChecks; now?: number; minSeats?: number | null } = {}): Promise<FreeRoomAnswer> => {
   const attendees = opts.attendees ?? null;
   const base = { view: "free-rooms" as const, attendees, near: null, rooms: [], notLookedUp: 0, largestTooSmall: null };
   const couldNotCheck: string[] = [];
@@ -329,6 +332,26 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     }
     if (rest.length) head += ` ${plural(rest.length, "more free room was", "more free rooms were")} not looked up.`;
   }
+  // A seat floor (Muse assignment, 12/15): only rooms read as seating at least that many are offered, smallest first; a
+  // room with no known capacity (none in Zoom, a failed read, or not looked up) is named apart, never counted as fitting;
+  // with none fitting it says so plainly, never offering a smaller room instead. No floor: nothing here runs.
+  let floorInfo: FreeRoomAnswer["minSeats"];
+  const minSeats = opts.minSeats ?? null;
+  if (minSeats != null) {
+    // Without a meeting size a fitting room says its seats, never "capacity not compared".
+    const fitting = out.filter((r) => r.seats != null && r.seats >= minSeats).sort((a, b) => a.seats! - b.seats!).map((r) => (attendees == null ? { ...r, text: `seats ${r.seats}` } : r));
+    const tooSmall = out.filter((r) => r.seats != null && r.seats < minSeats).length;
+    const unknown = [...out.filter((r) => r.seats == null), ...rest].map((r) => ({ ...r, text: `capacity unknown, not counted as seating ${minSeats} (${r.text})` }));
+    floorInfo = { floor: minSeats, fitting: fitting.length, tooSmall, unknown: unknown.length };
+    const seatsWords = `at least ${minSeats} ${minSeats === 1 ? "person" : "people"}`;
+    head = fitting.length
+      ? `${plural(fitting.length, "free room seats", "free rooms seat")} ${seatsWords}${where}; the smallest is ${fitting[0]!.name} (seats ${fitting[0]!.seats}).`
+      : `No free room${where} that was read seats ${seatsWords}.`;
+    if (tooSmall) head += ` ${plural(tooSmall, "smaller free room was", "smaller free rooms were")} left out.`;
+    if (unknown.length) head += ` ${plural(unknown.length, "free room has", "free rooms have")} no known capacity, so ${unknown.length === 1 ? "it is" : "they are"} named below and not counted as fitting.`;
+    largestTooSmall = null;
+    rooms_.splice(0, rooms_.length, ...fitting, ...unknown);
+  }
   head = `${itself}${head}`;
   // Each listed room's run, by the row freeRoomsIn kept for it (the first free row here with that id): a room listed only
   // by room_id is not checked, never given another room's run (Sonnet review of 2870e46).
@@ -354,5 +377,5 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   const reliability = (r: FreeRoom) => (r.problemRun ? `; ${runWords(r.problemRun)}` : "");
   const lines = [head, "", ...rooms_.map((r) => `- ${r.name}${r.name.includes("(Zoom room ") ? "" : ` (Zoom room ${cleanName(r.id)})`}: ${r.text}${reliability(r)}`), ...(historyLine ? ["", historyLine] : []), "", CALENDAR];
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
-  return { ...base, near: nearOut, ...placeOut, rooms: rooms_, notLookedUp: rest.length, largestTooSmall, couldNotCheck, summary: lines.join("\n"), ...(history ? { history } : {}) };
+  return { ...base, near: nearOut, ...placeOut, rooms: rooms_, notLookedUp: rest.length, largestTooSmall, couldNotCheck, summary: lines.join("\n"), ...(history ? { history } : {}), ...(floorInfo ? { minSeats: floorInfo } : {}) };
 };
