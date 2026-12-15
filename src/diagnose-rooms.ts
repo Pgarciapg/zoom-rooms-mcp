@@ -72,6 +72,9 @@ export interface RoomsDiagnosis {
   rooms: RoomRow[];
   /** Problem rooms past the detail limit: counted and named, not diagnosed. */
   notDiagnosed: string[];
+  /** The diagnosed rooms by outcome (12/15): critical and warning from rooms whose diagnosis finished, and those that
+   *  could not be read counted apart, never as fine. Absent when no room needed a diagnosis. */
+  outcomes?: { diagnosed: number; critical: number; warning: number; couldNotBeRead: number; notDiagnosed: number };
   couldNotCheck: string[];
   allClear: boolean;
   /**
@@ -579,6 +582,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   const allClear = rooms.length > 0 && problems.length === 0 && couldNotCheck.length === 0;
   const devicesClear = !allClear && rooms.length > 0 && problems.length === 0 && alertsUnread.length > 0 && couldNotCheck.length === 1 && rooms.every((r) => UP_STATUS.test(str(r.status)));
   const lines: string[] = [];
+  let outcomes: RoomsDiagnosis["outcomes"];
   if (rooms.length === 0) lines.push(`The account has no rooms to diagnose${couldNotCheck.length ? " that could be read" : ""}. This is not an all-clear: there is nothing to check.`);
   else if (allClear) lines.push(rooms.length === 1 ? "The 1 room is healthy and not offline." : `All ${rooms.length} rooms are healthy and none is offline.`);
   else if (devicesClear) lines.push(devicesClearLine(rooms.length, alertsUnread.length, rooms.filter((r) => str(r.health)).length));
@@ -599,6 +603,15 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
             : `No shared cause ${among}: each problem looks local, so work down the list.`
       }${caveat}${partlyNote}${placelessNote}`,
     );
+    // The outcome counts (Muse assignment, 12/15), in the words the per-room list uses: a room that could not be read
+    // (its whole diagnosis, or all but the room list's health word) is counted apart, never as critical, warning or fine.
+    // Problem rooms past the limit are said as not diagnosed. Second line, so the headline and the card read as before.
+    const unreadRows = rows.filter((r) => r.triage === "unread").length;
+    outcomes = { diagnosed: rows.length, critical: rows.filter((r) => r.triage !== "unread" && r.level === "critical").length, warning: rows.filter((r) => r.triage !== "unread" && r.level === "warning").length, couldNotBeRead: unreadRows, notDiagnosed: notDiagnosed.length };
+    if (rows.length) {
+      const parts = [outcomes.critical && `${outcomes.critical} critical`, outcomes.warning && `${outcomes.warning} warning`, outcomes.couldNotBeRead && `${outcomes.couldNotBeRead} could not be read`].filter(Boolean).join(", ");
+      lines.push(`Diagnosed: ${plural(rows.length, "room")} (${parts})${notDiagnosed.length ? `; ${plural(notDiagnosed.length, "more problem room")} not diagnosed` : ""}.`);
+    }
     if (patterns.length) {
       lines.push("", "Shared causes, worst first:");
       patterns.forEach((p, i) => lines.push(`${i + 1}. [${p.level}] ${p.title}`, ...p.evidence.map((e) => `   - ${e}`), `   Check: ${p.check}`));
@@ -636,5 +649,5 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   }
   if (couldNotCheck.length) lines.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
   if (placeNote) lines.push("", placeNote);
-  return { summary: lines.join("\n"), view: "rooms-diagnosis", total: rooms.length, needAttention: problems.length, patterns, rooms: rows, notDiagnosed, couldNotCheck, allClear, devicesClear, placeNote, ...(history ? { history } : {}) };
+  return { summary: lines.join("\n"), view: "rooms-diagnosis", total: rooms.length, needAttention: problems.length, patterns, rooms: rows, notDiagnosed, couldNotCheck, allClear, devicesClear, placeNote, ...(history ? { history } : {}), ...(outcomes ? { outcomes } : {}) };
 };
