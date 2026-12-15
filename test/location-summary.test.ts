@@ -158,7 +158,7 @@ test("served over MCP, read-only", async () => {
 test("a partial list never says \"No problems\" on a place line", async () => {
   const a = await locationSummary(fake([room("a", "Huddle A", "f1")], { more: true }));
   assert.doesNotMatch(a.summary, /No problems\./);
-  assert.match(a.summary, /- Building 1, 1st Floor: 1 room, none needs attention: 1 available\. No offline room and no Warning or Critical health found; not an all-clear\./);
+  assert.match(a.summary, /- Building 1, 1st Floor: 1 room, none needs attention in what was read \(some rooms here may be missing\): 1 available\. No offline room and no Warning or Critical health found; not an all-clear\./);
 });
 
 test("one room listed in two places is counted once and said", async () => {

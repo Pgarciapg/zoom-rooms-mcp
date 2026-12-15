@@ -513,7 +513,10 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     // The place's counts first (Muse assignment, 12/15): how many need attention, and how many could not be fully read,
     // which are never counted as fine.
     const need = p.needAttention ? `${p.needAttention} ${p.needAttention === 1 ? "needs" : "need"} attention` : "none needs attention";
-    const notKnown = p.notKnown ? ` (${p.notKnown} more with status or health unknown, not counted as fine)` : "";
+    // Rooms that may belong here but were not read (a partial list or location list, or a room Zoom lists in two
+    // places) are said on the counts too, never left to read as zero (Sonnet review of 04ea934).
+    const missing = gaps || placeGap || treeGap || unsure.has(p.code) ? " in what was read (some rooms here may be missing)" : "";
+    const notKnown = `${missing}${p.notKnown ? ` (${p.notKnown} more with status or health unknown, not counted as fine)` : ""}`;
     return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${notKnown}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...standing].join("\n");
   });
   const out = [head, "", ...lines];
