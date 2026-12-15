@@ -13,6 +13,8 @@ export interface ChangesPlace {
   matched: string[];
   /** Every place label among the rooms read now. */
   present: string[];
+  /** The place's caveats (unplaced changes, rooms with no place, notes not compared), or "" (12/15, for the kind view). */
+  tail?: string;
 }
 
 const wantedBy = (label: string, want: Set<string>) => {
@@ -71,5 +73,5 @@ export const changesInPlace = (report: ChangeReport, reading: Reading, placeOf: 
   const head = changes.length
     ? `${changes.length === 1 ? "1 change" : `${changes.length} changes`} in ${label} since the last check (${rooms} there):\n${changes.map((c) => `- ${c.room}: [${c.direction}] ${c.text}`).join("\n")}`
     : `Nothing changed in ${label} since the last check${gaps.length || noPlace ? " in what could be compared" : ""} (${rooms} there).`;
-  return { text: `${head}${tail.length ? `\n${tail.join(" ")}` : ""}`, changes, matched, present };
+  return { text: `${head}${tail.length ? `\n${tail.join(" ")}` : ""}`, changes, matched, present, tail: tail.join(" ") };
 };

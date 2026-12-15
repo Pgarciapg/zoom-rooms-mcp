@@ -6,7 +6,8 @@ import { attentionCard } from "./card-model.ts";
 import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
-import { KINDS, kindView, roomKinds } from "./problem-kinds.ts";
+import { KINDS, kindOf, kindView, roomKinds } from "./problem-kinds.ts";
+import { changesOfKind } from "./changes-kind.ts";
 import { sameElsewhere } from "./same-elsewhere.ts";
 import { noPlaceText, placeFilter, placeMatcher, placeText } from "./place-filter.ts";
 import { changesInPlace } from "./changes-place.ts";
@@ -235,20 +236,21 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       title: "What changed since the last check",
       description: `Compares the Zoom Rooms account with the last time this tool ran: rooms that went offline or came back, health that got worse or better, issues opened or closed, devices that dropped or recovered, device firmware that changed, and rooms added or removed, worst first. It also says when a room recovered after 3 or more checks with a problem, and when a room becomes a repeat problem (a problem in this check and the 2 saved before it), counted apart from changes. Then saves this check as the new starting point, in a private file on this computer only (nothing is sent anywhere and nothing in Zoom changes). The first run says there is nothing to compare yet. Anything that could not be read now or last time is listed as not compared, never as fixed or cleared${note}.`,
       inputSchema: {
-        save: z.boolean().optional().describe("Save this check as the new starting point (default true). Set false to compare without moving it. Ignored with place: a place view never saves, so the rest of the account's changes are still there next time."),
+        save: z.boolean().optional().describe("Save this check as the new starting point (default true). Set false to compare without moving it. Ignored with place or kind: a filtered view never saves, so the rest of the account's changes are still there next time."),
         place: z.string().min(1).max(120).optional().describe('Only changes in this place, by building and/or floor in any order, like "Building 1" or "Building 1 Floor 4" ("Building 1" is never "Building 10"). A place that matches nothing names the places with rooms now.'),
+        kind: z.string().min(1).max(60).optional().describe(`Only changes of this kind of problem: ${KINDS.join(", ")} (everyday words like "mic" or "screen" work). Changes whose kind cannot be told (health, a rename, a room added or removed, a repeat problem) stay shown, marked kind unknown; the rest are counted as left out. Works with place. A kind view never saves, like a place view.`),
       },
       annotations: SAVES_LOCALLY,
     },
     // One what_changed at a time (Codex review, 11/25): a slow older call finishing last would otherwise overwrite the
     // newer saved check. Each call waits for the one before it, then reads and saves on its own.
     // The wait behind an earlier call counts against this call's own budget (Codex review, 11/25).
-    inTime(budget, ({ save, place }: { save?: boolean; place?: string }, late, startedAt) => {
-      // A place view never moves the starting point: saving it would hide the rest of the account's changes from the next
-      // full check (12/14).
-      const keep = place === undefined ? (save ?? true) : false;
+    inTime(budget, ({ save, place, kind }: { save?: boolean; place?: string; kind?: string }, late, startedAt) => {
+      // A place or kind view never moves the starting point: saving it would hide the rest of the account's changes from
+      // the next full check (12/14, 12/15).
+      const keep = place === undefined && kind === undefined ? (save ?? true) : false;
       // A call already answered "too slow" while it waited never reads Zoom, so retries never pile up (Sonnet review, 11/26).
-      const run = changesQueue.then(() => (late() ? tooSlow(budget) : whatChanged(keep, late, startedAt + Math.min(DETAIL_BUDGET_MS, budget * 0.8), place)));
+      const run = changesQueue.then(() => (late() ? tooSlow(budget) : whatChanged(keep, late, startedAt + Math.min(DETAIL_BUDGET_MS, budget * 0.8), place, kind)));
       changesQueue = run.then(
         () => undefined,
         () => undefined,
@@ -270,7 +272,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     }
   }
 
-  async function whatChanged(save: boolean, late: () => boolean, deadline: number, place?: string) {
+  async function whatChanged(save: boolean, late: () => boolean, deadline: number, place?: string, kind?: string) {
       try {
         const t = now();
         if (!accountKey) throw new Error("what_changed needs the Zoom account to keep its checks apart; start the server with credentials or --demo.");
@@ -306,6 +308,11 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
           save = false;
           placeBlocked = "This check was NOT saved: a place view never saves, so no change outside this answer is lost. Run what_changed without a place to save a starting point.";
         }
+        // By kind (Muse assignment, 12/15): never saves either, for the same reason as a place view.
+        if (kind !== undefined) {
+          save = false;
+          placeBlocked = `This check was NOT saved: a ${place !== undefined ? "place or kind" : "kind"} view never saves, so no change outside this answer is lost. Run what_changed without ${place !== undefined ? "a place or kind" : "a kind"} to save a starting point.`;
+        }
         let saved = placeBlocked ? placeBlocked : save ? `This check was saved as the starting point for next time, in ${store.where}.` : "This check was not saved; the starting point is unchanged.";
         // This call already answered "too slow": never save a check nobody was shown.
         if (late()) save = false;
@@ -330,6 +337,19 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
           } catch (error) {
             saved = `This check could NOT be saved (${error instanceof Error ? error.message : String(error)}), so next time compares against the older check.`;
           }
+        }
+        if (kind !== undefined) {
+          // First run, or a place that matched nothing: that answer stands, with nothing to filter by kind.
+          const placeLabel = view && view.matched.length ? (view.matched.length === 1 ? view.matched[0]! : `places matching "${place!.trim()}"`) : "";
+          const usable = !report.firstRun && (!view || view.matched.length > 0);
+          const kv = usable ? changesOfKind(view ? view.changes : report.changes, kind, placeLabel ? ` in ${placeLabel}` : "") : null;
+          const gaps = view ? view.tail ?? "" : report.notCompared.length ? `Not compared (a change of this kind could be among them): ${report.notCompared.join("; ")}.` : "";
+          const body = kv ? [kv.text, ...(kv.kind && gaps ? [gaps] : [])].join("\n") : `${view ? view.text : report.text}${report.firstRun ? "\nNothing to filter by kind yet." : ""}`;
+          const text = [body, ...(note2 ? ["", note2] : []), "", saved].join("\n");
+          return {
+            content: [{ type: "text" as const, text }],
+            structuredContent: { source, summary: body.split("\n")[0], firstRun: report.firstRun, changes: kv ? kv.changes : [], notCompared: report.notCompared, kindView: { asked: kind, kind: kv?.kind ?? kindOf(kind), unknown: kv?.unknown ?? 0, leftOut: kv?.leftOut ?? 0 }, ...(view ? { placeView: { asked: place, matched: view.matched, present: view.present } } : {}) } as Record<string, unknown>,
+          };
         }
         if (view) {
           const text = [view.text, ...(note2 ? ["", note2] : []), "", saved].join("\n");

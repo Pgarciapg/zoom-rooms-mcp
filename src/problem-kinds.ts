@@ -36,6 +36,18 @@ const LINE_RULES: [Exclude<Kind, "offline" | "other">, RegExp][] = [
 const ROOM_OFFLINE = /\b(room (computer|pc|system)|zoom rooms? (computer|pc))\b.{0,30}?\b(offline|disconnected|unreachable|not responding)\b/i;
 const roomOfflineAlert = (line: string) => ROOM_OFFLINE.test(line) && !/\b(back online|online again|no longer offline|not offline)\b/i.test(line);
 
+/** The kinds one alert or device line names, by the same rules as roomKinds; an alert saying the room computer is offline
+ *  is "offline". Empty when the line names no known kind. */
+export const lineKinds = (line: string): Kind[] => {
+  if (roomOfflineAlert(line)) return ["offline"];
+  return LINE_RULES.filter(([, re]) => re.test(line))
+    .map(([k]) => k)
+    .filter((k, _, all) => !(k === "controller" && all.includes("performance") && !/\b(disconnect\w*|offline|not responding|unreachable)\b/i.test(line)));
+};
+
+/** The words for a kind, as the attention list says them. */
+export const kindWords = (k: Kind): string => KIND_WORDS[k];
+
 /** The check for a kind when its lines match no device rule. */
 const KIND_CHECK: Record<Kind, string> = {
   offline: "Check the room computer's power and network, then restart Zoom Rooms.",
