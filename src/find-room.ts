@@ -3,7 +3,7 @@
 // several are all listed with their status, never one picked silently; none names the closest room names so a typo is
 // fixable in one step. Read-only: listRooms, then diagnose_room's reads for a single match.
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
-import { diagnoseRoom, diagnosisText, type RoomDiagnosis } from "./diagnose.ts";
+import { diagnoseRoom, diagnosisText, type RoomDiagnosis, type RoomFinding } from "./diagnose.ts";
 import { type Kind, KINDS, kindWords, lineKinds } from "./problem-kinds.ts";
 import { levelOf } from "./attention.ts";
 import { cleanName } from "./move-to.ts";
@@ -250,19 +250,30 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
  *  its details, alerts or devices could not all be read, that is said instead. */
 export const roomStanding = (d: RoomDiagnosis): NonNullable<FindRoomAnswer["standing"]> => {
   const complete = d.room !== null && d.couldNotCheck.length === 0;
+  // The same rules as the attention list (Sonnet review of cba80d6): a device that reads offline only alongside the room
+  // computer, with no open issue of its own, is a side effect and not counted; the health word is a problem only when
+  // nothing else is (then it is "other"); a device is classed by its type, never its name.
+  const isHealth = (f: RoomFinding) => /^Health is /.test(f.subject);
+  const sideEffect = (f: RoomFinding) => /^No open issue names it\b/.test(f.detail) && /The room computer is offline too\b/.test(f.detail);
+  const real = d.findings.filter((f) => !isHealth(f) && !sideEffect(f));
+  const counted = real.length ? real : d.findings.filter(isHealth).slice(0, 1);
+  const side = d.findings.filter(sideEffect).length;
   const counts = new Map<Kind, number>();
-  for (const f of d.findings) {
-    const k = lineKinds(f.subject);
-    const kinds: Kind[] = k.length ? k : lineKinds(f.detail).length ? lineKinds(f.detail) : ["other"];
+  for (const f of counted) {
+    const device = /\(([^()]*)\): [^():]*$/.exec(f.subject);
+    const issue = /^Open issue: (.*?)(?: \(since [^)]*\))?\.(?: |$)/.exec(f.detail);
+    const k = isHealth(f) ? [] : f.subject === "Room computer offline" ? (["offline"] as Kind[]) : issue ? lineKinds(issue[1]!) : device ? lineKinds(device[1]!) : lineKinds(f.subject);
+    const kinds: Kind[] = k.length ? k : device && lineKinds(f.subject).length ? lineKinds(f.subject) : ["other"];
     for (const x of kinds) counts.set(x, (counts.get(x) ?? 0) + 1);
   }
   const kinds = KINDS.filter((k) => counts.has(k)).map((kind) => ({ kind, findings: counts.get(kind)! }));
-  const n = d.findings.length;
+  const n = counted.length;
+  const sideNote = side ? ` ${side === 1 ? "1 device also reads" : `${side} devices also read`} offline with the room computer and ${side === 1 ? "is" : "are"} not counted.` : "";
   const by = kinds.map((k) => `${kindWords(k.kind)} ${k.findings}`).join("; ");
   const two = kinds.reduce((s, k) => s + k.findings, 0) > n ? " (a problem with two kinds counts in each)" : "";
   let text: string;
   if (!d.room) text = "Standing: not known; this room's details could not be read, so its problems are not known.";
-  else if (n) text = `Standing: ${n === 1 ? "1 problem" : `${n} problems`} read right now, by kind: ${by}${two}.${complete ? "" : " Not everything about this room could be read, so there may be more."}`;
+  else if (n) text = `Standing: ${n === 1 ? "1 problem" : `${n} problems`} read right now, by kind: ${by}${two}.${sideNote}${complete ? "" : " Not everything about this room could be read, so there may be more."}`;
   else if (complete) text = "Standing: no problems read; its details, alerts and devices read clean.";
   else text = "Standing: not known; not everything about this room could be read (see below), so no problem found is not the same as no problems.";
   return { problems: n, kinds, complete, text };

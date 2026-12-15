@@ -250,3 +250,17 @@ test("a matched room opens with its standing: problems by kind, clean only off a
   // Several or no matches: no standing, answers unchanged.
   assert.equal((await findRoom(demo(), "zzzz", NOW)).standing, undefined);
 });
+
+test("standing follows the attention list's rules: side-effect devices and the health word are not extra problems (Sonnet review of cba80d6)", async () => {
+  const row = [{ id: "a", name: "Huddle A", status: "Offline", health: "Critical" }];
+  const dev = (name: string, type: string) => ({ name, device_type: type, status: "Offline" });
+  const offline: any = { listRooms: async () => ({ rooms: row }), getRoom: async (id: string) => ({ id, name: "Huddle A", status: "Offline", health: "Critical", issues: [] }), getRoomDevices: async () => ({ devices: [dev("Cam", "Camera"), dev("Mic", "Microphone"), dev("TV", "Display")] }) };
+  const s1 = (await findRoom(offline, "huddle", NOW)).standing!;
+  assert.equal(s1.text, "Standing: 1 problem read right now, by kind: room computer offline 1. 3 devices also read offline with the room computer and are not counted.");
+  // The health word with one real alert: one problem, not two.
+  const odd: any = { ...offline, listRooms: async () => ({ rooms: [{ ...row[0], status: "Available" }] }), getRoom: async (id: string) => ({ id, name: "Huddle A", status: "Available", health: "Critical", issues: [{ issue: "Something odd", severity: "warning" }] }), getRoomDevices: async () => ({ devices: [{ name: "Controller", device_type: "Controller", status: "Online" }] }) };
+  assert.equal((await findRoom(odd, "huddle", NOW)).standing!.text, "Standing: 1 problem read right now, by kind: other problem (no camera, audio, display or other known kind in the alert) 1.");
+  // A device is classed by its type, never its name.
+  const named: any = { ...odd, getRoom: async (id: string) => ({ id, name: "Huddle A", status: "Available", health: "Warning", issues: [] }), getRoomDevices: async () => ({ devices: [dev("Camera Room Display Mic", "Microphone")] }) };
+  assert.equal((await findRoom(named, "huddle", NOW)).standing!.text, "Standing: 1 problem read right now, by kind: audio (microphone or speaker) 1.");
+});
