@@ -4,6 +4,7 @@
 // fixable in one step. Read-only: listRooms, then diagnose_room's reads for a single match.
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { diagnoseRoom, diagnosisText, type RoomDiagnosis } from "./diagnose.ts";
+import { type Kind, KINDS, kindWords, lineKinds } from "./problem-kinds.ts";
 import { levelOf } from "./attention.ts";
 import { cleanName } from "./move-to.ts";
 
@@ -39,6 +40,9 @@ export interface FindRoomAnswer {
   tail?: string;
   /** For "one": diagnose_room's answer for that room. */
   diagnosis: RoomDiagnosis | null;
+  /** For "one" (12/15): the room's problems read right now, by kind (a finding with two kinds counts in each), whether
+   *  the read was complete, and the line the answer opens with. */
+  standing?: { problems: number; kinds: { kind: Kind; findings: number }[]; complete: boolean; text: string };
   couldNotCheck: string[];
 }
 
@@ -192,10 +196,12 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     const renamed = d && !pick.keys.includes(normalize(d.name)) ? ` (Zoom now names it ${cleanName(d.name)})` : "";
     const intro = `Found ${pick.name}${why ? ` ${why}` : ""}${renamed}: ${statusWords(own)}${own.needsAttention ? ", needs attention" : ""}.`;
     const tail = `${also}${partialNote}`;
+    const standing = roomStanding(diagnosis);
     return {
       ...base,
       outcome: "one",
-      summary: `${intro} ${diagnosis.summary}${tail}`,
+      summary: `${standing.text} ${intro} ${diagnosis.summary}${tail}`,
+      standing,
       intro,
       tail,
       matches: [own, ...shownOthers],
@@ -239,5 +245,28 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
 };
 
 /** The tool's text: for one room, diagnose_room's full answer (findings, firmware notice) inside the finder's lines. */
+/** A matched room's standing (Muse assignment, 12/15): its problems read right now, counted by kind, by the same word
+ *  rules as the attention list ("other" when a finding names no kind). "No problems read" only off a complete read: when
+ *  its details, alerts or devices could not all be read, that is said instead. */
+export const roomStanding = (d: RoomDiagnosis): NonNullable<FindRoomAnswer["standing"]> => {
+  const complete = d.room !== null && d.couldNotCheck.length === 0;
+  const counts = new Map<Kind, number>();
+  for (const f of d.findings) {
+    const k = lineKinds(f.subject);
+    const kinds: Kind[] = k.length ? k : lineKinds(f.detail).length ? lineKinds(f.detail) : ["other"];
+    for (const x of kinds) counts.set(x, (counts.get(x) ?? 0) + 1);
+  }
+  const kinds = KINDS.filter((k) => counts.has(k)).map((kind) => ({ kind, findings: counts.get(kind)! }));
+  const n = d.findings.length;
+  const by = kinds.map((k) => `${kindWords(k.kind)} ${k.findings}`).join("; ");
+  const two = kinds.reduce((s, k) => s + k.findings, 0) > n ? " (a problem with two kinds counts in each)" : "";
+  let text: string;
+  if (!d.room) text = "Standing: not known; this room's details could not be read, so its problems are not known.";
+  else if (n) text = `Standing: ${n === 1 ? "1 problem" : `${n} problems`} read right now, by kind: ${by}${two}.${complete ? "" : " Not everything about this room could be read, so there may be more."}`;
+  else if (complete) text = "Standing: no problems read; its details, alerts and devices read clean.";
+  else text = "Standing: not known; not everything about this room could be read (see below), so no problem found is not the same as no problems.";
+  return { problems: n, kinds, complete, text };
+};
+
 export const findRoomText = (a: FindRoomAnswer): string =>
-  a.outcome === "one" && a.diagnosis ? `${a.intro ?? ""}\n\n${diagnosisText(a.diagnosis)}${a.tail ? `\n\n${a.tail.trim()}` : ""}` : a.summary;
+  a.outcome === "one" && a.diagnosis ? `${a.standing ? `${a.standing.text}\n` : ""}${a.intro ?? ""}\n\n${diagnosisText(a.diagnosis)}${a.tail ? `\n\n${a.tail.trim()}` : ""}` : a.summary;

@@ -20,7 +20,7 @@ test("one match by part of the name: the room's status and the first thing to ch
   assert.equal(a.outcome, "one");
   assert.equal(a.matches[0]!.name, "Conference 4B");
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Found Conference 4B: Offline, Critical, needs attention\. Conference 4B \(Building 1, 4th Floor\): 2 critical\. Start with Room computer offline/);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Conference 4B: Offline, Critical, needs attention\. Conference 4B \(Building 1, 4th Floor\): 2 critical\. Start with Room computer offline/);
   assert.equal(a.diagnosis?.room?.id, "rm-001");
 });
 
@@ -69,7 +69,7 @@ test("an exact name wins over longer names, which are named too", async () => {
   const a = await findRoom(list(rows), "huddle a", NOW);
   assert.equal(a.outcome, "one");
   assert.equal(a.diagnosis?.room?.id, "a");
-  assert.match(a.summary, /^Found Huddle A by its exact name: Available, Healthy\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Huddle A by its exact name: Available, Healthy\./);
   assert.match(a.summary, /Also matching "huddle a": Huddle AB \(Offline, Critical, needs attention, id b\)\./);
 });
 
@@ -172,7 +172,7 @@ test("the picked room's status comes from its detail when the list row is older 
   const a = await findRoom(list({ rooms: [row] }, { getRoom: async () => ({ ...row, status: "Offline", health: "Critical", issues: [] }) }), "lab", NOW);
   assert.equal(a.matches[0]!.status, "Offline");
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Found Lab: Offline, Critical, needs attention\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab: Offline, Critical, needs attention\./);
 });
 
 test("an open device problem on a healthy-looking room still needs attention (Codex review)", async () => {
@@ -181,7 +181,7 @@ test("an open device problem on a healthy-looking room still needs attention (Co
   const a = await findRoom(c, "lab", NOW);
   assert.ok(a.diagnosis!.findings.length > 0);
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Found Lab: Available, Healthy, needs attention\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab: Available, Healthy, needs attention\./);
 });
 
 test("hyphens and spaces inside names do not block a match (Codex review)", async () => {
@@ -217,7 +217,7 @@ test("one room's tool text carries the full diagnosis, firmware notice included 
   const [x, y] = InMemoryTransport.createLinkedPair();
   await Promise.all([client.connect(x), server.connect(y)]);
   const r = (await client.callTool({ name: "find_room", arguments: { name: "4b" } })) as any;
-  assert.match(r.content[0].text, /^Found Conference 4B: Offline, Critical, needs attention\.\n\nConference 4B/);
+  assert.match(r.content[0].text, /^Standing: [^\n]*?\sFound Conference 4B: Offline, Critical, needs attention\.\n\nConference 4B/);
   assert.match(r.content[0].text, /Findings, worst first:/);
 });
 
@@ -228,4 +228,25 @@ test("a spaced query never matches across words in the middle of a name (Sonnet 
   assert.equal((await findRoom(list(rows), "big hud", NOW)).matches[0]?.name, "Big Huddle");
   assert.equal((await findRoom(list(rows), "hud", NOW)).matches[0]?.name, "Big Huddle");
   assert.equal((await findRoom(list([{ id: "c", name: "Collaboration Hub", status: "Available", health: "Healthy" }]), "lab", NOW)).outcome, "none");
+});
+
+test("a matched room opens with its standing: problems by kind, clean only off a complete read (Muse assignment, 12/15)", async () => {
+  const one = await findRoom(demo(), "4b", NOW);
+  assert.equal(one.standing!.text, "Standing: 2 problems read right now, by kind: room computer offline 1; camera 1.");
+  assert.deepEqual(one.standing!.kinds, [{ kind: "offline", findings: 1 }, { kind: "camera", findings: 1 }]);
+  assert.equal(one.standing!.complete, true);
+  // A clean, complete read.
+  const okRow = [{ id: "a", name: "Huddle A", status: "Available", health: "Healthy" }];
+  const clean: any = { listRooms: async () => ({ rooms: okRow }), getRoom: async (id: string) => ({ id, name: "Huddle A", status: "Available", health: "Healthy", issues: [] }), getRoomDevices: async () => ({ devices: [{ name: "Controller", device_type: "Controller", status: "Online" }] }) };
+  assert.equal((await findRoom(clean, "huddle", NOW)).standing!.text, "Standing: no problems read; its details, alerts and devices read clean.");
+  // Devices could not be read: never "no problems".
+  const noDevices: any = { ...clean, getRoomDevices: async () => { throw new Error("Zoom said 500"); } };
+  const t = (await findRoom(noDevices, "huddle", NOW)).standing!;
+  assert.equal(t.complete, false);
+  assert.match(t.text, /^Standing: not known; not everything about this room could be read/);
+  // Details could not be read at all.
+  const noDetail: any = { ...clean, getRoom: async () => { throw new Error("Zoom said 500"); } };
+  assert.doesNotMatch((await findRoom(noDetail, "huddle", NOW)).standing!.text, /no problems read/);
+  // Several or no matches: no standing, answers unchanged.
+  assert.equal((await findRoom(demo(), "zzzz", NOW)).standing, undefined);
 });
