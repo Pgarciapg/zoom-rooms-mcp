@@ -35,12 +35,12 @@ test("every problem room named under its place, status unknown shown, fine place
 
 test("a partial list never reads as clear without its caveat", async () => {
   const a = await locationSummary(fake([room("i", "I3", "f3")], true), { problemsOnly: true });
-  assert.match(a.summary, /- Building 1, 3rd Floor: clear in what was read \(1 room\), but not an all-clear: some rooms here may not have been read\./);
+  assert.match(a.summary, /- Building 1, 3rd Floor: no problem found in what was read \(1 room\), but not an all-clear: some rooms here may not have been read\./);
 });
 
 test("no health from Zoom is never clear without saying so", async () => {
   const a = await locationSummary(fake([room("i", "I3", "f3", "Available", null)]), { problemsOnly: true });
-  assert.match(a.summary, /clear in what was read \(1 room\), but not an all-clear: Zoom gives no health for 1 room\./);
+  assert.match(a.summary, /no problem found in what was read \(1 room\), but not an all-clear: Zoom gives no health for 1 room\./);
 });
 
 test("no option: unchanged; through the server", async () => {
@@ -55,4 +55,11 @@ test("no option: unchanged; through the server", async () => {
   assert.match(r.content[0].text, /\n- Building 1, 1st Floor: clear in what was read \(6 rooms\)\./);
   const full = (await client.callTool({ name: "rooms_by_location", arguments: {} })) as any;
   assert.doesNotMatch(full.content[0].text, /clear in what was read/);
+});
+
+test("repeat counts show on the place lines when the note is given (Sonnet review of 6febb7e)", async () => {
+  const at = (h: number) => new Date(Date.parse("2026-03-28T17:00:00Z") - h * 3_600_000).toISOString();
+  const history = { checks: [0, 1, 2].map((h) => ({ at: at(h), problems: ["a"] })) } as any;
+  const a = await locationSummary(fake(rows), { problemsOnly: true, history });
+  assert.match(a.summary, /\n- Building 1, 1st Floor: 5 rooms, 3 need attention: Repeat problems: 1 of 3 problem rooms/);
 });

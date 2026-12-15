@@ -530,8 +530,9 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const pLines = places.map((p) => {
       const doubt = gaps || placeGap || treeGap || unsure.has(p.code);
       if (!p.problems.length && !p.statusUnknown.length) {
-        const why = [p.noHealth && `Zoom gives no health for ${plural(p.noHealth, "room")}`, p.otherHealth.length && `other health from Zoom for ${p.otherHealth.length}`, doubt && "some rooms here may not have been read"].filter(Boolean).join("; ");
-        return `- ${p.name}: clear in what was read (${plural(p.rooms, "room")})${why ? `, but not an all-clear: ${why}` : ""}.`;
+        const why = [p.noHealth && `Zoom gives no health for ${plural(p.noHealth, "room")}`, p.otherHealth.length && `other health from Zoom for ${p.otherHealth.join(", ")}`, doubt && "some rooms here may not have been read"].filter(Boolean).join("; ");
+        // "Clear" only when nothing here is in doubt; otherwise no problem found, with why (Sonnet review of 6febb7e).
+        return why ? `- ${p.name}: no problem found in what was read (${plural(p.rooms, "room")}), but not an all-clear: ${why}.` : `- ${p.name}: clear in what was read (${plural(p.rooms, "room")}).`;
       }
       const need = p.needAttention ? `${p.needAttention} ${p.needAttention === 1 ? "needs" : "need"} attention` : "none needs attention";
       const unk = p.statusUnknown.length ? `, ${plural(p.statusUnknown.length, "room")} with status unknown` : "";
@@ -539,11 +540,14 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
         ...p.problems.map((x) => `  - ${x.text}${x.standing ? `: ${x.standing}` : ""}.`),
         ...p.statusUnknown.map((nm) => `  - ${nm}: status unknown, not counted as fine.`),
       ];
-      return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${unk}${doubt ? " in what was read (some rooms here may be missing)" : ""}:`, ...rows].join("\n");
+      const rep = repeatWords(p).trim();
+      return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${unk}${doubt ? " in what was read (some rooms here may be missing)" : ""}:${rep ? ` ${rep}` : ""}`, ...rows].join("\n");
     });
     const outP = [head, "", ...pLines];
     if (repeatNote && troubled.length) outP.push("", repeatNote);
-    if (couldNotCheck.length) outP.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
+    // Free-room seats are not part of this view, so their read gaps are not said here (Sonnet review of 6febb7e).
+    const gapsP = couldNotCheck.filter((c) => !c.startsWith("Seats: "));
+    if (gapsP.length) outP.push("", "Could not check:", ...gapsP.map((c) => `- ${c}`));
     return { summary: outP.join("\n"), view: "locations", places, couldNotCheck };
   }
   const out = [head, "", ...lines];
