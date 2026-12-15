@@ -7,6 +7,7 @@
 import { listIsPartial, type ZoomRoomsClient } from "./client.ts";
 import { cleanName, FIT_LOOKUP_LIMIT, freeRoomsIn, isFreeNow, lookUpFits, type Fit } from "./move-to.ts";
 import { findPlace, PlaceNamer } from "./locations.ts";
+import { placeTokens } from "./place-filter.ts";
 import { longestRun, problemCount, type SavedChecks } from "./streak.ts";
 import { ago } from "./ago.ts";
 
@@ -161,7 +162,16 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     const roomListPartial = couldNotCheck.length > 0;
     if (!distinct.length && client.listLocations) {
       const codes = [...new Set(rooms.map((r) => str(r.location_id)).filter(Boolean))];
-      const found = await findPlace(client, (t) => squash(t) === want, codes);
+      let found = await findPlace(client, (t) => squash(t) === want, codes);
+      // No place by that exact name (Muse assignment, 12/15): building and floor words in any order, by the attention
+      // list's place rules ("3rd Floor Building 1" finds "Building 1, 3rd Floor"; "Building 1" is never "Building 10").
+      // Only for a phrase that names a building or floor, and every word must be in the place's name; exact names and
+      // location codes keep matching first, and several matches are asked about the same way.
+      const words = placeTokens(opts.near);
+      if (!found.places.length && found.read && [...words].some((w) => /^(building|floor):/.test(w))) {
+        const byWords = await findPlace(client, (t) => { const have = placeTokens(t); return [...words].every((w) => have.has(w)); }, codes);
+        if (byWords.places.length) found = { ...byWords, problem: found.problem ?? byWords.problem };
+      }
       placeRead = found.read;
       if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
       if (found.places.length > 1) {
