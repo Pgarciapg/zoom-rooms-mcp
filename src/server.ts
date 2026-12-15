@@ -200,8 +200,22 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
           _meta: { card: attentionCard(shown, source) },
         };
       }
+      // Per-kind counts on the plain list (Muse assignment, 12/15): one line, the same counts as kind "all" (zero kinds
+      // left out), only of rooms read in detail; rooms past the read limit are said, never counted. The headline (the
+      // card's first line) is unchanged; the line goes before the closing pointer.
+      const byKind = result.rooms.length ? kindView(result, "") : null;
+      let summary = result.summary;
+      if (byKind?.counts.length) {
+        const unread = result.notReadInDetail.length ? ` ${result.notReadInDetail.length === 1 ? "1 more problem room was" : `${result.notReadInDetail.length} more problem rooms were`} not read in detail, so ${result.notReadInDetail.length === 1 ? "its" : "their"} kind is not known.` : "";
+        const line = `By kind (rooms read in detail): ${byKind.counts.map((c) => `${c.words} ${c.rooms}`).join("; ")}. A room with two kinds counts in each.${unread}`;
+        const lines = summary.split("\n");
+        const at = lines.lastIndexOf("For one room's full answer, call diagnose_room with its id.");
+        lines.splice(at >= 0 ? at : lines.length, 0, line);
+        summary = lines.join("\n");
+      }
+      const plain = { ...result, summary, ...(byKind?.counts.length ? { kindCounts: byKind.counts.map((c) => ({ kind: c.kind, rooms: c.rooms })) } : {}) };
       // The card reads _meta.card; content and structuredContent are exactly what they are without the card.
-      return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown>, _meta: { card: attentionCard(result, source) } };
+      return { content: [{ type: "text" as const, text: summary }], structuredContent: { source, ...plain } as Record<string, unknown>, _meta: { card: attentionCard(result, source) } };
     } catch (error) {
       return fail(error);
     }
