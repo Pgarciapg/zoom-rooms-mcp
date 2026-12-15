@@ -58,3 +58,13 @@ test("no floor: unchanged, and the demo through the server", async () => {
   const none = (await client.callTool({ name: "find_free_room", arguments: {} })) as any;
   assert.equal(none.structuredContent.minSeats, undefined);
 });
+
+test("the named room is held to the floor too, with or without a Zoom location (Sonnet review of 7fec290)", async () => {
+  const near = [{ id: "n", name: "Nook", status: "Available", health: "Healthy", location_id: "L" }, ...rows];
+  const z: ZoomRoomsClient = { ...zoom, listRooms: async () => ({ rooms: near }), getRoom: async (id) => (id === "n" ? { id, basic: { capacity: 2 } } : zoom.getRoom(id)) };
+  const a = await findFreeRoom(z, { near: "Nook", minSeats: 8 });
+  assert.match(a.summary, /^Nook itself is free and healthy right now \(seats 2, fewer than 8, so it does not meet the floor\)\. 2 free rooms seat at least 8/);
+  const noLoc = [{ id: "n", name: "Nook", status: "Available", health: "Healthy" }, ...rows];
+  const b = await findFreeRoom({ ...z, listRooms: async () => ({ rooms: noLoc }) }, { near: "Nook", minSeats: 8 });
+  assert.match(b.summary, /^Nook itself is free and healthy right now \(seats 2, fewer than 8, so it does not meet the floor\), but it has no Zoom location/);
+});

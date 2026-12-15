@@ -123,12 +123,19 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
   // With a meeting size, the named room's own seats are looked up too, so "free" never reads as "fits". A room with no
   // Zoom id has no room profile to read: its seats are said as unknown, never looked up with an empty id.
   let nearFits = false;
+  // With a seat floor (12/15) the named room is held to it too, so a smaller room is never read as an option (Sonnet
+  // review of 7fec290): its seats against the floor, or that its capacity is unknown and so not counted as fitting.
+  const floor = opts.minSeats ?? null;
   const ownFit = async (room: { id: string }) => {
-    if (attendees == null) return "";
-    if (!room.id) return " (its seats can't be looked up: it has no Zoom id)";
+    if (attendees == null && floor == null) return "";
+    if (!room.id) return ` (its seats can't be looked up: it has no Zoom id${floor != null ? `, so it is not counted as seating ${floor}` : ""})`;
     const fit = (await lookUpFits(client, [room.id], attendees))[0]!;
     nearFits = fit.fit === "fits";
-    return ` (${fit.text})`;
+    if (floor == null) return ` (${fit.text})`;
+    const seats = fit.capacity;
+    const vsFloor = seats == null ? `capacity unknown, not counted as seating ${floor}` : seats >= floor ? `seats ${seats}, at least ${floor}` : `seats ${seats}, fewer than ${floor}, so it does not meet the floor`;
+    if (seats == null || seats < floor) nearFits = false;
+    return ` (${attendees == null ? vsFloor : `${fit.text}; ${vsFloor}`})`;
   };
   let near: { id: string; name: string; location: string } | null = null;
   let nearRow: unknown = null;
@@ -348,7 +355,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       ? `${plural(fitting.length, "free room seats", "free rooms seat")} ${seatsWords}${where}; the smallest is ${fitting[0]!.name} (seats ${fitting[0]!.seats}).`
       : `No free room${where} that was read seats ${seatsWords}.`;
     if (tooSmall) head += ` ${plural(tooSmall, "smaller free room was", "smaller free rooms were")} left out.`;
-    if (unknown.length) head += ` ${plural(unknown.length, "free room has", "free rooms have")} no known capacity, so ${unknown.length === 1 ? "it is" : "they are"} named below and not counted as fitting.`;
+    if (unknown.length) head += ` ${plural(unknown.length, "free room has", "free rooms have")} no known capacity, so ${unknown.length === 1 ? "it is" : "they are"} named below and not counted as fitting${rest.length ? ` (${rest.length} of them past the seat lookup limit of ${FIT_LOOKUP_LIMIT}, not looked up, so a room that fits could be among them)` : ""}.`;
     largestTooSmall = null;
     rooms_.splice(0, rooms_.length, ...fitting, ...unknown);
   }
