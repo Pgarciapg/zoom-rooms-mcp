@@ -171,6 +171,8 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       if (!found.places.length && found.read && [...words].some((w) => /^(building|floor):/.test(w))) {
         const byWords = await findPlace(client, (t) => { const have = placeTokens(t); return [...words].every((w) => have.has(w)); }, codes);
         if (byWords.places.length) found = { ...byWords, problem: found.problem ?? byWords.problem };
+        // A second read that failed or was partial is said, never an absence stated as fact (Sonnet review of 45c16bf).
+        else if (!byWords.read || byWords.problem) found = { ...found, read: found.read && byWords.read, problem: found.problem ?? byWords.problem ?? "Zoom's location list could not be read again to match the building and floor words" };
       }
       placeRead = found.read;
       if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);

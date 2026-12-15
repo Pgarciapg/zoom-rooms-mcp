@@ -30,3 +30,13 @@ test("a phrase with no building or floor word keeps exact matching only", async 
   assert.equal(a.rooms.length, 0);
   assert.match(a.summary, /^No room or place called "Pavilion Outdoor"/);
 });
+
+test("a second location read that fails is said, never 'no such place' (Sonnet review of 45c16bf)", async () => {
+  const base = demo();
+  let n = 0;
+  const flaky: any = { listRooms: () => base.listRooms(), getRoom: (id: string) => base.getRoom(id), getRoomDevices: (id: string) => base.getRoomDevices(id), listLocations: async () => { if (++n > 1) throw new Error("Zoom said 500"); return base.listLocations!(); } };
+  const a = await findFreeRoom(flaky, { near: "3rd floor building 1" });
+  assert.equal(a.rooms.length, 0);
+  assert.ok(a.couldNotCheck.some((c) => /^Places: Zoom's location list could not be read/.test(c)), a.couldNotCheck.join(" | "));
+  assert.doesNotMatch(a.summary, /No room or place called/);
+});
