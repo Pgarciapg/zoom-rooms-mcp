@@ -27,10 +27,11 @@ test("the plain list carries one by-kind line matching kind 'all', before the cl
   const a = await roomsNeedingAttention(new DemoZoomRoomsClient(), undefined, NOW);
   const counts = kindView(a, "").counts;
   assert.ok(counts.length > 0);
-  const line = `By kind (rooms read in detail): ${counts.map((k) => `${k.words} ${k.rooms}`).join("; ")}. A room with two kinds counts in each.`;
   const lines = text.split("\n");
-  assert.equal(lines.filter((l) => l.startsWith("By kind")).length, 1);
-  assert.ok(lines.includes(line), text);
+  const found = lines.filter((l) => l.startsWith("By kind"));
+  assert.equal(found.length, 1);
+  const line = found[0]!;
+  assert.ok(line.startsWith(`By kind (rooms read in detail): ${counts.map((k) => `${k.words} ${k.rooms}`).join("; ")}.`), line);
   assert.ok(lines.indexOf(line) < lines.indexOf("For one room's full answer, call diagnose_room with its id."));
   // The headline (the card's first line) is unchanged.
   assert.equal(lines[0], a.summary.split("\n")[0]);
@@ -48,7 +49,7 @@ test("rooms past the read limit are never counted as a kind, and are said", asyn
     getRoomDevices: async () => ({ devices: [{ name: "Controller", device_type: "Controller", status: "Online" }] }),
   };
   const text = (await call(await connect(zoom), {})).content[0].text as string;
-  assert.match(text, /^By kind \(rooms read in detail\): camera 15\. A room with two kinds counts in each\. 3 more problem rooms were not read in detail, so their kind is not known\.$/m);
+  assert.match(text, /^By kind \(rooms read in detail\): camera 15\. 3 problem rooms are not counted: their kind is not known \(not read in detail, or their details could not be read\)\.$/m);
 });
 
 test("an all-clear or unread list gets no by-kind line", async () => {
@@ -56,4 +57,16 @@ test("an all-clear or unread list gets no by-kind line", async () => {
   const got = await call(await connect(zoom), {});
   assert.doesNotMatch(got.content[0].text, /By kind/);
   assert.equal(got.structuredContent.kindCounts, undefined);
+});
+
+test("a room whose details could not be read is not counted as 'other' (Sonnet review of 081029a)", async () => {
+  const rows = [{ id: "a", name: "A", status: "Available", health: "warning" }, { id: "b", name: "B", status: "Available", health: "warning" }];
+  const zoom: ZoomRoomsClient = {
+    listRooms: async () => ({ rooms: rows }),
+    getRoom: async (id) => { if (id === "a") throw new Error("Zoom said 500"); return { id, issues: [{ issue: "Camera offline", severity: "warning" }] }; },
+    getRoomDevices: async (id) => { if (id === "a") throw new Error("Zoom said 500"); return { devices: [{ name: "Controller", device_type: "Controller", status: "Online" }] }; },
+  };
+  const got = await call(await connect(zoom), {});
+  assert.match(got.content[0].text, /^By kind \(rooms read in detail\): camera 1\. 1 problem room is not counted: its kind is not known/m);
+  assert.deepEqual(got.structuredContent.kindCounts, [{ kind: "camera", rooms: 1 }]);
 });

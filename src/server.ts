@@ -6,7 +6,7 @@ import { attentionCard } from "./card-model.ts";
 import { diagnoseRoom, diagnosisText } from "./diagnose.ts";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
-import { KINDS, kindView } from "./problem-kinds.ts";
+import { KINDS, kindView, roomKinds } from "./problem-kinds.ts";
 import { sameElsewhere } from "./same-elsewhere.ts";
 import { noPlaceText, placeFilter, placeMatcher, placeText } from "./place-filter.ts";
 import { changesInPlace } from "./changes-place.ts";
@@ -203,11 +203,17 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       // Per-kind counts on the plain list (Muse assignment, 12/15): one line, the same counts as kind "all" (zero kinds
       // left out), only of rooms read in detail; rooms past the read limit are said, never counted. The headline (the
       // card's first line) is unchanged; the line goes before the closing pointer.
-      const byKind = result.rooms.length ? kindView(result, "") : null;
+      // A room whose details or devices could not be read has no known kind, so it is left out, never counted as "other"
+      // (Sonnet review of 081029a).
+      const failed = (name: string) => result.couldNotCheck.some((c) => c.startsWith(`${name} details:`) || c.startsWith(`${name} devices:`) || c.startsWith(`${name || "A room with no name"}: no usable Zoom id`));
+      const counted = result.rooms.filter((r) => !failed(r.name));
+      const byKind = counted.length ? kindView({ ...result, rooms: counted, notReadInDetail: [], couldNotCheck: [] }, "") : null;
       let summary = result.summary;
       if (byKind?.counts.length) {
-        const unread = result.notReadInDetail.length ? ` ${result.notReadInDetail.length === 1 ? "1 more problem room was" : `${result.notReadInDetail.length} more problem rooms were`} not read in detail, so ${result.notReadInDetail.length === 1 ? "its" : "their"} kind is not known.` : "";
-        const line = `By kind (rooms read in detail): ${byKind.counts.map((c) => `${c.words} ${c.rooms}`).join("; ")}. A room with two kinds counts in each.${unread}`;
+        const notCounted = result.notReadInDetail.length + (result.rooms.length - counted.length);
+        const unread = notCounted ? ` ${notCounted === 1 ? "1 problem room is" : `${notCounted} problem rooms are`} not counted: ${notCounted === 1 ? "its" : "their"} kind is not known (not read in detail, or ${notCounted === 1 ? "its" : "their"} details could not be read).` : "";
+        const two = counted.some((r) => roomKinds(r).length > 1) ? " A room with two kinds counts in each." : "";
+        const line = `By kind (rooms read in detail): ${byKind.counts.map((c) => `${c.words} ${c.rooms}`).join("; ")}.${two}${unread}`;
         const lines = summary.split("\n");
         const at = lines.lastIndexOf("For one room's full answer, call diagnose_room with its id.");
         lines.splice(at >= 0 ? at : lines.length, 0, line);
