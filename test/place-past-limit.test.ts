@@ -44,7 +44,6 @@ test("no place: the worst 15 are read, exactly as before", async () => {
   assert.equal(a.rooms.length, 15);
   assert.ok(a.rooms.every((r) => r.id.startsWith("b2-")));
   assert.equal(a.notReadInDetail.length, 9);
-  assert.equal(a.unreadElsewhere, undefined);
 });
 
 test("a place reads its own rooms first, then unknown-place rooms, then the rest", async () => {
@@ -52,26 +51,24 @@ test("a place reads its own rooms first, then unknown-place rooms, then the rest
   const ids = a.rooms.map((r) => r.id);
   for (const id of ["b1-0", "b1-1", "b1-2", "x-0"]) assert.ok(ids.includes(id), id);
   assert.equal(a.rooms.length, 15);
-  // Unread rooms are all Building 2 by Zoom's own code, so none of them could be in Building 1.
+  // Unread rooms are never claimed to be elsewhere: their own detail was not read.
   assert.equal(a.notReadInDetail.length, 9);
-  assert.equal(a.unreadElsewhere, 9);
   // Counts and the total are the whole account's, unchanged by the place.
   assert.equal(a.needAttention, 24);
 });
 
-test("through the server: Building 1 lists its 3 rooms past the limit and says the unread rooms are elsewhere", async () => {
+test("through the server: Building 1 lists its 3 rooms past the limit, unread rooms still could be here", async () => {
   const c = await connect();
   const got = await call(c, { place: "Building 1" });
   const text = got.content[0].text as string;
   assert.match(text, /^3 problem rooms in Building 1, 4th Floor right now, worst first:/);
   for (const n of ["B1 Room 0", "B1 Room 1", "B1 Room 2"]) assert.ok(text.includes(n), n);
-  assert.doesNotMatch(text, /not read in detail/);
+  assert.match(text, /9 more problem rooms were not read in detail, so their place is not known\./);
   assert.match(text, /1 problem room has no place from Zoom, so it could be here too\./);
   assert.deepEqual(got.structuredContent.rooms.map((r: any) => r.id).sort(), ["b1-0", "b1-1", "b1-2"]);
   // With kind too.
   const k = await call(c, { place: "Building 1", kind: "camera" });
   assert.ok(k.structuredContent.rooms.length >= 3);
-  assert.doesNotMatch(k.content[0].text, /could be here\.$/);
   // Unfiltered answer unchanged: Building 2's worst 15.
   const full = await call(c, {});
   assert.ok(full.structuredContent.rooms.every((r: any) => r.id.startsWith("b2-")));
@@ -82,5 +79,23 @@ test("a place whose rooms are unread and unknown still says they could be here",
   const client: ZoomRoomsClient = { ...account(), listRooms: async () => ({ rooms: many }), getRoom: async (id) => ({ id, issues: [] }) };
   const a = await roomsNeedingAttention(client, 15, NOW, { place: placeMatcher("Building 1") });
   assert.equal(a.notReadInDetail.length, 3);
-  assert.equal(a.unreadElsewhere, 0);
+});
+
+test("a building-only or country code is 'maybe', never pushed behind other buildings (Sonnet review of 84eb80f)", () => {
+  const m = placeMatcher("Building 1 4th floor")!;
+  assert.equal(m("Building 1, 4th Floor"), "here");
+  assert.equal(m("Building 1"), "maybe");
+  assert.equal(m("United States"), "maybe");
+  assert.equal(m("Building 2, 1st Floor"), "elsewhere");
+  assert.equal(m("Building 1, 2nd Floor"), "elsewhere");
+});
+
+test("a coarse-coded room is read before rooms coded to another building", async () => {
+  const mixed = [
+    ...Array.from({ length: 16 }, (_, i) => ({ id: `o-${i}`, name: `O ${i}`, status: "Offline", health: "critical", location_id: "F2" })),
+    { id: "c-0", name: "Coarse", status: "Available", health: "warning", location_id: "B1" },
+  ];
+  const client: ZoomRoomsClient = { ...account(), listRooms: async () => ({ rooms: mixed }), getRoom: async (id) => ({ id, issues: [] }) };
+  const a = await roomsNeedingAttention(client, 15, NOW, { place: placeMatcher("Building 1 4th floor") });
+  assert.ok(a.rooms.some((r) => r.id === "c-0"));
 });

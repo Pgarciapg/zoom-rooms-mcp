@@ -8,7 +8,7 @@ import { MAX_ATTENDEES } from "./move-to.ts";
 import { diagnoseRooms, type CheckHistoryInput } from "./diagnose-rooms.ts";
 import { KINDS, kindView } from "./problem-kinds.ts";
 import { sameElsewhere } from "./same-elsewhere.ts";
-import { noPlaceText, placeFilter, placeMatcher, placeText, unreadHere } from "./place-filter.ts";
+import { noPlaceText, placeFilter, placeMatcher, placeText } from "./place-filter.ts";
 import { changesInPlace } from "./changes-place.ts";
 import { PlaceNamer } from "./locations.ts";
 import { findRoom, findRoomText, MATCH_LIST_LIMIT, QUERY_MAX } from "./find-room.ts";
@@ -176,8 +176,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
           // With a place, its own gap (rooms Zoom gave no place) is said too (Muse assignment, 12/14).
           const noPlace = pf?.noPlace ? ` ${pf.noPlace === 1 ? "1 problem room has" : `${pf.noPlace} problem rooms have`} no place from Zoom, so ${pf.noPlace === 1 ? "it" : "they"} could be here too.` : "";
           // Unread rooms' place is unknown as well as their kind, so they could be here (Sonnet review of bfc0198).
-          const here = unreadHere(result);
-          const unreadPlace = pf && here ? ` ${here === result.notReadInDetail.length ? "Their place is not known either" : `${here} of them ${here === 1 ? "has" : "have"} no known place`}, so ${here === 1 ? "it" : "they"} could be here.` : "";
+          const unreadPlace = pf && result.notReadInDetail.length ? ` Their place is not known either, so ${result.notReadInDetail.length === 1 ? "it" : "they"} could be here.` : "";
           text = pf ? `In ${label}: ${view.text}${unreadPlace}${noPlace}` : view.text;
           kindInfo = { kind: view.kind, unknown: view.unknown, counts: view.counts, rooms: view.rooms.map((r) => r.id) };
         } else {
