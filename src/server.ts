@@ -341,7 +341,8 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
         if (kind !== undefined) {
           // First run, or a place that matched nothing: that answer stands, with nothing to filter by kind.
           const placeLabel = view && view.matched.length ? (view.matched.length === 1 ? view.matched[0]! : `places matching "${place!.trim()}"`) : "";
-          const usable = !report.firstRun && (!view || view.matched.length > 0);
+          // A word that is not a kind is said first, whatever else the answer is (Sonnet review of a959e52).
+          const usable = !kindOf(kind) || (!report.firstRun && (!view || view.matched.length > 0));
           const kv = usable ? changesOfKind(view ? view.changes : report.changes, kind, placeLabel ? ` in ${placeLabel}` : "") : null;
           const gaps = view ? view.tail ?? "" : report.notCompared.length ? `Not compared (a change of this kind could be among them): ${report.notCompared.join("; ")}.` : "";
           const body = kv ? [kv.text, ...(kv.kind && gaps ? [gaps] : [])].join("\n") : `${view ? view.text : report.text}${report.firstRun ? "\nNothing to filter by kind yet." : ""}`;

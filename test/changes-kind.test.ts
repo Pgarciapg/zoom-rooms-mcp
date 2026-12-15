@@ -29,7 +29,9 @@ test("each change line gets its kind from its own words; whole-room changes are 
   assert.deepEqual(changeKinds(ch("Logitech Rally (Camera): Disconnected (was online).")), ["camera"]);
   assert.deepEqual(changeKinds(ch("Controller high CPU (92%) (was online).")), ["performance"]);
   assert.ok(changeKinds(ch("Rally Bar (Camera): firmware now 1.2 (was 1.1)."))!.includes("firmware"));
-  assert.deepEqual(changeKinds(ch("New issue: Something odd.")), ["other"]);
+  // No kind word: unknown, never "other" (Sonnet review of a959e52).
+  assert.equal(changeKinds(ch("New issue: Something odd.")), null);
+  assert.equal(changeKinds(ch("Rally Bar: Offline (was online).")), null);
   for (const t of ["Health worse: Critical (was Healthy).", "Renamed from \"X\".", "New room in the account (Available, Healthy).", "No longer in the account's room list (removed or renamed to a new id).", "Recovered: the room list showed a problem in each of the last 3 saved checks; it now shows none."])
     assert.equal(changeKinds(ch(t)), null, t);
   assert.equal(changeKinds(ch("Now a repeat problem: ...", { kind: "repeat" })), null);
@@ -72,4 +74,10 @@ test("after a save: a repeat problem line has no kind, so it stays shown and mar
   const again = await call(c, { kind: "camera" });
   assert.match(again.content[0].text, /^Filtered to camera changes: 0 changes of that kind, plus 1 change whose kind cannot be told \(shown, marked kind unknown\); 0 changes of other kinds left out\./);
   assert.match(again.content[0].text, /\[kind unknown\] Now a repeat problem/);
+});
+
+test("a word that is not a kind is said even when the place matches nothing", async () => {
+  const c = await connect();
+  const r = await call(c, { kind: "banana", place: "Annex 9" });
+  assert.match(r.content[0].text, /^"banana" is not a kind of problem\./);
 });

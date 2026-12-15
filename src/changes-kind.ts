@@ -1,6 +1,6 @@
 // what_changed by kind of problem (Muse assignment, 12/15): the same kind words as get_rooms_needing_attention. A change
 // is classed from its own line: online and offline lines are "offline", an opened or closed issue by the issue's words,
-// a device or firmware line by its device's name, type and words. A change about the whole room (health, a rename, a room
+// a device or firmware line by its device's name, type and words; a line naming no kind is unknown. A change about the whole room (health, a rename, a room
 // added or removed, a repeat problem, a recovery) has no kind that can be told: it is always shown, marked kind unknown,
 // never dropped. Changes of another known kind are left out and counted.
 import type { Change } from "./changes.ts";
@@ -12,8 +12,10 @@ export const changeKinds = (c: Change): Kind[] | null => {
   if (c.kind === "repeat" || /^(Now a repeat problem|Recovered:|Health |Renamed |New room |No longer in the account)/.test(t)) return null;
   if (/^(Went offline|Back online|Status now reads)/.test(t)) return ["offline"];
   const issue = /^(?:New issue|Issue closed): (.*)$/s.exec(t);
+  // A line that names no kind (a device called "Rally Bar", an alert with no kind word) could be any kind: unknown, so
+  // it is shown in every kind view, never filed as "other" and left out (Sonnet review of a959e52).
   const kinds = lineKinds(issue ? issue[1]! : t);
-  return kinds.length ? kinds : ["other"];
+  return kinds.length ? kinds : null;
 };
 
 export interface KindChanges {
