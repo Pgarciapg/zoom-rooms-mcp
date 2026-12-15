@@ -52,8 +52,8 @@ test("counts per place, worst place first, problem rooms named", async () => {
   );
   assert.match(a.summary, /^5 rooms in 2 places\. 1 place has a problem: Building 1, 2nd Floor\./);
   assert.match(a.summary, /2 in a meeting, 2 available, 1 offline/);
-  assert.match(a.summary, /- Building 1, 2nd Floor: 3 rooms: 1 in a meeting, 1 available, 1 offline\. Problems: Board \(offline, critical\), Room 212 \(warning\)\./);
-  assert.match(a.summary, /- Building 1, 1st Floor: 2 rooms: 1 in a meeting, 1 available\. No problems\./);
+  assert.match(a.summary, /- Building 1, 2nd Floor: 3 rooms, 2 need attention: 1 in a meeting, 1 available, 1 offline\. Problems: Board \(offline, critical\), Room 212 \(warning\)\./);
+  assert.match(a.summary, /- Building 1, 1st Floor: 2 rooms, none needs attention: 1 in a meeting, 1 available\. No problems\./);
   assert.deepEqual(a.couldNotCheck, []);
 });
 
@@ -158,7 +158,7 @@ test("served over MCP, read-only", async () => {
 test("a partial list never says \"No problems\" on a place line", async () => {
   const a = await locationSummary(fake([room("a", "Huddle A", "f1")], { more: true }));
   assert.doesNotMatch(a.summary, /No problems\./);
-  assert.match(a.summary, /- Building 1, 1st Floor: 1 room: 1 available\. No offline room and no Warning or Critical health found; not an all-clear\./);
+  assert.match(a.summary, /- Building 1, 1st Floor: 1 room, none needs attention: 1 available\. No offline room and no Warning or Critical health found; not an all-clear\./);
 });
 
 test("one room listed in two places is counted once and said", async () => {
@@ -389,4 +389,23 @@ test("place: an unnamed floor with a missing parent may be in the place", async 
 test("place: a filtered-out code is never said to be shown as its code", async () => {
   const a = await locationSummary(fake([room("a", "A", "f1"), room("z", "Z", "zz", "Offline")], { locations: CAMPUS }), { place: "Building 1" });
   assert.ok(!a.couldNotCheck.some((x) => /^Place names:/.test(x)), a.couldNotCheck.join(" | "));
+});
+
+test("each place's counts say how many need attention, and rooms with unknown status or health are never counted as fine (Muse assignment, 12/15)", async () => {
+  const a = await locationSummary(
+    fake([
+      room("a", "Huddle A", "f1", "Offline", "Critical"),
+      room("b", "Huddle B", "f1", "Available", null),
+      room("c", "Huddle C", "f1", "Weird", "Healthy"),
+      room("d", "Huddle D", "f1", "Available", "Unknown"),
+      room("e", "Room 1", "f2"),
+    ]),
+  );
+  const f1 = a.places.find((p) => p.code === "f1")!;
+  assert.equal(f1.needAttention, 1);
+  assert.equal(f1.notKnown, 3);
+  assert.match(a.summary, /\n- Building 1, 1st Floor: 4 rooms, 1 needs attention \(3 more with status or health unknown, not counted as fine\): /);
+  assert.match(a.summary, /\n- Building 1, 2nd Floor: 1 room, none needs attention: 1 available\. No problems\./);
+  // Place order unchanged: worst place first.
+  assert.deepEqual(a.places.map((p) => p.code), ["f1", "f2"]);
 });

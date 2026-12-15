@@ -71,6 +71,11 @@ export interface PlaceSummary {
   noHealth: number;
   /** Rooms with a health word other than Healthy, Warning or Critical, as "name: word". */
   otherHealth: string[];
+  /** Rooms that need attention here: offline, or Warning or Critical health (the problems list's length). */
+  needAttention: number;
+  /** Rooms here that are not problems but whose status or health Zoom did not give (or gave as another word): never
+   *  counted as fine (Muse assignment, 12/15). */
+  notKnown: number;
   /** Problem rooms, worst first: offline or Critical first, then Warning. */
   problems: { id: string; name: string; text: string; standing?: string; label?: string }[];
   /** Rooms free right now: Available, and Healthy or no health from Zoom (like find_free_room). */
@@ -238,6 +243,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       warning: n((r) => r.health === "warning"),
       noHealth: n((r) => r.health === "none"),
       otherHealth: list.filter((r) => r.health === "other").map((r) => `${r.name}: ${r.healthText}`),
+      needAttention: problems.length,
+      notKnown: n((r) => severity(r) === 0 && (r.status === "unknown" || r.health === "none" || r.health === "other")),
       problems,
       freeNow: 0,
       largestFree: null,
@@ -503,7 +510,11 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const probs = p.problems.length ? ` Problems: ${shown.join(", ")}${more}.` : gaps || placeGap || p.noHealth || p.unknownStatus || p.otherHealth.length || unsure.has(p.code) ? " No offline room and no Warning or Critical health found; not an all-clear." : " No problems.";
     // Each named problem room's standing on its own line under the place, so the place line reads as before (12/14).
     const standing = p.problems.slice(0, NAMED_PROBLEMS).filter((x) => x.standing).map((x) => `  - ${x.label ?? x.name}: ${x.standing}.`);
-    return [`- ${p.name}: ${plural(p.rooms, "room")}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...standing].join("\n");
+    // The place's counts first (Muse assignment, 12/15): how many need attention, and how many could not be fully read,
+    // which are never counted as fine.
+    const need = p.needAttention ? `${p.needAttention} ${p.needAttention === 1 ? "needs" : "need"} attention` : "none needs attention";
+    const notKnown = p.notKnown ? ` (${p.notKnown} more with status or health unknown, not counted as fine)` : "";
+    return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${notKnown}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...standing].join("\n");
   });
   const out = [head, "", ...lines];
   if (repeatNote && troubled.length) out.push("", repeatNote);

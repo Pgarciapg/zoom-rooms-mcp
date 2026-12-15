@@ -37,7 +37,7 @@ test("unreadable history claims no count and says why", async () => {
 test("a problem room with no Zoom id is never called a one-off", async () => {
   const a = await locationSummary(client([{ name: "Loose", status: "Offline", health: "Critical", location_id: "f2" }]), { history: checks([], [], []) });
   const l = line(a.summary, "Building 1, 2nd Floor");
-  assert.match(l, /^- Building 1, 2nd Floor: 1 room: 1 offline\. Problems: Loose/);
+  assert.match(l, /^- Building 1, 2nd Floor: 1 room, 1 needs attention: 1 offline\. Problems: Loose/);
   assert.doesNotMatch(l, /repeat problem|Repeat/);
   assert.equal(a.places.find((p) => p.code === "f2")!.repeatProblems, undefined);
 });

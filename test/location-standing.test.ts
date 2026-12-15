@@ -20,7 +20,7 @@ const fake = (rooms: any[], detail: Record<string, any>, devices: Record<string,
 test("a named problem room gets its kind of problem on its own line; the place line is unchanged", async () => {
   const c = fake([room("a"), room("b", "Offline", "Critical")], { a: { issues: [{ issue: "Microphone offline" }] }, b: { issues: [{ issue: "USB camera disconnected" }] } });
   const a = await locationSummary(c as any);
-  assert.match(a.summary, /\n- Building 1, 1st Floor: 2 rooms: .*Problems: Room b \(offline, critical\), Room a \(warning\)\.[^\n]*\n  - Room b: needs attention: offline, camera\.\n  - Room a: needs attention: audio\./);
+  assert.match(a.summary, /\n- Building 1, 1st Floor: 2 rooms, 2 need attention: .*Problems: Room b \(offline, critical\), Room a \(warning\)\.[^\n]*\n  - Room b: needs attention: offline, camera\.\n  - Room a: needs attention: audio\./);
   assert.equal(a.places[0]!.problems[0]!.standing, "needs attention: offline, camera");
 });
 
