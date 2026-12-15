@@ -76,6 +76,8 @@ export interface PlaceSummary {
   /** Rooms here that are not problems but whose status or health Zoom did not give (or gave as another word): never
    *  counted as fine (Muse assignment, 12/15). */
   notKnown: number;
+  /** Rooms here whose status Zoom did not give (12/15, for the problems-only view): never treated as fine. */
+  statusUnknown: string[];
   /** Problem rooms, worst first: offline or Critical first, then Warning. */
   problems: { id: string; name: string; text: string; standing?: string; label?: string }[];
   /** Rooms free right now: Available, and Healthy or no health from Zoom (like find_free_room). */
@@ -108,7 +110,7 @@ interface Room {
   healthText: string;
 }
 
-export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null; history?: CheckHistoryInput } = {}): Promise<LocationSummaryAnswer> => {
+export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null; history?: CheckHistoryInput; problemsOnly?: boolean } = {}): Promise<LocationSummaryAnswer> => {
   const couldNotCheck: string[] = [];
   let rows: Record<string, unknown>[];
   let partial = false;
@@ -245,6 +247,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       otherHealth: list.filter((r) => r.health === "other").map((r) => `${r.name}: ${r.healthText}`),
       needAttention: problems.length,
       notKnown: n((r) => severity(r) === 0 && (r.status === "unknown" || r.health === "none" || r.health === "other")),
+      statusUnknown: list.filter((r) => severity(r) === 0 && r.status === "unknown").map((r) => r.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       problems,
       freeNow: 0,
       largestFree: null,
@@ -324,7 +327,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   // The counts above never change (Sonnet review of ce78a11).
   {
     const severe = (x: { text: string }) => (/\(offline|, critical|\(critical/.test(x.text) ? 1 : 0);
-    const named = places.flatMap((p) => p.problems.slice(0, NAMED_PROBLEMS)).map((x, i) => ({ x, i })).sort((a, b) => severe(b.x) - severe(a.x) || a.i - b.i).map(({ x }) => x);
+    // The problems-only view (12/15) names every problem room, so each gets a standing, within the same lookup cap.
+    const named = places.flatMap((p) => p.problems.slice(0, opts.problemsOnly ? undefined : NAMED_PROBLEMS)).map((x, i) => ({ x, i })).sort((a, b) => severe(b.x) - severe(a.x) || a.i - b.i).map(({ x }) => x);
     const listStatus = new Map<string, string>();
     for (const r of rooms.values()) if (r.id && !listStatus.has(r.id)) listStatus.set(r.id, r.status === "offline" ? "Offline" : r.status === "in_meeting" ? "In Meeting" : r.status === "available" ? "Available" : "");
     const work = named.filter((x) => {
@@ -519,6 +523,29 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const notKnown = `${missing}${p.notKnown ? ` (${p.notKnown} more with status or health unknown, not counted as fine)` : ""}`;
     return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${notKnown}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...standing].join("\n");
   });
+  // Problems only (Muse assignment, 12/15): each place with a problem room or a room of unknown status lists them all,
+  // still grouped by place in the same order; a place where every read room is fine is one line, clear in what was read
+  // (with its caveat when health or the list was not all read); a room of unknown status is never fine.
+  if (opts.problemsOnly) {
+    const pLines = places.map((p) => {
+      const doubt = gaps || placeGap || treeGap || unsure.has(p.code);
+      if (!p.problems.length && !p.statusUnknown.length) {
+        const why = [p.noHealth && `Zoom gives no health for ${plural(p.noHealth, "room")}`, p.otherHealth.length && `other health from Zoom for ${p.otherHealth.length}`, doubt && "some rooms here may not have been read"].filter(Boolean).join("; ");
+        return `- ${p.name}: clear in what was read (${plural(p.rooms, "room")})${why ? `, but not an all-clear: ${why}` : ""}.`;
+      }
+      const need = p.needAttention ? `${p.needAttention} ${p.needAttention === 1 ? "needs" : "need"} attention` : "none needs attention";
+      const unk = p.statusUnknown.length ? `, ${plural(p.statusUnknown.length, "room")} with status unknown` : "";
+      const rows = [
+        ...p.problems.map((x) => `  - ${x.text}${x.standing ? `: ${x.standing}` : ""}.`),
+        ...p.statusUnknown.map((nm) => `  - ${nm}: status unknown, not counted as fine.`),
+      ];
+      return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${unk}${doubt ? " in what was read (some rooms here may be missing)" : ""}:`, ...rows].join("\n");
+    });
+    const outP = [head, "", ...pLines];
+    if (repeatNote && troubled.length) outP.push("", repeatNote);
+    if (couldNotCheck.length) outP.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));
+    return { summary: outP.join("\n"), view: "locations", places, couldNotCheck };
+  }
   const out = [head, "", ...lines];
   if (repeatNote && troubled.length) out.push("", repeatNote);
   if (couldNotCheck.length) out.push("", "Could not check:", ...couldNotCheck.map((c) => `- ${c}`));

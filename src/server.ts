@@ -461,12 +461,13 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       description: `How the rooms in each Zoom location (building, floor) are doing, in one answer: per place, how many rooms, how many are in a meeting, available, offline or of unknown status, which rooms have problems (offline, or Critical or Warning health), how many problem rooms are repeat problems (a problem in each of the last 3 checks what_changed saved), and the largest room free right now with its seats (from each free room's Zoom profile, up to 10 per place and 40 in all, worst place first; past that a place says its seats were not looked up; unknown seats are said as unknown, and a place with nothing free says none free), worst place first. Reads Zoom's room list, location names and free rooms' profiles, never devices. Rooms with no Zoom location are grouped apart. Pass place (a building, floor or campus by its Zoom location name or code) to see only the floors under it. It never says "no problems" while part of the list could not be read or Zoom gives no health for some rooms. Each named problem room also gets its standing on its own line: needs attention, with the kind of problem from its open issues and devices (camera, audio, offline, ...), or that its detail could not be read${note}.`,
       inputSchema: {
         place: z.string().min(1).max(200).optional().describe('Only this place and the floors under it, by its Zoom location name or code, like "Building 1"'),
+        problems_only: z.boolean().optional().describe("Only the rooms needing attention (and any whose status Zoom did not give), every one named, still grouped by place; a place where every room read is fine is one line, clear in what was read."),
       },
       annotations: READ_ONLY,
     },
-    inTime(budget, async ({ place }: { place?: string }, _late, startedAt) => {
+    inTime(budget, async ({ place, problems_only }: { place?: string; problems_only?: boolean }, _late, startedAt) => {
       try {
-        const result = await locationSummary(zoomFor(startedAt), { place, history: await savedHistory() });
+        const result = await locationSummary(zoomFor(startedAt), { place, history: await savedHistory(), problemsOnly: problems_only === true });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
