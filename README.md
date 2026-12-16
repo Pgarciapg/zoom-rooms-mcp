@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for **Zoom Rooms**. Ask Claude, Cursor, or any MCP client "which rooms have problems right now?" and get an answer from your Zoom account: room status, health, open issues and the devices in each room.
 
-- **Read-only toward Zoom.** Nothing changes in Zoom. Eight of the 9 tools are annotated `readOnlyHint: true`; `what_changed` is not, only because it writes its own snapshot file on this computer.
+- **Read-only toward Zoom.** Nothing changes in Zoom. Nine of the 10 tools are annotated `readOnlyHint: true`; `what_changed` is not, only because it writes its own snapshot file on this computer.
 - **Runs without an account.** `--demo` serves a fictional 32-room campus, so you can try it before you have credentials. With no credentials set it starts in demo mode on its own.
 - **Local and simple.** One stdio server you run yourself. No website, no hosted service, no sign-in.
 - **Per-account token cache.** Server-to-Server OAuth tokens are cached per account and client, never shared across credentials.
