@@ -496,6 +496,9 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
     const lead = (offline ? d.findings.find((f) => f.subject === "Room computer offline") ?? d.findings.find(isOffline) : undefined) ?? d.findings[0];
     return { id: d.room.id, name: d.room.name, level, findings: d.findings.length, top: lead?.subject ?? null, couldNotCheck: d.couldNotCheck.length, triage, firstCheck: lead?.check ?? null, where };
   });
+  // Which diagnoses could not be read, by the same triage the outcome line counts, taken before the rows are sorted, so
+  // the headline and the counts line never disagree (Muse assignment, 12/16).
+  const unreadDiagnoses = new Set(diagnoses.filter((_, i) => rows[i]!.triage === "unread"));
   // Triage order (Muse assignment, 12/9): offline first, then faults, then unread; ties keep the order above (offline
   // room computers first). Array sort is stable.
   const TRIAGE_RANK = { offline: 0, faulted: 1, unread: 2 } as const;
@@ -563,13 +566,14 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   });
 
   // Rooms the patterns did not see: past the limit, or not read at all.
-  const unread = rows.filter((r) => r.level === "could_not_check").length;
+  const unread = unreadDiagnoses.size;
   const unseen = notDiagnosed.length + unread;
   const caveat = unseen ? ` ${plural(unseen, "problem room")} could not be included (${[notDiagnosed.length ? `${notDiagnosed.length} past the limit` : "", unread ? `${unread} could not be read` : ""].filter(Boolean).join(", ")}), so a shared cause involving ${unseen === 1 ? "it" : "them"} would not show here.` : "";
 
   // Problem rooms read but whose devices could not be (Codex review, 11/24): a shared device cause could hide there, so
   // the summary never calls each problem local without saying so.
-  const partly = diagnoses.filter((d) => d.room && d.couldNotCheck.some((c) => /^Devices:/.test(c))).length;
+  // A room that could not be read is already named in the caveat, so it is not counted here again (Muse assignment, 12/16).
+  const partly = diagnoses.filter((d) => d.room && !unreadDiagnoses.has(d) && d.couldNotCheck.some((c) => /^Devices:/.test(c))).length;
   // One neutral sentence, true whatever causes were found: classifying causes as device or not kept misreading edge
   // cases (Codex and Sonnet, 11/27 to 11/30).
   const partlyNote = partly ? ` ${partly === 1 ? "1 problem room's devices" : `${partly} problem rooms' devices`} could not be read, so shared device causes here may leave out ${partly === 1 ? "that room" : "those rooms"} or be missed entirely.` : "";
