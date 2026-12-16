@@ -499,6 +499,12 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   // Which diagnoses could not be read, by the same triage the outcome line counts, taken before the rows are sorted, so
   // the headline and the counts line never disagree (Muse assignment, 12/16).
   const unreadDiagnoses = new Set(diagnoses.filter((_, i) => rows[i]!.triage === "unread"));
+  // Of those, a room whose device list was read still feeds the shared-cause patterns (its devices' models and firmware),
+  // so it is partly included, never said to be left out (Codex review of 8d3a4d9, Muse assignment 12/16).
+  // Only a room whose details failed: one unread for another reason (alerts, say) had its details read, so the sentence
+  // "its details could not be read" would be false there (Sonnet review).
+  const devicesRead = (d: RoomDiagnosis) => !!d.room && d.couldNotCheck.some((c) => /^Room details:/.test(c)) && !d.couldNotCheck.some((c) => /^Devices:/.test(c));
+  const partlyIncluded = [...unreadDiagnoses].filter(devicesRead).length;
   // Triage order (Muse assignment, 12/9): offline first, then faults, then unread; ties keep the order above (offline
   // room computers first). Array sort is stable.
   const TRIAGE_RANK = { offline: 0, faulted: 1, unread: 2 } as const;
@@ -566,9 +572,10 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   });
 
   // Rooms the patterns did not see: past the limit, or not read at all.
-  const unread = unreadDiagnoses.size;
+  const unread = unreadDiagnoses.size - partlyIncluded;
   const unseen = notDiagnosed.length + unread;
   const caveat = unseen ? ` ${plural(unseen, "problem room")} could not be included (${[notDiagnosed.length ? `${notDiagnosed.length} past the limit` : "", unread ? `${unread} could not be read` : ""].filter(Boolean).join(", ")}), so a shared cause involving ${unseen === 1 ? "it" : "them"} would not show here.` : "";
+  const partlyIncludedNote = partlyIncluded ? ` ${partlyIncluded === 1 ? "1 problem room was" : `${partlyIncluded} problem rooms were`} partly included: ${partlyIncluded === 1 ? "its" : "their"} details could not be read, but ${partlyIncluded === 1 ? "its" : "their"} devices were.` : "";
 
   // Problem rooms read but whose devices could not be (Codex review, 11/24): a shared device cause could hide there, so
   // the summary never calls each problem local without saying so.
@@ -593,7 +600,7 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
   else if (problems.length === 0) lines.push("No room reports a problem, but not everything could be read, so this is not an all-clear.");
   else {
     const head = `${problems.length} of ${plural(rooms.length, "room")} ${problems.length === 1 ? "needs" : "need"} attention.`;
-    const among = unseen ? `among the ${plural(diagnoses.length - unread, "room")} diagnosed` : "across the rooms";
+    const among = unseen || partlyIncluded ? `among the ${plural(diagnoses.length - unread, "room")} diagnosed` : "across the rooms";
     lines.push(
       `${head} ${
         patterns.length
@@ -602,10 +609,10 @@ export const diagnoseRooms = async (client: ZoomRoomsClient, now = Date.now(), l
           // Rooms with no health that went unread (past the limit or a failed probe) could share it too (Codex, 0ce4755).
           // Anything not read (a list entry, a page, a room's health, alerts, details) could hide a shared cause, so
           // "looks local" is said only when everything was read (Codex review of b47518f).
-          : partly || placelessNote || unseen || unprobed > 0 || probeFailed.length > 0 || listPartial || couldNotCheck.length > 0
+          : partly || partlyIncluded || placelessNote || unseen || unprobed > 0 || probeFailed.length > 0 || listPartial || couldNotCheck.length > 0
             ? `No shared cause found ${among} in what could be read, so work down the list.`
             : `No shared cause ${among}: each problem looks local, so work down the list.`
-      }${caveat}${partlyNote}${placelessNote}`,
+      }${caveat}${partlyIncludedNote}${partlyNote}${placelessNote}`,
     );
     // The outcome counts (Muse assignment, 12/15), in the words the per-room list uses: a room that could not be read
     // (its whole diagnosis, or all but the room list's health word) is counted apart, never as critical, warning or fine.
