@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report"] as const;
 
 const MAX_ROOM = 200;
 
@@ -102,6 +102,34 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
         ].join("\n") + demoLine,
       );
     },
+  );
+
+  // Manager status report (Muse confirmed, 12/21): a short plain-language update for a boss or facilities. Reads only
+  // (rooms_by_location, diagnose_rooms); never what_changed, so no saved starting point moves. Repeat problems only as
+  // the tools give them: no per-room history is built here (that is the parked track-record item).
+  server.registerPrompt(
+    "manager_status_report",
+    {
+      title: "Manager status report",
+      description: `A short, plain-language update on the Zoom Rooms for a manager or facilities: how each building and floor is doing, shared causes, repeat problems and the top things being fixed. Drafts text only and sends nothing; moves no saved starting point${note}.`,
+    },
+    () =>
+      user(
+        [
+          "Write a short status update on our Zoom Rooms for my manager or the facilities team, who are not AV specialists.",
+          "First call rooms_by_location, then call diagnose_rooms. Write the update only after both have returned. Do not call what_changed.",
+          "Use plain words: no device model names, firmware numbers, room ids or error codes. Say \"a camera\", \"the room computer\", \"the network on that floor\". Room and place names are fine.",
+          "Write it under these headings, in this order:",
+          "Overall: one or two sentences: how many rooms there are and how many need attention, using the tools' own counts, never a count of your own. If either tool says the room list could not be read, say the rooms were not checked and give no count. If either says part of the list was not read, say the counts cover only the rooms read.",
+          "By building: from rooms_by_location, one line per building or floor that has a problem room, naming the rooms in plain words. Then one line saying how many other places report no problem, as rooms_by_location gives them.",
+          `Shared causes: from diagnose_rooms' "Shared causes, worst first:" section, each cause in plain words. If it says "No shared cause", say each problem looks like a one-off.`,
+          `Repeat problems: what diagnose_rooms' "Repeat problems:" line says, in plain words. If it says repeat problems were not checked ("Repeat problems: not checked"), say there is not yet enough saved history to tell. Do not build a history of your own from these readings.`,
+          "Being fixed first: the 3 most urgent problem rooms from diagnose_rooms, worst first, each with what is being done in one plain sentence (from its \"check first\"). Fewer if fewer need attention.",
+          `Not checked: everything either tool lists under "Could not check:", in plain words. If there is nothing, leave this heading out.`,
+          "Keep it under 200 words. Do not send, post or email it: show me the text only.",
+          honest,
+        ].join("\n") + demoLine,
+      ),
   );
 
   server.registerPrompt(

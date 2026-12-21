@@ -85,7 +85,7 @@ Each result has the raw JSON as text plus `structuredContent: { source: "zoom" |
 
 ## Ready-made prompts
 
-Four prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.
+Five prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.
 
 | Prompt | What it asks |
 | --- | --- |
@@ -93,6 +93,7 @@ Four prompts show up in the client's prompt menu (in Claude, the + menu or `/`).
 | `room_ready_check` | `room` (name or id) and optional `attendees`: is that room ready: online, healthy, free now, no open issues or offline devices and, with `attendees`, enough seats. If not, the best free room near it that fits (no seats in Zoom means capacity not compared). A name that matches no room or several rooms makes Claude ask which. Says the room calendar was not checked |
 | `shift_handoff` | End of a shift: a short note for the next person: rooms still needing attention worst first (repeat problems marked), what changed since the last saved check, what could not be checked, and the first thing to do. Compares with `save` false, so it does not move the `what_changed` starting point: the next check that saves still compares with it. It compares two moments, so a room that went down and came back in between is not seen |
 | `support_ticket_draft` | `room` (name or id): a ready-to-paste ticket for a helpdesk or hardware vendor about one problem room: subject, room and place, what is wrong, each failing device with its firmware as Zoom lists it (never a guessed model), whether other rooms have the same problem now, the suggested checks (as to try, not done), and what could not be read. A healthy room gets no ticket. Drafts text only; sends or files nothing |
+| `manager_status_report` | A short, plain-language update for a manager or facilities (no device models, firmware or ids): rooms needing attention by building and floor, shared causes, repeat problems as the saved checks support them, the top 3 things being fixed, and what could not be checked. Reads only: never runs `what_changed`, so no saved starting point moves. Drafts text only; sends nothing |
 
 ## Development
 
