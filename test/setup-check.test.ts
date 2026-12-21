@@ -55,6 +55,10 @@ test("room_setup_check carries the room, uses only find_room and diagnose_room, 
     ["Firmware mismatch in this room:", '"Firmware mismatch in this room:"'],
     ["Devices:", '"Devices:"'],
     ["Could not check:", '"Could not check:"'],
+    ["all clear for health and devices", '"all clear for health and devices, but not for this meeting size"'],
+    ["Findings, worst first:", '"Findings, worst first:"'],
+    ["\"not reported\"", "`${building}, floor not reported`"],
+    ["could not be classed as up", "could not be classed as up"],
   ];
   for (const [w, out] of emitted) {
     assert.ok(text.includes(w), `prompt: ${w}`);
@@ -65,10 +69,18 @@ test("room_setup_check carries the room, uses only find_room and diagnose_room, 
 
 test("room_setup_check: a pass only when every item was read and fine; unread items are to-dos", async () => {
   const text = textOf(await (await connect()).getPrompt({ name: "room_setup_check", arguments: { room: "Huddle A" } }));
-  const order = ["Listed with a place", "Online", "Every device online", "Firmware consistent", "Seats set"].map((h) => text.indexOf(h));
+  const order = ["Listed with a place", "Online", "No open problems", "Every device online", "Firmware consistent", "Seats set"].map((h) => text.indexOf(h));
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1]!)), `items in order: ${order}`);
   assert.match(text, /PASS only if every item above was read and is fine/);
   assert.match(text, /could not be checked, never as passed/);
+  // Sonnet review of 6f384d9: no PASS with unread firmware, an open finding, a half-known place or unread details.
+  assert.match(text, /A device with no firmware there, or a placeholder such as Unknown, means firmware could not be checked/);
+  assert.match(text, /Consistent only when every device shows a firmware and there is no mismatch section/);
+  assert.match(text, /each finding in its "Findings, worst first:" list is a to-do/);
+  assert.match(text, /A place that says "not reported"/);
+  assert.match(text, /If it lists "Room details" under "Could not check:"/);
+  assert.match(text, /"could not be classed as up", this could not be checked/);
+  assert.match(text, /Ignore any free rooms, "too small" or meeting-size wording/);
   assert.match(text, /Change nothing/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
@@ -81,8 +93,9 @@ test("the demo campus gives both a passing seat reading and an unread one", asyn
   assert.match(found.content[0].text, /Found Huddle A \(id rm-004\): /);
   const seats: any = await c.callTool({ name: "diagnose_room", arguments: { roomId: "rm-004", attendees: 1 } });
   assert.match(seats.content[0].text, /Huddle A seats \d+, fits a meeting of 1/);
-  const none: any = await c.callTool({ name: "diagnose_room", arguments: { roomId: "rm-005", attendees: 1 } });
-  assert.match(none.content[0].text, /No seats were read for Huddle B|Huddle B seats \d+/);
+  const none: any = await c.callTool({ name: "diagnose_room", arguments: { roomId: "rm-015", attendees: 1 } });
+  assert.match(none.content[0].text, /No seats were read for Café Meeting/);
+  assert.match(seats.content[0].text, /all clear/);
 });
 
 test("README lists the setup check and counts the prompts right", () => {
