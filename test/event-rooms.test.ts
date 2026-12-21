@@ -1,0 +1,93 @@
+// Event rooms check prompt (Claude pick, Muse confirmed 12/21): several named rooms for an all-hands or training day,
+// each marked ready, not ready (with the reason and a free room nearby) or could not be checked, in one table. Ready
+// only when fully read and fine; anything unread is could not be checked, never ready. Reads only.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { DemoZoomRoomsClient } from "../src/client.ts";
+import { createServer, TOOL_NAMES } from "../src/server.ts";
+import { PROMPT_NAMES } from "../src/prompts.ts";
+
+const connect = async (source: "demo" | "zoom" = "demo") => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source });
+  const c = new Client({ name: "t", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  return c;
+};
+const textOf = (r: { messages: { role: string; content: any }[] }) => {
+  assert.equal(r.messages.length, 1);
+  assert.equal(r.messages[0]!.role, "user");
+  return r.messages[0]!.content.text as string;
+};
+const namedTools = (text: string) => [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((m) => m[0]);
+const toolSource = () =>
+  ["diagnose.ts", "find-room.ts", "free-room.ts"]
+    .map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"))
+    .join("\n")
+    .split("\n")
+    .filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l))
+    .map((l) => l.replace(/\/\/.*$/, "").replace(/\/\*.*?\*\//g, ""))
+    .join("\n");
+
+test("event_rooms_check is listed with one required rooms argument, demo disclosed only in demo", async () => {
+  assert.ok((PROMPT_NAMES as readonly string[]).includes("event_rooms_check"));
+  const p = (await (await connect()).listPrompts()).prompts.find((x) => x.name === "event_rooms_check");
+  assert.ok(p, "listed");
+  assert.equal(p!.title, "Event rooms check");
+  assert.deepEqual(p!.arguments?.map((a) => [a.name, a.required ?? false]), [["rooms", true]]);
+  assert.match(p!.description ?? "", /demo data/);
+  const real = (await (await connect("zoom")).listPrompts()).prompts.find((x) => x.name === "event_rooms_check");
+  assert.doesNotMatch(real!.description ?? "", /demo/);
+});
+
+test("event_rooms_check lists each named room once, quoted, and caps the list", async () => {
+  const c = await connect("zoom");
+  const text = textOf(await c.getPrompt({ name: "event_rooms_check", arguments: { rooms: ' Huddle A ,Conference 4B,, huddle a, Room "212" ' } }));
+  assert.match(text, /these 3 rooms is ready: "Huddle A", "Conference 4B", "Room \\"212\\""/, "blanks and repeats (any case) dropped");
+  await assert.rejects(c.getPrompt({ name: "event_rooms_check", arguments: { rooms: Array.from({ length: 11 }, (_, i) => `Room ${i}`).join(",") } }));
+  await assert.rejects(c.getPrompt({ name: "event_rooms_check", arguments: { rooms: " , ," } }));
+  await assert.rejects(c.getPrompt({ name: "event_rooms_check", arguments: { rooms: "x".repeat(101) } }));
+});
+
+test("event_rooms_check uses only find_room, diagnose_room and find_free_room, quoting their words", async () => {
+  const text = textOf(await (await connect("zoom")).getPrompt({ name: "event_rooms_check", arguments: { rooms: "Huddle A, Conference 4B" } }));
+  assert.deepEqual([...new Set(namedTools(text))].sort(), ["diagnose_room", "find_free_room", "find_room"]);
+  const src = toolSource();
+  const emitted: [string, string][] = [
+    ["Found", "const intro = `Found ${pick.name}"],
+    ["all clear", ': "all clear"}'],
+    ["Findings, worst first:", '"Findings, worst first:"'],
+    ["Could not check:", '"Could not check:"'],
+    ["(Zoom room ", "(Zoom room ${"],
+  ];
+  for (const [w, out] of emitted) {
+    assert.ok(text.includes(w), `prompt: ${w}`);
+    assert.ok(src.includes(out), `tool output: ${out}`);
+  }
+  assert.doesNotMatch(text, /demo/i);
+});
+
+test("event_rooms_check: ready only when fully read and fine, one table, nothing booked", async () => {
+  const text = textOf(await (await connect()).getPrompt({ name: "event_rooms_check", arguments: { rooms: "Huddle A, Conference 4B" } }));
+  assert.match(text, /Ready only if its first line says "all clear" and nothing is listed under "Could not check:"/);
+  assert.match(text, /never as ready/);
+  assert.match(text, /\| Room \| Result \| Why \| Free room nearby \|/);
+  assert.match(text, /in a meeting right now does not make it not ready/);
+  assert.match(text, /Book nothing/);
+  assert.match(text, /calendar/);
+  assert.match(text, /Never say all clear/);
+  assert.match(text, /demo mode/);
+});
+
+test("README lists the event check and counts the prompts right", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const section = readme.slice(readme.indexOf("## Ready-made prompts"), readme.indexOf("## Development"));
+  const rows = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
+  assert.deepEqual(rows.sort(), [...PROMPT_NAMES].sort());
+  assert.ok(rows.includes("event_rooms_check"));
+  const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
+  assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
+});

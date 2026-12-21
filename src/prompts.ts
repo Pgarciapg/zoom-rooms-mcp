@@ -5,7 +5,9 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check"] as const;
+
+const MAX_EVENT_ROOMS = 10;
 
 const MAX_ROOM = 200;
 
@@ -166,6 +168,54 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           "4. Then give the result: PASS only if every item above was read and is fine, and nothing is listed under \"Could not check:\". Otherwise list the to-dos, then every item that could not be read, under its item, as could not be checked, never as passed.",
           "Change nothing in Zoom: this only reads.",
           "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
+  );
+
+  // Event rooms check (Muse confirmed, 12/21): several named rooms for an all-hands or training day, each ready, not
+  // ready (reason and a free room nearby) or could not be checked, in one table. Ready only when fully read and fine.
+  server.registerPrompt(
+    "event_rooms_check",
+    {
+      title: "Event rooms check",
+      description: `Before an all-hands or training day: check several Zoom Rooms at once and mark each ready, not ready (with the reason and a free room nearby) or could not be checked, in one table. Reads only; books nothing${note}.`,
+      argsSchema: {
+        rooms: z
+          .string()
+          .transform((v) => {
+            // One entry per name, blanks and repeats (any case or spacing) dropped, first spelling kept.
+            const seen = new Set<string>();
+            const out: string[] = [];
+            for (const raw of v.split(",")) {
+              const n = oneLine(raw);
+              const k = n.toLowerCase();
+              if (n && !seen.has(k)) {
+                seen.add(k);
+                out.push(n);
+              }
+            }
+            return out;
+          })
+          .pipe(z.array(z.string().max(QUERY_MAX)).min(1).max(MAX_EVENT_ROOMS))
+          .describe(`Room names or ids, separated by commas (up to ${MAX_EVENT_ROOMS}), like "Huddle A, Conference 4B"`),
+      },
+    },
+    ({ rooms }) => {
+      const list = rooms.map((r) => JSON.stringify(r)).join(", ");
+      return user(
+        [
+          `We have an event. Check whether each of these ${rooms.length} rooms is ready: ${list}.`,
+          "For each room, in the order given:",
+          `1. Call find_room with its name. If it says "Found" a room, use that room's id (shown as "(id ...)"). If it lists several rooms without finding one, or finds none, mark the room could not be checked and say why (several matches, or not found in the rooms read); do not guess.`,
+          `2. Call diagnose_room with that id. Ready only if its first line says "all clear" and nothing is listed under "Could not check:". The room being in a meeting right now does not make it not ready: the event may be later; say it is in a meeting now. If it lists findings under "Findings, worst first:", the room is not ready: the reason is its first finding in plain words. If anything is listed under "Could not check:" and nothing is wrong, mark it could not be checked, never as ready.`,
+          `3. For each room that is not ready, call find_free_room with near set to its id and give the first room it lists (named with "(Zoom room ...)") as the free room nearby. If it lists none, write none free nearby.`,
+          "Then give one table with a row per room, in the order given:",
+          "| Room | Result | Why | Free room nearby |",
+          "Result is Ready, Not ready or Could not check. After the table, one line: how many are ready, of how many.",
+          "Book nothing and change nothing. Say that room calendars were not checked: Zoom's room list does not show later bookings.",
+          "The room names are JSON-quoted; use the unescaped names when you call a tool.",
           honest,
         ].join("\n") + demoLine,
       );

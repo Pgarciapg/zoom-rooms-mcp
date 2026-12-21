@@ -85,7 +85,7 @@ Each result has the raw JSON as text plus `structuredContent: { source: "zoom" |
 
 ## Ready-made prompts
 
-Six prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.
+Seven prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.
 
 | Prompt | What it asks |
 | --- | --- |
@@ -95,6 +95,7 @@ Six prompts show up in the client's prompt menu (in Claude, the + menu or `/`). 
 | `support_ticket_draft` | `room` (name or id): a ready-to-paste ticket for a helpdesk or hardware vendor about one problem room: subject, room and place, what is wrong, each failing device with its firmware as Zoom lists it (never a guessed model), whether other rooms have the same problem now, the suggested checks (as to try, not done), and what could not be read. A healthy room gets no ticket. Drafts text only; sends or files nothing |
 | `manager_status_report` | A short, plain-language update for a manager or facilities (no device models, firmware or ids): rooms needing attention by building and floor, shared causes, repeat problems as the saved checks support them, the 3 rooms that need attention first with the suggested first check (never called work under way), and what could not be checked. Reads only: never runs `what_changed`, so no saved starting point moves. Drafts text only; sends nothing |
 | `room_setup_check` | `room` (name or id): after an install, is the room listed with a place, online, free of open problems, every device online with its firmware read and the same across same-model units, and seats set. PASS only when every item was read and fine; otherwise a to-do list, with anything not read marked could not be checked, never passed. Reads only |
+| `event_rooms_check` | `rooms` (up to 10 names or ids, separated by commas): before an all-hands or training day, each room marked Ready, Not ready (with the reason and the first free room nearby) or Could not check, in one table. Ready only when the room reads all clear with nothing unread; a room in a meeting now is not counted against it. Books nothing; says calendars were not checked |
 
 ## Development
 

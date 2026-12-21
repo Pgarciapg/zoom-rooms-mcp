@@ -125,6 +125,6 @@ test("README lists every ready-made prompt and counts them right", () => {
   const section = readme.slice(readme.indexOf("## Ready-made prompts"), readme.indexOf("## Development"));
   const rows = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
   assert.deepEqual(rows.sort(), [...PROMPT_NAMES].sort());
-  const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven"];
+  const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
   assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
 });
