@@ -59,6 +59,7 @@ test("support_ticket_draft carries the room, names only real tools, and quotes t
     [", firmware ", "`, firmware ${"],
     ["Same problem elsewhere", "`Same problem elsewhere: ${"],
     ["Could not check:", '"Could not check:"'],
+    ["Online, Connected, Available or In use", "const OK_DEVICE = /^(online|connected|available|in ?use)$/i;"],
     ["Firmware mismatch in this room:", '"Firmware mismatch in this room:"'],
     ["\"Check:\" lines", "`   Check: ${"],
   ];
@@ -83,6 +84,11 @@ test("support_ticket_draft: ticket parts in order, no guessed model or firmware,
   assert.match(text, /a placeholder such as Unknown or N\/A, write firmware not listed/);
   assert.match(text, /no status or an unknown status counts as not online/);
   assert.match(text, /"Firmware mismatch in this room:" section/);
+  // Codex review of 7e5523f: the working statuses match diagnose_room's, the status source is never overclaimed, the
+  // place note is not dropped.
+  assert.match(text, /\(Online, Connected, Available or In use\)/);
+  assert.doesNotMatch(text, /room list and device list at the time/);
+  assert.match(text, /note it gives at the end about place names/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
 });
