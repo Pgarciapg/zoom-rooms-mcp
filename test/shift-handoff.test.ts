@@ -54,10 +54,26 @@ test("shift_handoff: still open first, then changes, then what was not read, the
   // The tools' own words, so the model can find them in the tool output.
   // Each quoted phrase must be in the prompt and in the tools' own source text, so a reworded tool fails this test.
   const src = ["attention.ts", "changes.ts"].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")).join("\n");
-  for (const w of ["Now a repeat problem", "Problem streak", "Recovered", "Back online", "not read in detail", "Could not read the room list", "more pages of rooms than were read"]) {
+  // The tool side is matched as it is emitted (the start of an output string), never a code comment.
+  const emitted: [string, string][] = [
+    ["Now a repeat problem", "`Now a repeat problem:"],
+    ["Problem streak", "`   Problem streak:"],
+    ["Recovered", "`Recovered: the room list"],
+    ["Back online", "`Back online (now"],
+    ["not read in detail", "} not read in detail: ${"],
+    ["Could not read the room list", "`Could not read the room list: ${"],
+    ["more pages of rooms than were read", "\"Room list: Zoom has more pages of rooms than were read.\""],
+  ];
+  for (const [w, out] of emitted) {
     assert.ok(text.includes(w), `prompt: ${w}`);
-    assert.ok(src.includes(w), `tool output: ${w}`);
+    assert.ok(src.includes(out), `tool output: ${out}`);
   }
+  // Codex review of c999aaa: no promise to cover the whole shift, no open-and-fixed room, back online is not fixed.
+  assert.doesNotMatch(text, /covers this whole shift/);
+  assert.match(text, /compares two moments/);
+  assert.match(text, /so it is not given as both open and fixed/);
+  assert.match(text, /back online but not fixed/);
+  assert.match(text, /unless a check in between saves one/);
   const open = text.indexOf("Still open");
   const changed = text.indexOf("Changed since");
   const notRead = text.indexOf("Not checked");
