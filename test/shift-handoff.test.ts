@@ -53,7 +53,14 @@ test("shift_handoff: still open first, then changes, then what was not read, the
   const text = textOf(await (await connect("zoom")).getPrompt({ name: "shift_handoff" }));
   // The tools' own words, so the model can find them in the tool output.
   // Each quoted phrase must be in the prompt and in the tools' own source text, so a reworded tool fails this test.
-  const src = ["attention.ts", "changes.ts"].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")).join("\n");
+  // Comment lines are dropped, so a phrase kept only in a comment never counts as tool output (Codex review of 3855ec5).
+  const src = ["attention.ts", "changes.ts"]
+    .map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"))
+    .join("\n")
+    .split("\n")
+    .filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l))
+    .map((l) => l.replace(/\/\/.*$/, ""))
+    .join("\n");
   // The tool side is matched as it is emitted (the start of an output string), never a code comment.
   const emitted: [string, string][] = [
     ["Now a repeat problem", "`Now a repeat problem:"],
@@ -71,8 +78,10 @@ test("shift_handoff: still open first, then changes, then what was not read, the
   // Codex review of c999aaa: no promise to cover the whole shift, no open-and-fixed room, back online is not fixed.
   assert.doesNotMatch(text, /covers this whole shift/);
   assert.match(text, /compares two moments/);
-  assert.match(text, /so it is not given as both open and fixed/);
-  assert.match(text, /back online but not fixed/);
+  assert.match(text, /mark it "recovered at the second read" \(what_changed's later reading wins\)/);
+  assert.match(text, /the not-fixed rule below does not apply to it/);
+  assert.match(text, /say which came back \(the room computer, or the named device\) and that the room is not fixed/);
+  assert.match(text, /said as what get_rooms_needing_attention read at the start of this handoff/);
   // Sonnet review of f0fe67f: "Back online" follows one rule only (not called back up and fine in step 1).
   assert.doesNotMatch(text, /"Back online" or "Recovered", keep the room here/);
   assert.match(text, /"Back online", keep the room here and follow the "Back online" rule/);
@@ -112,6 +121,7 @@ test("what_changed with save false leaves the starting point for the next check"
 
 test("README lists every ready-made prompt and counts them right", () => {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.doesNotMatch(readme, /covers the whole day/);
   const section = readme.slice(readme.indexOf("## Ready-made prompts"), readme.indexOf("## Development"));
   const rows = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
   assert.deepEqual(rows.sort(), [...PROMPT_NAMES].sort());

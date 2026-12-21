@@ -91,7 +91,7 @@ Three prompts show up in the client's prompt menu (in Claude, the + menu or `/`)
 | --- | --- |
 | `morning_room_check` | Rooms needing attention worst first, then every change since the last check (this moves the `what_changed` starting point), then the one thing to do first |
 | `room_ready_check` | `room` (name or id) and optional `attendees`: is that room ready: online, healthy, free now, no open issues or offline devices and, with `attendees`, enough seats. If not, the best free room near it that fits (no seats in Zoom means capacity not compared). A name that matches no room or several rooms makes Claude ask which. Says the room calendar was not checked |
-| `shift_handoff` | End of a shift: a short note for the next person: rooms still needing attention worst first (repeat problems marked), what changed since the last saved check, what could not be checked, and the first thing to do. Compares with `save` false, so it does not move the `what_changed` starting point and the next morning check still covers the whole day |
+| `shift_handoff` | End of a shift: a short note for the next person: rooms still needing attention worst first (repeat problems marked), what changed since the last saved check, what could not be checked, and the first thing to do. Compares with `save` false, so it does not move the `what_changed` starting point: the next check that saves still compares with it. It compares two moments, so a room that went down and came back in between is not seen |
 
 ## Development
 
