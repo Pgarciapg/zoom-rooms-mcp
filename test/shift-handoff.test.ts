@@ -39,7 +39,7 @@ test("shift_handoff is listed with a title and no arguments, demo disclosed only
 
 test("shift_handoff names only real tools and compares without moving the starting point", async () => {
   const text = textOf(await (await connect()).getPrompt({ name: "shift_handoff" }));
-  const tools = namedTools(text).filter((t) => t !== "save_false");
+  const tools = namedTools(text);
   assert.ok(tools.includes("get_rooms_needing_attention"));
   assert.ok(tools.includes("what_changed"));
   for (const t of tools) assert.ok((TOOL_NAMES as readonly string[]).includes(t), `unknown tool ${t}`);
@@ -52,7 +52,12 @@ test("shift_handoff names only real tools and compares without moving the starti
 test("shift_handoff: still open first, then changes, then what was not read, then one first step", async () => {
   const text = textOf(await (await connect("zoom")).getPrompt({ name: "shift_handoff" }));
   // The tools' own words, so the model can find them in the tool output.
-  for (const w of ["Now a repeat problem", "Problem streak", "Recovered"]) assert.ok(text.includes(w), w);
+  // Each quoted phrase must be in the prompt and in the tools' own source text, so a reworded tool fails this test.
+  const src = ["attention.ts", "changes.ts"].map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8")).join("\n");
+  for (const w of ["Now a repeat problem", "Problem streak", "Recovered", "Back online", "not read in detail", "Could not read the room list", "more pages of rooms than were read"]) {
+    assert.ok(text.includes(w), `prompt: ${w}`);
+    assert.ok(src.includes(w), `tool output: ${w}`);
+  }
   const open = text.indexOf("Still open");
   const changed = text.indexOf("Changed since");
   const notRead = text.indexOf("Not checked");
@@ -60,7 +65,8 @@ test("shift_handoff: still open first, then changes, then what was not read, the
   assert.ok(open > 0 && open < changed && changed < notRead && notRead < first, "sections in order");
   // Counts and honesty, as in the morning check.
   assert.match(text, /own count of rooms that need attention, never a count of your own/);
-  assert.match(text, /room list could not be read, say the account was not checked/);
+  assert.match(text, /or the tool failed, say the open rooms were not checked/);
+  assert.match(text, /no starting point was saved/);
   assert.match(text, /first check, there is nothing to compare yet/);
   assert.match(text, /Never say all clear/);
   assert.doesNotMatch(text, /demo/i);
