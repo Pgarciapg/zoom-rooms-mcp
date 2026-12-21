@@ -74,7 +74,8 @@ test("event_rooms_check uses only find_room, diagnose_room and find_free_room, q
 
 test("event_rooms_check: ready only when fully read and fine, one table, nothing booked", async () => {
   const text = textOf(await (await connect()).getPrompt({ name: "event_rooms_check", arguments: { rooms: "Huddle A, Conference 4B" } }));
-  assert.match(text, /Ready only if its first line says "<room>: all clear" \(not "This is not an all-clear"\) and nothing is listed under "Could not check:"/);
+  assert.match(text, /Ready only if its first line is the room's name \(with its place in brackets, when Zoom gives one\) followed by ": all clear" \(not "This is not an all-clear"\) and nothing is listed under "Could not check:"/);
+  assert.doesNotMatch(text, /"<room>: all clear"/);
   // Sonnet review of b75ee1f: a found room on a partial list may be the wrong one; "none free nearby" only on a clean
   // answer; a flagged free room keeps its note; one room named twice is checked once.
   assert.match(text, /"was not read in full" \(another room could match\)/);
