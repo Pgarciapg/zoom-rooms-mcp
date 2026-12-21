@@ -58,8 +58,10 @@ test("manager_status_report uses only real read tools, never what_changed, and q
     ["Repeat problems:", "`Repeat problems: ${plural(flagged"],
     ["Repeat problems: not", "`Repeat problems: not checked; ${"],
     ["Shared causes, worst first:", '"Shared causes, worst first:"'],
-    ["No shared cause", "`No shared cause ${among}:"],
     ["Could not check:", '"Could not check:"'],
+    ["each problem looks local", ": each problem looks local, so work down the list.`"],
+    ["in what could be read", "in what could be read, so work down the list.`"],
+    ["check first", "; check first: "],
   ];
   for (const [w, out] of emitted) {
     assert.ok(text.includes(w), `prompt: ${w}`);
@@ -70,11 +72,20 @@ test("manager_status_report uses only real read tools, never what_changed, and q
 
 test("manager_status_report: plain words, sections in order, honest about what was not read", async () => {
   const text = textOf(await (await connect()).getPrompt({ name: "manager_status_report" }));
-  const order = ["Overall:", "By building:", "Shared causes:", "Repeat problems:", "Being fixed first:", "Not checked:"].map((h) => text.indexOf(h));
+  const order = ["Overall:", "By building:", "Shared causes:", "Repeat problems:", "Needs attention first:", "Not checked:"].map((h) => text.indexOf(h));
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1]!)), `headings in order: ${order}`);
   assert.match(text, /no device model names, firmware numbers, room ids or error codes/);
   assert.match(text, /never a count of your own/);
   assert.match(text, /Do not build a history of your own/);
+  // Sonnet review of c6e4244: one-offs only on the tool's own words; a suggested check is never work under way; empty
+  // headings are left out; counts from diagnose_rooms, a disagreement said.
+  assert.match(text, /If it says "each problem looks local", say each problem looks like a one-off/);
+  assert.match(text, /"in what could be read", say none was found in the rooms that could be read, not that they are one-offs/);
+  assert.match(text, /never as work already under way/);
+  assert.doesNotMatch(text, /Being fixed first|what is being done/);
+  assert.match(text, /Leave out any heading the tools printed nothing for/);
+  assert.match(text, /using diagnose_rooms' own count/);
+  assert.match(text, /"more pages of rooms than were read"/);
   assert.match(text, /Do not send, post or email/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
