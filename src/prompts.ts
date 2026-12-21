@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft"] as const;
 
 const MAX_ROOM = 200;
 
@@ -63,6 +63,44 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           honest,
         ].join("\n") + demoLine,
       ),
+  );
+
+  // Support ticket draft (Muse confirmed, 12/21): one problem room as ready-to-paste ticket text for a helpdesk or
+  // hardware vendor, from diagnose_room's own sections. Drafts only; nothing is sent, filed or posted.
+  server.registerPrompt(
+    "support_ticket_draft",
+    {
+      title: "Support ticket draft",
+      description: `Draft a ready-to-paste support ticket for one problem Zoom Room: what is wrong, each failing device with its firmware, whether other rooms share the problem, what was checked and what could not be read. Drafts text only; sends or files nothing${note}.`,
+      argsSchema: {
+        room: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(MAX_ROOM))
+          .describe("The problem room's name or id, like \"Conference 4B\""),
+      },
+    },
+    ({ room }) => {
+      const q = JSON.stringify(room);
+      return user(
+        [
+          `Draft a support ticket for the Zoom Room ${q}, for our helpdesk or the hardware vendor.`,
+          `1. Call list_zoom_rooms and find the room whose id or name is ${q}, ignoring capitals and extra spaces. If no room or more than one room matches, ask me which room I mean and draft nothing. If the room list was only partly read, say so and do not say the room does not exist.`,
+          "2. Call diagnose_room with that room's id. If it says it could not check the room at all, draft nothing and say why. If it reports no findings and lists nothing under \"Could not check:\", say the room has no problem to report and draft nothing.",
+          "3. Otherwise write the ticket as plain text under these headings, in this order, using only what diagnose_room returned:",
+          "Subject: one line: the room name and the worst finding.",
+          "Room: the room name and id, and its place as diagnose_room gives it.",
+          'What is wrong: each finding from its "Findings, worst first:" list, worst first, with any open issue and the time it gives.',
+          `Failing devices: each device in its "Devices:" list that is not Online, with its type, status and firmware (the text after ", firmware "). If a device has no firmware there, write firmware not listed. Name each device as Zoom lists it; never guess a model or firmware that is not there.`,
+          'Other rooms: what its "Same problem elsewhere" line says, in plain words. If it gives no such line, write not checked.',
+          'Already checked: the checks diagnose_room suggested (its "Check:" lines), written as to try, not as done: you did not do them. Add that the status came from Zoom\'s room list and device list at the time of this draft.',
+          'Not read: everything under its "Could not check:" heading. If there is nothing, write nothing could not be read.',
+          "4. Keep it short enough to paste into a ticket form. Do not send, file or post it anywhere: show me the text only.",
+          "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
   );
 
   server.registerPrompt(

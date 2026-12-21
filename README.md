@@ -85,13 +85,14 @@ Each result has the raw JSON as text plus `structuredContent: { source: "zoom" |
 
 ## Ready-made prompts
 
-Three prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.
+Four prompts show up in the client's prompt menu (in Claude, the + menu or `/`). They only steer the tools above and read nothing on their own.
 
 | Prompt | What it asks |
 | --- | --- |
 | `morning_room_check` | Rooms needing attention worst first, then every change since the last check (this moves the `what_changed` starting point), then the one thing to do first |
 | `room_ready_check` | `room` (name or id) and optional `attendees`: is that room ready: online, healthy, free now, no open issues or offline devices and, with `attendees`, enough seats. If not, the best free room near it that fits (no seats in Zoom means capacity not compared). A name that matches no room or several rooms makes Claude ask which. Says the room calendar was not checked |
 | `shift_handoff` | End of a shift: a short note for the next person: rooms still needing attention worst first (repeat problems marked), what changed since the last saved check, what could not be checked, and the first thing to do. Compares with `save` false, so it does not move the `what_changed` starting point: the next check that saves still compares with it. It compares two moments, so a room that went down and came back in between is not seen |
+| `support_ticket_draft` | `room` (name or id): a ready-to-paste ticket for a helpdesk or hardware vendor about one problem room: subject, room and place, what is wrong, each failing device with its firmware as Zoom lists it (never a guessed model), whether other rooms have the same problem now, the suggested checks (as to try, not done), and what could not be read. A healthy room gets no ticket. Drafts text only; sends or files nothing |
 
 ## Development
 
