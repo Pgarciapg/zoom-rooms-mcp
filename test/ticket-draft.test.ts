@@ -82,11 +82,11 @@ test("support_ticket_draft: ticket parts in order, no guessed model or firmware,
   assert.match(text, /no findings but lists something under "Could not check:", draft no fault/);
   assert.match(text, /status could not be read" that claims no fault/);
   assert.match(text, /a placeholder such as Unknown or N\/A, write firmware not listed/);
-  assert.match(text, /no status or an unknown status counts as not online/);
+  assert.match(text, /"no status" or an unknown status counts as not online/);
   assert.match(text, /"Firmware mismatch in this room:" section/);
   // Codex review of 7e5523f: the working statuses match diagnose_room's, the status source is never overclaimed, the
   // place note is not dropped.
-  assert.match(text, /\(Online, Connected, Available or In use\)/);
+  assert.match(text, /\(Online, Connected, Available or In use, ignoring capitals and spaces, so InUse is working too\)/);
   assert.doesNotMatch(text, /room list and device list at the time/);
   assert.match(text, /note it gives at the end about place names/);
   assert.match(text, /Never say all clear/);
