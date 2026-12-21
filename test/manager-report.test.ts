@@ -97,6 +97,7 @@ test("README lists the manager report and counts the prompts right", () => {
   const rows = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
   assert.deepEqual(rows.sort(), [...PROMPT_NAMES].sort());
   assert.ok(rows.includes("manager_status_report"));
+  assert.doesNotMatch(section, /things being fixed/);
   const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six"];
   assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
 });
