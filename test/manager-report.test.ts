@@ -59,6 +59,9 @@ test("manager_status_report uses only real read tools, never what_changed, and q
     ["Repeat problems: not", "`Repeat problems: not checked; ${"],
     ["Shared causes, worst first:", '"Shared causes, worst first:"'],
     ["Could not check:", '"Could not check:"'],
+    ["not every room was read", '"Room list: not every room was read (Zoom has more pages'],
+    ["not diagnosed in this call", '"more problem room")} not diagnosed in this call: ${'],
+    ["could not be read", "`Repeat problems: not checked; the saved checks could not be read (${"],
     ["each problem looks local", ": each problem looks local, so work down the list.`"],
     ["in what could be read", "in what could be read, so work down the list.`"],
     ["check first", "; check first: "],
@@ -86,6 +89,12 @@ test("manager_status_report: plain words, sections in order, honest about what w
   assert.match(text, /Leave out any heading the tools printed nothing for/);
   assert.match(text, /using diagnose_rooms' own count/);
   assert.match(text, /"more pages of rooms than were read"/);
+  // Codex review of 75eb888: each tool's partial-list words, an unreadable history never called too short, rooms not
+  // diagnosed are named, many gaps grouped.
+  assert.match(text, /"not every room was read"/);
+  assert.match(text, /"could not be read" means the history could not be read, never that there is too little of it/);
+  assert.match(text, /"not diagnosed in this call"/);
+  assert.match(text, /group them/);
   assert.match(text, /Do not send, post or email/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
