@@ -20,7 +20,7 @@ test("one match by part of the name: the room's status and the first thing to ch
   assert.equal(a.outcome, "one");
   assert.equal(a.matches[0]!.name, "Conference 4B");
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Standing: [^\n]*?\sFound Conference 4B: Offline, Critical, needs attention\. Conference 4B \(Building 1, 4th Floor\): 2 critical\. Start with Room computer offline/);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Conference 4B \(id rm-001\): Offline, Critical, needs attention\. Conference 4B \(Building 1, 4th Floor\): 2 critical\. Start with Room computer offline/);
   assert.equal(a.diagnosis?.room?.id, "rm-001");
 });
 
@@ -69,7 +69,7 @@ test("an exact name wins over longer names, which are named too", async () => {
   const a = await findRoom(list(rows), "huddle a", NOW);
   assert.equal(a.outcome, "one");
   assert.equal(a.diagnosis?.room?.id, "a");
-  assert.match(a.summary, /^Standing: [^\n]*?\sFound Huddle A by its exact name: Available, Healthy\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Huddle A by its exact name \(id a\): Available, Healthy\./);
   assert.match(a.summary, /Also matching "huddle a": Huddle AB \(Offline, Critical, needs attention, id b\)\./);
 });
 
@@ -172,7 +172,7 @@ test("the picked room's status comes from its detail when the list row is older 
   const a = await findRoom(list({ rooms: [row] }, { getRoom: async () => ({ ...row, status: "Offline", health: "Critical", issues: [] }) }), "lab", NOW);
   assert.equal(a.matches[0]!.status, "Offline");
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab: Offline, Critical, needs attention\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab \(id a\): Offline, Critical, needs attention\./);
 });
 
 test("an open device problem on a healthy-looking room still needs attention (Codex review)", async () => {
@@ -181,7 +181,7 @@ test("an open device problem on a healthy-looking room still needs attention (Co
   const a = await findRoom(c, "lab", NOW);
   assert.ok(a.diagnosis!.findings.length > 0);
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab: Available, Healthy, needs attention\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab \(id a\): Available, Healthy, needs attention\./);
 });
 
 test("hyphens and spaces inside names do not block a match (Codex review)", async () => {
@@ -217,7 +217,7 @@ test("one room's tool text carries the full diagnosis, firmware notice included 
   const [x, y] = InMemoryTransport.createLinkedPair();
   await Promise.all([client.connect(x), server.connect(y)]);
   const r = (await client.callTool({ name: "find_room", arguments: { name: "4b" } })) as any;
-  assert.match(r.content[0].text, /^Standing: [^\n]*?\sFound Conference 4B: Offline, Critical, needs attention\.\n\nConference 4B/);
+  assert.match(r.content[0].text, /^Standing: [^\n]*?\sFound Conference 4B \(id rm-001\): Offline, Critical, needs attention\.\n\nConference 4B/);
   assert.match(r.content[0].text, /Findings, worst first:/);
 });
 

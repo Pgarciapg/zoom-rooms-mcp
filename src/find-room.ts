@@ -194,7 +194,8 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
       : "";
     const why = byId.length === 1 ? "by its id" : exact.length === 1 && others.length ? "by its exact name" : "";
     const renamed = d && !pick.keys.includes(normalize(d.name)) ? ` (Zoom now names it ${cleanName(d.name)})` : "";
-    const intro = `Found ${pick.name}${why ? ` ${why}` : ""}${renamed}: ${statusWords(own)}${own.needsAttention ? ", needs attention" : ""}.`;
+    // The id is said, so the next tool call (diagnose_room, find_free_room near it) can use it (12/21, setup check).
+    const intro = `Found ${pick.name}${why ? ` ${why}` : ""}${renamed}${own.id ? ` (id ${own.id})` : ""}: ${statusWords(own)}${own.needsAttention ? ", needs attention" : ""}.`;
     const tail = `${also}${partialNote}`;
     const standing = roomStanding(diagnosis);
     return {

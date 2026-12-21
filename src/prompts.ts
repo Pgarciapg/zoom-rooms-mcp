@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check"] as const;
 
 const MAX_ROOM = 200;
 
@@ -130,6 +130,43 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           honest,
         ].join("\n") + demoLine,
       ),
+  );
+
+  // New room setup check (Muse confirmed, 12/21): after an install, a pass or a to-do list for one room. A pass is an
+  // all-clear, so it is given only when every item was read and fine; anything not read is a to-do, never passed.
+  server.registerPrompt(
+    "room_setup_check",
+    {
+      title: "New room setup check",
+      description: `After installing a Zoom Room: check it is listed with a place, online, every device online, firmware consistent and seats set, then give a pass or a to-do list. Reads only; changes nothing${note}.`,
+      argsSchema: {
+        room: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(MAX_ROOM))
+          .describe("The new room's name or id, like \"Huddle A\""),
+      },
+    },
+    ({ room }) => {
+      const q = JSON.stringify(room);
+      return user(
+        [
+          `Check that the newly installed Zoom Room ${q} is set up right.`,
+          `1. Call find_room with name ${q}. If it lists several rooms, ask me which one and stop. If it finds none, say the room is not listed in Zoom (it may not be added or named yet), give the closest names it offers, and stop. If it says the room list was not read in full, say so.`,
+          "2. Call diagnose_room with the room's id (find_room gives it as \"(id ...)\" after the name) and attendees 1 (the meeting size of 1 only makes it say the room's own seats).",
+          "3. Check these items in this order, each from what diagnose_room returned:",
+          "- Listed with a place: its first line names a place in brackets after the room name. No place there: to-do, set the room's location in Zoom. If it adds a note about place names (a Zoom location code shown instead of a name), the place could not be checked.",
+          "- Online: the room computer is up and the room is not offline.",
+          "- Every device online: every device in its \"Devices:\" list is Online (or Connected, Available or In use), and the list is not empty. Name any that are not.",
+          "- Firmware consistent: it has no \"Firmware mismatch in this room:\" section. If it has one, to-do: update those units to the same firmware.",
+          "- Seats set: it says the room seats a number. If it says \"No seats were read for\" the room, to-do: set the room's capacity in Zoom.",
+          "4. Then give the result: PASS only if every item above was read and is fine, and nothing is listed under \"Could not check:\". Otherwise list the to-dos, then every item that could not be read, under its item, as could not be checked, never as passed.",
+          "Change nothing in Zoom: this only reads.",
+          "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
   );
 
   server.registerPrompt(
