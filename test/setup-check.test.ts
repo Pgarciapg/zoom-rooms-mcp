@@ -75,12 +75,19 @@ test("room_setup_check: a pass only when every item was read and fine; unread it
   assert.match(text, /could not be checked, never as passed/);
   // Sonnet review of 6f384d9: no PASS with unread firmware, an open finding, a half-known place or unread details.
   assert.match(text, /A device with no firmware there, or a placeholder such as Unknown, means firmware could not be checked/);
-  assert.match(text, /Consistent only when every device shows a firmware and there is no mismatch section/);
+  assert.match(text, /Consistent only when every device shows a firmware, there is no mismatch section and no such difference/);
   assert.match(text, /each finding in its "Findings, worst first:" list is a to-do/);
   assert.match(text, /A place that says "not reported"/);
   assert.match(text, /If it lists "Room details" under "Could not check:"/);
   assert.match(text, /"could not be classed as up", this could not be checked/);
   assert.match(text, /Ignore any free rooms, "too small" or meeting-size wording/);
+  // Codex review of ba4a5d4: a found room is used; a partial list never says missing; details unread never become
+  // to-dos; no status is unread, not failed; a same-type firmware difference Zoom cannot pin to a model is unread.
+  assert.match(text, /If it says "Found" a room, use that room, even if it also names other matching rooms/);
+  assert.match(text, /could not be found in the part that was read, not that it is missing/);
+  assert.match(text, /\(place, online, open problems, seats\) could not be checked; never turn them into to-dos/);
+  assert.match(text, /"no status" or an unknown status could not be checked, not a failed device/);
+  assert.match(text, /Two devices of the same type on different firmware with no mismatch section/);
   assert.match(text, /Change nothing/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
@@ -96,6 +103,12 @@ test("the demo campus gives both a passing seat reading and an unread one", asyn
   const none: any = await c.callTool({ name: "diagnose_room", arguments: { roomId: "rm-015", attendees: 1 } });
   assert.match(none.content[0].text, /No seats were read for Café Meeting/);
   assert.match(seats.content[0].text, /all clear/);
+});
+
+test("the room argument is no longer than find_room accepts", async () => {
+  const c = await connect();
+  await assert.rejects(c.getPrompt({ name: "room_setup_check", arguments: { room: "x".repeat(101) } }));
+  await c.getPrompt({ name: "room_setup_check", arguments: { room: "x".repeat(100) } });
 });
 
 test("README lists the setup check and counts the prompts right", () => {

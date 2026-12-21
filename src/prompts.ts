@@ -3,6 +3,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
+import { QUERY_MAX } from "./find-room.ts";
 
 export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check"] as const;
 
@@ -143,7 +144,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
         room: z
           .string()
           .transform(oneLine)
-          .pipe(z.string().min(1).max(MAX_ROOM))
+          .pipe(z.string().min(1).max(QUERY_MAX))
           .describe("The new room's name or id, like \"Huddle A\""),
       },
     },
@@ -152,14 +153,14 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       return user(
         [
           `Check that the newly installed Zoom Room ${q} is set up right.`,
-          `1. Call find_room with name ${q}. If it lists several rooms, ask me which one and stop. If it finds none, say the room is not listed in Zoom (it may not be added or named yet), give the closest names it offers, and stop. If it says the room list was not read in full, say so.`,
+          `1. Call find_room with name ${q}. If it says \"Found\" a room, use that room, even if it also names other matching rooms. If it lists several rooms without finding one, ask me which one and stop. If it finds none and the room list was read in full, say the room is not listed in Zoom (it may not be added or named yet), give the closest names it offers, and stop. If it finds none and says the list was not read in full, say the room could not be found in the part that was read, not that it is missing, and stop.`,
           "2. Call diagnose_room with the room's id (find_room gives it as \"(id ...)\" after the name) and attendees 1 (the meeting size of 1 only makes it say the room's own seats).",
-          "3. Check these items in this order, each from what diagnose_room returned. If it lists \"Room details\" under \"Could not check:\", every item below that comes from the room's details (place, online, open problems) could not be checked.",
+          "3. Check these items in this order, each from what diagnose_room returned. If it lists \"Room details\" under \"Could not check:\", every item below that comes from the room's details (place, online, open problems, seats) could not be checked; never turn them into to-dos.",
           "- Listed with a place: its first line names a place in brackets after the room name. No place there: to-do, set the room's location in Zoom. A place that says \"not reported\" (a building or floor missing) is a to-do too. If it adds a note about place names (a Zoom location code shown instead of a name), the place could not be checked.",
           "- Online: the room computer is up and the room is not offline. If it says the status \"could not be classed as up\", this could not be checked.",
           "- No open problems: its first line says \"all clear\" (\"all clear for health and devices\" counts). Otherwise each finding in its \"Findings, worst first:\" list is a to-do, open issues and Warning or Critical health included.",
-          "- Every device online: every device in its \"Devices:\" list is Online (or Connected, Available or In use), and the list is not empty. Name any that are not.",
-          "- Firmware consistent: read each device's firmware in the \"Devices:\" list (the text after \", firmware \"). A device with no firmware there, or a placeholder such as Unknown, means firmware could not be checked for it. A \"Firmware mismatch in this room:\" section is a to-do: update those units to the same firmware. Consistent only when every device shows a firmware and there is no mismatch section.",
+          "- Every device online: every device in its \"Devices:\" list is Online (or Connected, Available or In use), and the list is not empty. Name any that are not. A device with \"no status\" or an unknown status could not be checked, not a failed device.",
+          "- Firmware consistent: read each device's firmware in the \"Devices:\" list (the text after \", firmware \"). A device with no firmware there, or a placeholder such as Unknown, means firmware could not be checked for it. A \"Firmware mismatch in this room:\" section is a to-do: update those units to the same firmware. Two devices of the same type on different firmware with no mismatch section (Zoom may not name their models) means consistency could not be checked. Consistent only when every device shows a firmware, there is no mismatch section and no such difference.",
           "- Seats set: it says the room seats a number. If it says \"No seats were read for\" the room, to-do: set the room's capacity in Zoom.",
           "Ignore any free rooms, \"too small\" or meeting-size wording in its answer: the meeting size of 1 is only there to read the seats.",
           "4. Then give the result: PASS only if every item above was read and is fine, and nothing is listed under \"Could not check:\". Otherwise list the to-dos, then every item that could not be read, under its item, as could not be checked, never as passed.",
