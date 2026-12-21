@@ -73,6 +73,10 @@ test("shift_handoff: still open first, then changes, then what was not read, the
   assert.match(text, /compares two moments/);
   assert.match(text, /so it is not given as both open and fixed/);
   assert.match(text, /back online but not fixed/);
+  // Sonnet review of f0fe67f: "Back online" follows one rule only (not called back up and fine in step 1).
+  assert.doesNotMatch(text, /"Back online" or "Recovered", keep the room here/);
+  assert.match(text, /"Back online", keep the room here and follow the "Back online" rule/);
+  assert.match(text, /a device line saying "back online" means only that device is/);
   assert.match(text, /unless a check in between saves one/);
   const open = text.indexOf("Still open");
   const changed = text.indexOf("Changed since");
