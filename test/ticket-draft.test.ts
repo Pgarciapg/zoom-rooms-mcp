@@ -59,6 +59,7 @@ test("support_ticket_draft carries the room, names only real tools, and quotes t
     [", firmware ", "`, firmware ${"],
     ["Same problem elsewhere", "`Same problem elsewhere: ${"],
     ["Could not check:", '"Could not check:"'],
+    ["Firmware mismatch in this room:", '"Firmware mismatch in this room:"'],
     ["\"Check:\" lines", "`   Check: ${"],
   ];
   for (const [w, out] of emitted) {
@@ -76,6 +77,12 @@ test("support_ticket_draft: ticket parts in order, no guessed model or firmware,
   assert.match(text, /never guess a model/);
   assert.match(text, /Do not send, file or post/);
   assert.match(text, /no problem to report/, "a healthy room gets no ticket");
+  // Sonnet review of 425f60f: nothing found but something unread is never drafted as a fault.
+  assert.match(text, /no findings but lists something under "Could not check:", draft no fault/);
+  assert.match(text, /status could not be read" that claims no fault/);
+  assert.match(text, /a placeholder such as Unknown or N\/A, write firmware not listed/);
+  assert.match(text, /no status or an unknown status counts as not online/);
+  assert.match(text, /"Firmware mismatch in this room:" section/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
 });
