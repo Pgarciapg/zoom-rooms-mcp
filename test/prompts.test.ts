@@ -22,7 +22,7 @@ const textOf = (r: { messages: { role: string; content: any }[] }) => {
 // Every snake_case word that looks like a tool name must be a real tool.
 const namedTools = (text: string) => [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((m) => m[0]);
 
-test("lists exactly the two ready-made prompts, demo disclosed", async () => {
+test("lists exactly the ready-made prompts, demo disclosed", async () => {
   const client = await connect();
   const { prompts } = await client.listPrompts();
   assert.deepEqual(prompts.map((p) => p.name).sort(), [...PROMPT_NAMES].sort());

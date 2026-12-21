@@ -1,0 +1,94 @@
+// End-of-shift handoff prompt (Claude pick, Muse OK, 12/21): a note for the next person on shift. It steers
+// get_rooms_needing_attention and what_changed with save false, so the saved starting point is not moved and the next
+// morning check still covers the whole day. A prompt only steers tools, so the tests check its words against the
+// tools' own words, and that what_changed with save false really leaves the starting point where it was.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { DemoZoomRoomsClient, type ZoomRoomsClient } from "../src/client.ts";
+import { MemorySnapshotStore } from "../src/changes.ts";
+import { createServer, TOOL_NAMES } from "../src/server.ts";
+import { PROMPT_NAMES } from "../src/prompts.ts";
+
+const connect = async (source: "demo" | "zoom" = "demo", client: ZoomRoomsClient = new DemoZoomRoomsClient(), extra: Record<string, unknown> = {}) => {
+  const server = createServer({ client, source, ...extra } as any);
+  const c = new Client({ name: "t", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  return c;
+};
+const textOf = (r: { messages: { role: string; content: any }[] }) => {
+  assert.equal(r.messages.length, 1);
+  assert.equal(r.messages[0]!.role, "user");
+  return r.messages[0]!.content.text as string;
+};
+const namedTools = (text: string) => [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((m) => m[0]);
+
+test("shift_handoff is listed with a title and no arguments, demo disclosed only in demo", async () => {
+  assert.ok((PROMPT_NAMES as readonly string[]).includes("shift_handoff"));
+  const demo = (await (await connect()).listPrompts()).prompts.find((p) => p.name === "shift_handoff");
+  assert.ok(demo, "listed");
+  assert.equal(demo!.title, "End-of-shift handoff");
+  assert.ok(!demo!.arguments?.length, "takes no arguments");
+  assert.match(demo!.description ?? "", /demo data/);
+  const real = (await (await connect("zoom")).listPrompts()).prompts.find((p) => p.name === "shift_handoff");
+  assert.doesNotMatch(real!.description ?? "", /demo/);
+});
+
+test("shift_handoff names only real tools and compares without moving the starting point", async () => {
+  const text = textOf(await (await connect()).getPrompt({ name: "shift_handoff" }));
+  const tools = namedTools(text).filter((t) => t !== "save_false");
+  assert.ok(tools.includes("get_rooms_needing_attention"));
+  assert.ok(tools.includes("what_changed"));
+  for (const t of tools) assert.ok((TOOL_NAMES as readonly string[]).includes(t), `unknown tool ${t}`);
+  assert.match(text, /what_changed with save set to false/);
+  assert.match(text, /does not move the saved starting point/);
+  assert.doesNotMatch(text, /saves today's check as the new starting point/);
+  assert.match(text, /demo mode/);
+});
+
+test("shift_handoff: still open first, then changes, then what was not read, then one first step", async () => {
+  const text = textOf(await (await connect("zoom")).getPrompt({ name: "shift_handoff" }));
+  // The tools' own words, so the model can find them in the tool output.
+  for (const w of ["Now a repeat problem", "Problem streak", "Recovered"]) assert.ok(text.includes(w), w);
+  const open = text.indexOf("Still open");
+  const changed = text.indexOf("Changed since");
+  const notRead = text.indexOf("Not checked");
+  const first = text.indexOf("First thing for the next shift");
+  assert.ok(open > 0 && open < changed && changed < notRead && notRead < first, "sections in order");
+  // Counts and honesty, as in the morning check.
+  assert.match(text, /own count of rooms that need attention, never a count of your own/);
+  assert.match(text, /room list could not be read, say the account was not checked/);
+  assert.match(text, /first check, there is nothing to compare yet/);
+  assert.match(text, /Never say all clear/);
+  assert.doesNotMatch(text, /demo/i);
+});
+
+test("what_changed with save false leaves the starting point for the next check", async () => {
+  const rooms: any[] = [{ id: "b", name: "Boardroom", status: "Available", health: "Healthy" }];
+  const client: ZoomRoomsClient = {
+    listRooms: async () => ({ rooms, next_page_token: "" }),
+    getRoom: async (id) => ({ ...rooms.find((r) => r.id === id), issues: [] }),
+    getRoomDevices: async () => ({ devices: [{ name: "Controller", device_type: "Controller", status: "Online" }] }),
+  } as ZoomRoomsClient;
+  let t = Date.parse("2026-12-21T14:00:00Z");
+  const c = await connect("zoom", client, { cardHtml: null, snapshots: new MemorySnapshotStore(), account: "a", now: () => t });
+  const call = async (args: Record<string, unknown>) => ((await c.callTool({ name: "what_changed", arguments: args })) as any).content[0].text as string;
+  await call({}); // morning: the starting point
+  t += 8 * 3_600_000;
+  rooms[0].status = "Offline";
+  assert.match(await call({ save: false }), /Went offline/); // the handoff
+  t += 14 * 3_600_000;
+  assert.match(await call({}), /Went offline/, "next morning still sees the change the handoff reported");
+});
+
+test("README lists every ready-made prompt and counts them right", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const section = readme.slice(readme.indexOf("## Ready-made prompts"), readme.indexOf("## Development"));
+  const rows = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
+  assert.deepEqual(rows.sort(), [...PROMPT_NAMES].sort());
+  const words = ["Zero", "One", "Two", "Three", "Four", "Five"];
+  assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
+});

@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff"] as const;
 
 const MAX_ROOM = 200;
 
@@ -36,6 +36,30 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           "1. Lead the rest with how many rooms need attention (from get_rooms_needing_attention) and name the worst ones first, each with its next step. Use its own count of rooms that need attention, never a count of your own; a room already named in step 0 is not described again: give only its next step, and none for a room what_changed calls \"Recovered\" (it read the room later). For problem rooms it lists as not read in detail, name them and say they were not read in detail rather than giving a next step. If it says the room list could not be read, say the account was not checked and give no count. If it says the list was only partly read, say the count covers only the rooms read.",
           "2. Then list every change what_changed reports, except the repeat and recovered lines already given: what got worse first, then what recovered, then every other change it reports (renamed, added or removed rooms and the rest), then anything it could not compare. If this is the first check, there is nothing to compare yet; say so rather than saying nothing changed.",
           "3. End with one line: the single most useful thing to do first.",
+          honest,
+        ].join("\n") + demoLine,
+      ),
+  );
+
+  // End-of-shift handoff (12/21): a note for the next person on shift. what_changed runs with save false, so the
+  // saved starting point stays where the last saved check left it and the next morning check still covers the day.
+  server.registerPrompt(
+    "shift_handoff",
+    {
+      title: "End-of-shift handoff",
+      description: `End of a shift: a note for the next person on which Zoom Rooms still need attention, what changed since the last saved check, and what could not be checked, without moving that saved starting point${note}.`,
+    },
+    () =>
+      user(
+        [
+          "Write an end-of-shift handoff note about our Zoom Rooms for the next person on shift.",
+          "First call get_rooms_needing_attention, then call what_changed with save set to false (this compares with the last saved check and does not move the saved starting point, so the next morning check still covers this whole shift). Write the note only after both have returned.",
+          "Write it as a short note under these headings, in this order:",
+          `1. Still open: how many rooms need attention, from get_rooms_needing_attention's own count of rooms that need attention, never a count of your own, then the worst ones first, each with its next step. Mark every room what_changed calls "Now a repeat problem" or that get_rooms_needing_attention gives a "Problem streak" of 3 or more saved checks as a repeat problem. For problem rooms it lists as not read in detail, name them and say they were not read in detail rather than giving a next step. If it says the room list could not be read, say the account was not checked and give no count. If it says the list was only partly read, say the count covers only the rooms read.`,
+          `2. Changed since the last saved check: what got worse first, then what recovered (every room what_changed calls "Recovered" or "Back online"), then every other change it reports. Say how long ago that saved check was, as what_changed says it. If this is the first check, there is nothing to compare yet; say so rather than saying nothing changed. If what_changed failed, say the changes were not checked.`,
+          "3. Not checked: every room or reading either tool says could not be read or compared, in a short list. If there are none, leave this heading out.",
+          "4. First thing for the next shift: one line, the single most useful thing to do first.",
+          "Keep the note short enough to paste into a team chat. Do not add anything the tools did not return.",
           honest,
         ].join("\n") + demoLine,
       ),
