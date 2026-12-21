@@ -184,6 +184,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       argsSchema: {
         rooms: z
           .string()
+          .max(MAX_EVENT_ROOMS * (QUERY_MAX + 2))
           .transform((v) => {
             // One entry per name, blanks and repeats (any case or spacing) dropped, first spelling kept.
             const seen = new Set<string>();
@@ -199,7 +200,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
             return out;
           })
           .pipe(z.array(z.string().max(QUERY_MAX)).min(1).max(MAX_EVENT_ROOMS))
-          .describe(`Room names or ids, separated by commas (up to ${MAX_EVENT_ROOMS}), like "Huddle A, Conference 4B"`),
+          .describe(`Room names or ids, separated by commas (up to ${MAX_EVENT_ROOMS}), like "Huddle A, Conference 4B". A room whose name has a comma: give its id`),
       },
     },
     ({ rooms }) => {
@@ -208,9 +209,9 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
         [
           `We have an event. Check whether each of these ${rooms.length} rooms is ready: ${list}.`,
           "For each room, in the order given:",
-          `1. Call find_room with its name. If it says "Found" a room, use that room's id (shown as "(id ...)"). If it lists several rooms without finding one, or finds none, mark the room could not be checked and say why (several matches, or not found in the rooms read); do not guess.`,
-          `2. Call diagnose_room with that id. Ready only if its first line says "all clear" and nothing is listed under "Could not check:". The room being in a meeting right now does not make it not ready: the event may be later; say it is in a meeting now. If it lists findings under "Findings, worst first:", the room is not ready: the reason is its first finding in plain words. If anything is listed under "Could not check:" and nothing is wrong, mark it could not be checked, never as ready.`,
-          `3. For each room that is not ready, call find_free_room with near set to its id and give the first room it lists (named with "(Zoom room ...)") as the free room nearby. If it lists none, write none free nearby.`,
+          `1. Call find_room with its name. If it says "Found" a room, use that room's id (shown as "(id ...)"). If it says "Found" but also that the room list "was not read in full" (another room could match), and the name you gave was not the room's id, mark the room could not be checked: possibly the wrong room. If it lists several rooms without finding one, or finds none, mark the room could not be checked and say why (several matches, or not found in the rooms read); do not guess. If two names lead to the same id, check the room once and say both names point to it.`,
+          `2. Call diagnose_room with that id. Ready only if its first line says "<room>: all clear" (not "This is not an all-clear") and nothing is listed under "Could not check:". The room being in a meeting right now does not make it not ready: the event may be later; say it is in a meeting now. If it lists findings under "Findings, worst first:", the room is not ready: the reason is its first finding in plain words. If anything is listed under "Could not check:" and nothing is wrong, mark it could not be checked, never as ready.`,
+          `3. For each room that is not ready, call find_free_room with near set to its id and give the first room it lists (named with "(Zoom room ...)"), passing on any problem-history note it gives for that room, as the free room nearby. Write none free nearby only if it lists no rooms and says nothing could not be read; if it failed, could not find the room, matched several rooms or lists anything under "Could not check:", write could not check nearby rooms and why.`,
           "Then give one table with a row per room, in the order given:",
           "| Room | Result | Why | Free room nearby |",
           "Result is Ready, Not ready or Could not check. After the table, one line: how many are ready, of how many.",

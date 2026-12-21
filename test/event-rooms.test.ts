@@ -50,6 +50,7 @@ test("event_rooms_check lists each named room once, quoted, and caps the list", 
   await assert.rejects(c.getPrompt({ name: "event_rooms_check", arguments: { rooms: Array.from({ length: 11 }, (_, i) => `Room ${i}`).join(",") } }));
   await assert.rejects(c.getPrompt({ name: "event_rooms_check", arguments: { rooms: " , ," } }));
   await assert.rejects(c.getPrompt({ name: "event_rooms_check", arguments: { rooms: "x".repeat(101) } }));
+  await assert.rejects(c.getPrompt({ name: "event_rooms_check", arguments: { rooms: ",".repeat(2000) } }), "raw text capped");
 });
 
 test("event_rooms_check uses only find_room, diagnose_room and find_free_room, quoting their words", async () => {
@@ -59,6 +60,7 @@ test("event_rooms_check uses only find_room, diagnose_room and find_free_room, q
   const emitted: [string, string][] = [
     ["Found", "const intro = `Found ${pick.name}"],
     ["all clear", ': "all clear"}'],
+    ["was not read in full", "was not read in full, so another room could match"],
     ["Findings, worst first:", '"Findings, worst first:"'],
     ["Could not check:", '"Could not check:"'],
     ["(Zoom room ", "(Zoom room ${"],
@@ -72,7 +74,14 @@ test("event_rooms_check uses only find_room, diagnose_room and find_free_room, q
 
 test("event_rooms_check: ready only when fully read and fine, one table, nothing booked", async () => {
   const text = textOf(await (await connect()).getPrompt({ name: "event_rooms_check", arguments: { rooms: "Huddle A, Conference 4B" } }));
-  assert.match(text, /Ready only if its first line says "all clear" and nothing is listed under "Could not check:"/);
+  assert.match(text, /Ready only if its first line says "<room>: all clear" \(not "This is not an all-clear"\) and nothing is listed under "Could not check:"/);
+  // Sonnet review of b75ee1f: a found room on a partial list may be the wrong one; "none free nearby" only on a clean
+  // answer; a flagged free room keeps its note; one room named twice is checked once.
+  assert.match(text, /"was not read in full" \(another room could match\)/);
+  assert.match(text, /Write none free nearby only if it lists no rooms and says nothing could not be read/);
+  assert.match(text, /write could not check nearby rooms and why/);
+  assert.match(text, /passing on any problem-history note/);
+  assert.match(text, /If two names lead to the same id, check the room once/);
   assert.match(text, /never as ready/);
   assert.match(text, /\| Room \| Result \| Why \| Free room nearby \|/);
   assert.match(text, /in a meeting right now does not make it not ready/);
