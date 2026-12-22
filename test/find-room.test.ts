@@ -172,7 +172,7 @@ test("the picked room's status comes from its detail when the list row is older 
   const a = await findRoom(list({ rooms: [row] }, { getRoom: async () => ({ ...row, status: "Offline", health: "Critical", issues: [] }) }), "lab", NOW);
   assert.equal(a.matches[0]!.status, "Offline");
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab \(id a\): Offline, Critical, needs attention\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab by its exact name \(id a\): Offline, Critical, needs attention\./);
 });
 
 test("an open device problem on a healthy-looking room still needs attention (Codex review)", async () => {
@@ -181,7 +181,7 @@ test("an open device problem on a healthy-looking room still needs attention (Co
   const a = await findRoom(c, "lab", NOW);
   assert.ok(a.diagnosis!.findings.length > 0);
   assert.equal(a.matches[0]!.needsAttention, true);
-  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab \(id a\): Available, Healthy, needs attention\./);
+  assert.match(a.summary, /^Standing: [^\n]*?\sFound Lab by its exact name \(id a\): Available, Healthy, needs attention\./);
 });
 
 test("hyphens and spaces inside names do not block a match (Codex review)", async () => {
@@ -263,4 +263,17 @@ test("standing follows the attention list's rules: side-effect devices and the h
   // A device is classed by its type, never its name.
   const named: any = { ...odd, getRoom: async (id: string) => ({ id, name: "Huddle A", status: "Available", health: "Warning", issues: [] }), getRoomDevices: async () => ({ devices: [dev("Camera Room Display Mic", "Microphone")] }) };
   assert.equal((await findRoom(named, "huddle", NOW)).standing!.text, "Standing: 1 problem read right now, by kind: audio (microphone or speaker) 1.");
+});
+
+// The contract event_rooms_check and room_out_of_order_notice rely on (Sonnet review of ce6260b): "by its exact name"
+// for every exact name, alone or not (capitals, spaces and accents aside), and never for a lone part-name match.
+test("find_room says by its exact name for a lone exact name, never for a lone part-name match", async () => {
+  const rooms = { rooms: [{ id: "a", name: "Lab 2", status: "Available", health: "Healthy" }, { id: "b", name: "Café Meeting", status: "Available", health: "Healthy" }] };
+  assert.match((await findRoom(list(rooms), "lab 2", NOW)).summary, /Found Lab 2 by its exact name \(id a\)/);
+  assert.match((await findRoom(list(rooms), "  CAFE  meeting ", NOW)).summary, /Found Café Meeting by its exact name \(id b\)/);
+  const part = await findRoom(list(rooms), "Lab", NOW);
+  assert.equal(part.outcome, "one");
+  assert.match(part.summary, /Found Lab 2 \(id a\)/);
+  assert.doesNotMatch(part.summary, /by its exact name|by its id/);
+  assert.match((await findRoom(list(rooms), "a", NOW)).summary, /Found Lab 2 by its id \(id a\)/);
 });

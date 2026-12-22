@@ -106,7 +106,12 @@ test("README lists the event check and counts the prompts right", () => {
 // not be checked as the room asked for; it is could not check, naming the room it matched, so I can confirm or retry.
 test("event_rooms_check: a part-name match is never checked as the room asked for", async () => {
   const text = textOf(await (await connect()).getPrompt({ name: "event_rooms_check", arguments: { rooms: "Lab, Conference 4B" } }));
-  assert.match(text, /if it says it found the room "by its id" or "by its exact name", or the name it found is the name given ignoring capitals and extra spaces, use that room's id/);
+  assert.match(text, /If it says "Found" a room "by its id", use that room's id/);
+  assert.match(text, /"by its exact name", use its id too, unless it also says the room list "was not read in full"/);
+  assert.match(text, /another room may share the name, give its id/);
+  assert.match(text, /with neither phrase \(only part of a name matched\)/);
+  assert.match(text, /\(Zoom now names it \.\.\.\)" note means the room was renamed: it is the same room/);
+  assert.doesNotMatch(text, /ignoring capitals and extra spaces, use/, "no loose name comparison of the model's own");
   assert.match(text, /mark the room could not check: matched <the room it found>, confirm or give its exact name or id/);
   assert.match(text, /Do not diagnose a room you marked could not check/);
 });
@@ -117,3 +122,4 @@ test("event_rooms_check: a seats line does not hide a listed free room; no locat
   assert.match(text, /says the room "has no Zoom location", says it "matches more than one place"/);
   assert.match(text, /Ignore any sentence it writes about the not-ready room itself \("itself is free"\)/);
 });
+

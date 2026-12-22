@@ -108,7 +108,8 @@ test("room_out_of_order_notice: last worked only from a time the tool gives, pla
   assert.match(text, /Ignore any sentence it writes about the problem room itself \("itself is free"\)/);
   assert.match(text, /calendar not checked, so confirm it is free before moving/);
   // Wrong-room guard: only an id, exact name or same name goes on without asking.
-  assert.match(text, /"by its id" or "by its exact name"/);
+  assert.match(text, /if it says it found the room "by its id", go on\. If it says "by its exact name", go on, unless it also says the room list "was not read in full"/);
+  assert.doesNotMatch(text, /ignoring capitals and extra spaces, go on/, "no loose name comparison of the model's own");
   assert.match(text, /ask me to confirm before writing a notice/);
   assert.match(text, /"that were read", "could not be read" or "Could not read the room list"/);
   // Offline hides the rest; a bare health finding gives no cause.

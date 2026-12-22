@@ -101,7 +101,7 @@ test("the demo campus gives both a passing seat reading and an unread one", asyn
   const c = await connect();
   // find_room's one match says the id the prompt passes on (12/21).
   const found: any = await c.callTool({ name: "find_room", arguments: { name: "huddle a" } });
-  assert.match(found.content[0].text, /Found Huddle A \(id rm-004\): /);
+  assert.match(found.content[0].text, /Found Huddle A by its exact name \(id rm-004\): /);
   const seats: any = await c.callTool({ name: "diagnose_room", arguments: { roomId: "rm-004", attendees: 1 } });
   assert.match(seats.content[0].text, /Huddle A seats \d+, fits a meeting of 1/);
   const none: any = await c.callTool({ name: "diagnose_room", arguments: { roomId: "rm-015", attendees: 1 } });

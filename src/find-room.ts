@@ -192,7 +192,9 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     const also = others.length
       ? ` Also matching "${shown}": ${shownOthers.map(line).join("; ")}${otherMatches.length > shownOthers.length ? `; and ${otherMatches.length - shownOthers.length} more` : ""}.`
       : "";
-    const why = byId.length === 1 ? "by its id" : exact.length === 1 && others.length ? "by its exact name" : "";
+    // Said for every exact name, even with no other match, so a prompt can tell an exact name from a lone part-name match
+    // ("Lab" finding "Lab 2" says neither; Sonnet review of ce6260b).
+    const why = byId.length === 1 ? "by its id" : exact.length === 1 && pick === exact[0] ? "by its exact name" : "";
     const renamed = d && !pick.keys.includes(normalize(d.name)) ? ` (Zoom now names it ${cleanName(d.name)})` : "";
     // The id is said, so the next tool call (diagnose_room, find_free_room near it) can use it (12/21, setup check).
     const intro = `Found ${pick.name}${why ? ` ${why}` : ""}${renamed}${own.id ? ` (id ${own.id})` : ""}: ${statusWords(own)}${own.needsAttention ? ", needs attention" : ""}.`;
