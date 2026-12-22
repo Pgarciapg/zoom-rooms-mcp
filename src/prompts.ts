@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "building_room_guide"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "building_room_guide", "firmware_update_plan"] as const;
 
 const MAX_EVENT_ROOMS = 10;
 
@@ -302,6 +302,34 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
         ].join("\n") + demoLine,
       );
     },
+  );
+
+  // Firmware update plan (Claude pick, Muse confirmed 12/22): diagnose_rooms' firmware groups as a plain plan. Firmware
+  // only as Zoom lists it; no target version beyond the one diagnose_rooms itself names; nothing unread filled in.
+  server.registerPrompt(
+    "firmware_update_plan",
+    {
+      title: "Firmware update plan",
+      description: `Turn the shared firmware problems diagnose_rooms finds into a plain update plan: which rooms, which device, and which firmware each runs now, as Zoom lists it, with the step to try first. Never suggests a version of its own. Reads only; changes and sends nothing${note}.`,
+    },
+    () =>
+      user(
+        [
+          "Make a firmware update plan for our Zoom Rooms from what diagnose_rooms finds.",
+          'First call diagnose_rooms. If it says the room list could not be read, say no plan can be made and why. Use its "Diagnosed: " line to say how many rooms were diagnosed.',
+          'Then read its "Shared causes, worst first:" list, and use only the numbered groups whose title names firmware. There are three shapes: "<model> (<type>) failing in <n> rooms, all on firmware <version>" (one model, one firmware); "<n> failing <type> on firmware <version> across <n> rooms" (one firmware, several models); and "<model> (<type>): the <n> failing units run firmware <version>; the <n> working units run <version>" (failing units run firmware the working units do not). A "<model> (<type>) failing in <n> rooms" title without ", all on firmware " is a model group, not a firmware group: list it under Not a firmware pattern below with each room\'s firmware from its lines, and say the firmware is not the same in every room or not listed.',
+          "For each firmware group, in its order, write one plan item:",
+          "- Device: the model and type as the title gives them.",
+          '- Rooms: each room from the group\'s "   - " lines, with its status and firmware as that line gives it. A line with no firmware: write firmware not listed.',
+          '- Firmware now: Write each firmware exactly as diagnose_rooms gives it; never round, shorten or reword a version.',
+          '- First step: the group\'s "   Check: " line, in plain words, as steps to try, not as work done.',
+          "Never name a target, newer or recommended firmware version: only the version diagnose_rooms itself names in that group's Check line, said as what the working units run. Never say a device needs updating unless diagnose_rooms groups it; a single failing device in one room is not part of this plan: say to use diagnose_room for that room.",
+          'If no group names firmware, say no firmware pattern was found in what could be read, and never say the firmware is fine or up to date.',
+          'Not checked: everything under its "Could not check:" heading, every room under its "Could not be read:" heading, and any problem rooms it says were "not diagnosed in this call", in a short list, as could not check, never as fine and never filled in. Say also that rooms whose room computer is offline are not compared for firmware, since their devices cannot be read. Leave this list out only if there is nothing in it.',
+          "Keep it short enough to paste into a ticket or an email to the AV vendor. Change nothing and send nothing: show me the text only.",
+          honest,
+        ].join("\n") + demoLine,
+      ),
   );
 
   server.registerPrompt(
