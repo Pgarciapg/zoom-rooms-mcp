@@ -540,12 +540,15 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
       const problem = new Map(p.problems.map((x) => [x.id, x]));
       roomRows.set(
         p,
-        rows.map(({ r, got }) => {
-          const twin = rows.filter((y) => y.r.name === r.name).length > 1;
-          const label = twin ? `${r.name} (${r.id ? `Zoom room ${cleanName(r.id)}` : "no Zoom id"})` : r.name;
+        rows.map(({ r, got }, k) => {
+          // Two rooms of one name (any case) here: Zoom's id added, or a number for one with no id, so no two rows read alike (Sonnet review of 8dc9ce1).
+          const same = rows.filter((y) => y.r.name.toLowerCase() === r.name.toLowerCase());
+          const label = same.length > 1 ? `${r.name} (${r.id ? `Zoom room ${cleanName(r.id)}` : `no Zoom id, #${same.findIndex((y) => y === rows[k]) + 1}`})` : r.name;
           const x = r.id ? problem.get(r.id) : undefined;
           const kind = x?.standing ? x.standing.replace(/^needs attention:\s*/, "") : "";
-          const needs = x ? `, needs attention${kind && kind !== x.standing ? ` (${kind})` : ""}` : "";
+          // A room with no id is never matched to the problems list; it needs attention by the same rule (offline, Warning or Critical).
+          const bad = x || (!r.id && (r.status === "offline" || r.health === "warning" || r.health === "critical"));
+          const needs = bad ? `, needs attention${kind && kind !== x?.standing ? ` (${kind})` : ""}` : "";
           if (got?.failed) failedRooms.push(`${label} in ${p.name}`);
           const seats = !r.id ? "seats not looked up (no Zoom id)" : !got ? "seats not looked up" : got.failed ? "seats could not be read" : got.seats != null ? `seats ${got.seats}` : "seats unknown (Zoom gives no capacity)";
           return `  - ${label}: ${statusW[r.status]}, ${healthW(r)}${needs}, ${seats}.`;

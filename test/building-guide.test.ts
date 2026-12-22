@@ -120,7 +120,7 @@ test("building_room_guide: status and seats only as read, unread is could not ch
   assert.match(text, /never call a room working when its health is not given/);
   assert.match(text, /write seats as not known; never guess a size/);
   assert.match(text, /say the guide may be missing rooms/);
-  assert.match(text, /no room ids, error codes, firmware or device models/);
+  assert.match(text, /no room ids \(except the note that tells two rooms of one name apart\), error codes, firmware or device models/);
   assert.match(text, /Do not send, post or email it/);
   assert.match(text, /calendar/);
   assert.match(text, /Never say all clear/);
@@ -135,4 +135,26 @@ test("README lists the guide and every_room, and counts the prompts right", () =
   const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
   assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
   assert.match(readme, /every_room/);
+});
+
+// Sonnet review of 8dc9ce1: rooms of one name never read alike; one with no id still needs attention when offline.
+test("every_room tells two rooms of one name apart, and an id-less offline room needs attention", async () => {
+  const rows = [
+    { name: "Nook", status: "Offline", health: "Healthy", location_id: "f1" },
+    { name: "nook", status: "Available", health: "Healthy", location_id: "f1" },
+    room("x", "Desk", "f1"),
+    room("y", "Desk", "f1", "In Meeting"),
+  ];
+  const a = await locationSummary(fake(rows), { place: "Building 1", everyRoom: true });
+  assert.match(a.summary, /^  - Nook \(no Zoom id, #\d\): offline, healthy, needs attention, seats not looked up \(no Zoom id\)\.$/m);
+  assert.match(a.summary, /^  - nook \(no Zoom id, #\d\): available, healthy, seats not looked up \(no Zoom id\)\.$/m);
+  assert.match(a.summary, /^  - Desk \(Zoom room x\): available/m);
+  assert.match(a.summary, /^  - Desk \(Zoom room y\): in a meeting/m);
+});
+
+test("building_room_guide keeps the twin note and names a room Zoom lists in two places", async () => {
+  const text = textOf(await (await connect()).getPrompt({ name: "building_room_guide", arguments: { place: "Building 1" } }));
+  assert.match(text, /keep that note so the two are told apart, and never merge them/);
+  assert.match(text, /says "Zoom lists it in" more than one place, name that room in the guide as not checked/);
+  assert.ok(readFileSync(new URL("../src/location-summary.ts", import.meta.url), "utf8").includes(": Zoom lists it in ${codes.size} places"));
 });
