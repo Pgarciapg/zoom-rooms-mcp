@@ -101,3 +101,19 @@ test("README lists the event check and counts the prompts right", () => {
   const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
   assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
 });
+
+// Muse assignment 12/22 (Sonnet review of 03bac07): a part-name "Found" (find_room picks a lone substring match) must
+// not be checked as the room asked for; it is could not check, naming the room it matched, so I can confirm or retry.
+test("event_rooms_check: a part-name match is never checked as the room asked for", async () => {
+  const text = textOf(await (await connect()).getPrompt({ name: "event_rooms_check", arguments: { rooms: "Lab, Conference 4B" } }));
+  assert.match(text, /if it says it found the room "by its id" or "by its exact name", or the name it found is the name given ignoring capitals and extra spaces, use that room's id/);
+  assert.match(text, /mark the room could not check: matched <the room it found>, confirm or give its exact name or id/);
+  assert.match(text, /Do not diagnose a room you marked could not check/);
+});
+
+test("event_rooms_check: a seats line does not hide a listed free room; no location or several places is could not check", async () => {
+  const text = textOf(await (await connect()).getPrompt({ name: "event_rooms_check", arguments: { rooms: "Huddle A" } }));
+  assert.match(text, /a "Could not check:" line about seats does not stop you using a listed room/);
+  assert.match(text, /says the room "has no Zoom location", says it "matches more than one place"/);
+  assert.match(text, /Ignore any sentence it writes about the not-ready room itself \("itself is free"\)/);
+});
