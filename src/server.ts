@@ -466,12 +466,13 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
       inputSchema: {
         place: z.string().min(1).max(200).optional().describe('Only this place and the floors under it, by its Zoom location name or code, like "Building 1"'),
         problems_only: z.boolean().optional().describe("Only the rooms needing attention (and any whose status Zoom did not give), every one named, still grouped by place; a place where every room read is fine is one line, clear in what was read."),
+        every_room: z.boolean().optional().describe("Also name every room read under its place, by name, with its status, health and seats from its Zoom profile (up to 40 profiles; past that, seats not looked up). Best with place. Ignored with problems_only."),
       },
       annotations: READ_ONLY,
     },
-    inTime(budget, async ({ place, problems_only }: { place?: string; problems_only?: boolean }, _late, startedAt) => {
+    inTime(budget, async ({ place, problems_only, every_room }: { place?: string; problems_only?: boolean; every_room?: boolean }, _late, startedAt) => {
       try {
-        const result = await locationSummary(zoomFor(startedAt), { place, history: await savedHistory(), problemsOnly: problems_only === true });
+        const result = await locationSummary(zoomFor(startedAt), { place, history: await savedHistory(), problemsOnly: problems_only === true, everyRoom: every_room === true });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);

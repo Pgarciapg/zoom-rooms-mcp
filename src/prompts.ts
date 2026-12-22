@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "building_room_guide"] as const;
 
 const MAX_EVENT_ROOMS = 10;
 
@@ -261,6 +261,41 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           'Not checked: if anything is listed under "Could not check:", one short line saying part of the room could not be read, so there may be more wrong than this notice says. Leave this part out if nothing is listed.',
           "5. Keep it under 90 words, short enough to paste into a calendar invite or a team chat. Say to me (not in the notice) that room calendars were not checked: Zoom's room list does not show bookings, so I need to find who booked the room. Do not send, post or email it, and book nothing: show me the text only.",
           "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
+  );
+
+  // Building room guide (Muse assignment 12/22): a paste-ready guide for visitors or new staff to the rooms in one
+  // building or floor, from rooms_by_location's every_room view. Working now only from a read status and health; seats
+  // only from the room's profile; anything not read is said as not known, never as fine. Reads only.
+  server.registerPrompt(
+    "building_room_guide",
+    {
+      title: "Building room guide",
+      description: `A short, paste-ready guide for visitors or new staff to the Zoom Rooms in one building or floor: each room with its seats and whether it is working right now, as Zoom reports it. Drafts text only; sends nothing${note}.`,
+      argsSchema: {
+        place: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(MAX_ROOM))
+          .describe("The building or floor, by its Zoom location name or code, like \"Building 1\""),
+      },
+    },
+    ({ place }) => {
+      const q = JSON.stringify(place);
+      return user(
+        [
+          `Write a short guide to the Zoom Rooms in the place ${q}, for visitors or new staff.`,
+          `1. Call rooms_by_location with place ${q} and every_room true. If it says ${q} "matches more than one place", ask me which one and write no guide. If it says "Could not read the room list", or that no room is counted there, say so and write no guide.`,
+          "2. Group the rooms by the floors it lists, in its order, and under each floor list each room line it gives under that floor (the lines starting with \"  - \" right under the floor), by name, in its order. For each room give:",
+          "Seats: the number after \"seats\" in its line. If its line says \"seats unknown\", \"seats could not be read\" or \"seats not looked up\", write seats as not known; never guess a size.",
+          'Working now: only for a room the tool calls available or in a meeting with healthy health and no "needs attention", say working now (and in a meeting now, if it says so). If it says needs attention, offline, warning or critical, say not working right now and, if the line gives it in brackets, what kind of problem in plain words. If it says "no health from Zoom", "status unknown" or another health word, say not checked; never call a room working when its health is not given.',
+          'Not checked: if its answer lists anything under "Could not check:", or says "some rooms here may be missing", add one short line at the end saying part of the place could not be read, so say the guide may be missing rooms or seats. Leave it out if nothing is listed.',
+          "3. Use plain words: no room ids, error codes, firmware or device models. Room, floor and building names are fine. Keep it short enough to paste into a welcome email or a team chat. Add one line at the end: working now means as of this check; room calendars were not checked, so a room may be booked later.",
+          "Do not send, post or email it: show me the text only.",
+          "The place is JSON-quoted; use the unescaped name when you call the tool.",
           honest,
         ].join("\n") + demoLine,
       );

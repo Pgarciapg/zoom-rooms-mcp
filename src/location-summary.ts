@@ -27,6 +27,8 @@ const NAMED_PROBLEMS = 3;
 /** Free rooms whose seats are read per place (each is one Zoom call), and in all, so a big account stays fast. */
 const SEAT_LOOKUP_PER_PLACE = FIT_LOOKUP_LIMIT;
 const SEAT_LOOKUP_TOTAL = 40;
+/** Most room profiles read for the every_room view's seats (Muse assignment 12/22); past that, "seats not looked up". */
+export const EVERY_ROOM_SEATS = 40;
 
 type Status = "offline" | "unknown" | "in_meeting" | "available";
 type Health = "critical" | "warning" | "other" | "healthy" | "none";
@@ -110,7 +112,7 @@ interface Room {
   healthText: string;
 }
 
-export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null; history?: CheckHistoryInput; problemsOnly?: boolean } = {}): Promise<LocationSummaryAnswer> => {
+export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null; history?: CheckHistoryInput; problemsOnly?: boolean; everyRoom?: boolean } = {}): Promise<LocationSummaryAnswer> => {
   const couldNotCheck: string[] = [];
   let rows: Record<string, unknown>[];
   let partial = false;
@@ -380,6 +382,19 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   // to SEAT_LOOKUP_PER_PLACE per place (by name) and SEAT_LOOKUP_TOTAL in all, worst place first. Unknown seats are said
   // as unknown; a failed read goes under could not check; nothing free is "none free", never a guessed room.
   const seatNote = new Map<PlaceSummary, string>();
+  // One profile read per room for this answer, shared by the free-room seats and the every_room view.
+  const seatReads = new Map<string, Promise<{ seats: number | null; failed: boolean }>>();
+  const seatOf = (id: string) => {
+    if (!seatReads.has(id))
+      seatReads.set(
+        id,
+        client.getRoom(id).then(
+          (d) => ({ seats: readCapacity(d), failed: false }),
+          () => ({ seats: null, failed: true }),
+        ),
+      );
+    return seatReads.get(id)!;
+  };
   const failedSeats: string[] = [];
   let budgetLeft = SEAT_LOOKUP_TOTAL;
   const plans = places.map((p) => {
@@ -392,13 +407,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   const seatsRead = await Promise.all(
     plans.map(({ look }) =>
       Promise.all(
-        look.map(async (f) => {
-          try {
-            return { f, seats: readCapacity(await client.getRoom(f.room.id)), failed: false };
-          } catch {
-            return { f, seats: null, failed: true };
-          }
-        }),
+        look.map(async (f) => ({ f, ...(await seatOf(f.room.id)) })),
       ),
     ),
   );
@@ -506,6 +515,47 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
   head += ` Across them: ${counts({ inMeeting: total("inMeeting"), available: total("available"), offline: total("offline"), unknownStatus: unknown })}.`;
   if (noHealth) head += ` Zoom gives no health for ${plural(noHealth, "room")}, so only offline rooms count as problems there.`;
 
+  // Every room view (Muse assignment 12/22, building guide): each room read in each place, by name ("Room 2" before
+  // "Room 10"), with its status and health as read and its seats from its own Zoom profile, up to EVERY_ROOM_SEATS
+  // profiles in all, worst place first. A room never reads as fine from what was not read.
+  const roomRows = new Map<PlaceSummary, string[]>();
+  if (opts.everyRoom && !opts.problemsOnly) {
+    let left = EVERY_ROOM_SEATS;
+    let notLooked = 0;
+    const failedRooms: string[] = [];
+    const statusW: Record<Status, string> = { available: "available", in_meeting: "in a meeting", offline: "offline", unknown: "status unknown" };
+    const healthW = (r: Room) => (r.health === "healthy" ? "healthy" : r.health === "warning" ? "warning" : r.health === "critical" ? "critical" : r.health === "none" ? "no health from Zoom" : `health "${r.healthText || "other"}" from Zoom`);
+    const planned = places.map((p) => {
+      const list = [...(byCode.get(p.code) ?? [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id));
+      return list.map((r) => {
+        const look = !!r.id && left > 0;
+        if (look) left--;
+        else if (r.id) notLooked++;
+        return { r, read: look ? seatOf(r.id) : null };
+      });
+    });
+    const done = await Promise.all(planned.map((rows) => Promise.all(rows.map(async (x) => ({ ...x, got: x.read ? await x.read : null })))));
+    places.forEach((p, i) => {
+      const rows = done[i]!;
+      const problem = new Map(p.problems.map((x) => [x.id, x]));
+      roomRows.set(
+        p,
+        rows.map(({ r, got }) => {
+          const twin = rows.filter((y) => y.r.name === r.name).length > 1;
+          const label = twin ? `${r.name} (${r.id ? `Zoom room ${cleanName(r.id)}` : "no Zoom id"})` : r.name;
+          const x = r.id ? problem.get(r.id) : undefined;
+          const kind = x?.standing ? x.standing.replace(/^needs attention:\s*/, "") : "";
+          const needs = x ? `, needs attention${kind && kind !== x.standing ? ` (${kind})` : ""}` : "";
+          if (got?.failed) failedRooms.push(`${label} in ${p.name}`);
+          const seats = !r.id ? "seats not looked up (no Zoom id)" : !got ? "seats not looked up" : got.failed ? "seats could not be read" : got.seats != null ? `seats ${got.seats}` : "seats unknown (Zoom gives no capacity)";
+          return `  - ${label}: ${statusW[r.status]}, ${healthW(r)}${needs}, ${seats}.`;
+        }),
+      );
+    });
+    if (failedRooms.length) couldNotCheck.push(`Seats: ${failedRooms.length === 1 ? "1 room's size" : `${failedRooms.length} rooms' sizes`} could not be read (${failedRooms.slice(0, 5).join("; ")}${failedRooms.length > 5 ? "; ..." : ""}).`);
+    if (notLooked) couldNotCheck.push(`Seats: only the first ${EVERY_ROOM_SEATS} rooms' sizes were looked up; ${notLooked} more say seats not looked up. Ask for one building or floor to see them.`);
+  }
+
   const lines = places.map((p) => {
     const health = `${p.noHealth ? `; no health from Zoom for ${p.noHealth}` : ""}${p.otherHealth.length ? `; other health from Zoom for ${p.otherHealth.length} (${p.otherHealth.slice(0, NAMED_PROBLEMS).join(", ")}${p.otherHealth.length > NAMED_PROBLEMS ? ", ..." : ""})` : ""}`;
     const shown = p.problems.slice(0, NAMED_PROBLEMS).map((x) => x.text);
@@ -521,7 +571,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     // places) are said on the counts too, never left to read as zero (Sonnet review of 04ea934).
     const missing = gaps || placeGap || treeGap || unsure.has(p.code) ? " in what was read (some rooms here may be missing)" : "";
     const notKnown = `${missing}${p.notKnown ? ` (${p.notKnown} more with status or health unknown, not counted as fine)` : ""}`;
-    return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${notKnown}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...standing].join("\n");
+    return [`- ${p.name}: ${plural(p.rooms, "room")}, ${need}${notKnown}: ${counts(p)}${health}.${probs}${repeatWords(p)}${seatNote.get(p) ?? ""}`, ...(roomRows.get(p) ?? standing)].join("\n");
   });
   // Problems only (Muse assignment, 12/15): each place with a problem room or a room of unknown status lists them all,
   // still grouped by place in the same order; a place where every read room is fine is one line, clear in what was read
