@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice"] as const;
 
 const MAX_EVENT_ROOMS = 10;
 
@@ -217,6 +217,43 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           "Result is Ready, Not ready or Could not check. After the table, one line: how many are ready, of how many.",
           "Book nothing and change nothing. Say that room calendars were not checked: Zoom's room list does not show later bookings.",
           "The room names are JSON-quoted; use the unescaped names when you call a tool.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
+  );
+
+  // Out-of-order notice (Claude pick, Muse confirmed 12/22): one problem room as a short paste-ready notice for the
+  // people who booked it. The last-worked line is said only from a time diagnose_room prints (its "last online" or an
+  // open issue's "since"); a time is never worked out from saved checks (Muse condition). Reads only; sends nothing.
+  server.registerPrompt(
+    "room_out_of_order_notice",
+    {
+      title: "Out-of-order notice",
+      description: `Write a short, plain-language notice for the people who booked one problem Zoom Room: what is wrong, a free room nearby to use instead, and when it last worked when Zoom gives that time. Drafts text only; sends and books nothing${note}.`,
+      argsSchema: {
+        room: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(QUERY_MAX))
+          .describe("The problem room's name or id, like \"Conference 4B\""),
+      },
+    },
+    ({ room }) => {
+      const q = JSON.stringify(room);
+      return user(
+        [
+          `Write a short out-of-order notice about the Zoom Room ${q} for the people who booked it.`,
+          `1. Call find_room with name ${q}. If it says "Found" a room, use that room's id (shown as "(id ...)"). If it says "Found" but also that the room list "was not read in full" (another room could match), and the name I gave was not the room's id, say it may be the wrong room and ask me to confirm before writing a notice. If it lists several rooms without finding one, ask me which one and write no notice. If it finds none, say so (if it lists anything under "Could not check:", say the room was not found in the part that was read, not that it is missing) and write no notice.`,
+          `2. Call diagnose_room with that id. If it says it could not check the room at all, write no notice and say why. If its first line is the room's name (with its place in brackets, when Zoom gives one) followed by ": all clear" and nothing is listed under "Could not check:", say the room shows no problem, so no notice is needed. If it lists no findings but lists something under "Could not check:", write no notice: say the room's state could not be fully read and list what could not be read, and never say the room is fine.`,
+          `3. Otherwise the room has a problem. Call find_free_room with near set to that id, and take the first room it lists (named with "(Zoom room ...)"), passing on any problem-history note it gives for that room in plain words (for example: it has had problems before, so test it first). Write no free room nearby only if it lists no rooms and says nothing could not be read; if it failed, could not find the room, matched several rooms or lists anything under "Could not check:", write could not check for a free room nearby.`,
+          "4. Write the notice in plain words for people who are not AV specialists: no device model names, firmware numbers, room ids or error codes. Say \"the camera\", \"the room computer\", \"the screen\". Room and place names are fine. Use these short parts, in this order:",
+          'What is wrong: the first finding in its "Findings, worst first:" list, in one plain sentence, and one more if a second finding affects the meeting.',
+          "Use instead: the free room nearby from step 3, or what step 3 says when there is none or it could not be checked.",
+          'Last worked: only from a time diagnose_room gives in its findings: its "(last online ...)" time for the room computer, or the "since ..." time of an open issue, said as reported since that time. Never work out a time from saved checks, problem streaks or reliability notes. If it gives no such time, write that when the room last worked could not be checked.',
+          'Not checked: if anything is listed under "Could not check:", one short line saying part of the room could not be read, so there may be more wrong than this notice says. Leave this part out if nothing is listed.',
+          "5. Keep it under 80 words, short enough to paste into a calendar invite or a team chat. Say to me (not in the notice) that room calendars were not checked: Zoom's room list does not show bookings, so I need to find who booked the room. Do not send, post or email it, and book nothing: show me the text only.",
+          "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
           honest,
         ].join("\n") + demoLine,
       );
