@@ -40,7 +40,8 @@ test("firmware_update_plan uses only diagnose_rooms (and names diagnose_room for
     [", all on firmware ", ", all on firmware ${fw}"],
     [" on firmware ", " on firmware ${fs[0]!.firmware} across "],
     ["failing units run firmware", '"failing")} ${bad.length === 1 ? "runs" : "run"} firmware'],
-    ["   Check: ", "`   Check: ${p.check}`"],
+    ["newer or older version", "whether a newer or older version fixes it"],
+    ["working units run", '"working")} ${good.length === 1 ? "runs" : "run"} ${or(goodFw)}'],
     ["Could not check:", '"Could not check:"'],
     ["not diagnosed in this call", "not diagnosed in this call"],
     ["Could not be read:", '"Could not be read:"'],
@@ -57,12 +58,20 @@ test("firmware_update_plan: firmware only as listed, no target version, unread i
   // Muse conditions (12/22).
   assert.match(text, /Write each firmware exactly as diagnose_rooms gives it/);
   assert.match(text, /Never name a target, newer or recommended firmware version/);
-  assert.match(text, /only the version diagnose_rooms itself names in that group's Check line, said as what the working units run/);
+  assert.match(text, /no version is proposed by this plan, and only shape C's working version is named, as what the working units run/);
+  // Sonnet review of bffeb6d: per-shape rules.
+  assert.match(text, /its "   - " lines give no firmware, so every room in it runs the title's version/);
+  assert.match(text, /Do not repeat its Check line's "newer or older version" wording/);
+  assert.match(text, /Rooms: the failing rooms only/);
+  assert.match(text, /working, for comparison only/);
+  assert.match(text, /never as a target or a newer version/);
+  assert.match(text, /"Same model failing, firmware not shared"/);
+  assert.match(text, /say the firmware differs only when two lines show different versions/);
+  assert.match(text, /It is not an update item/);
   assert.match(text, /Never say a device needs updating unless diagnose_rooms groups it/);
   assert.match(text, /never as fine and never filled in/);
   assert.match(text, /no firmware pattern was found in what could be read/);
   assert.match(text, /never say the firmware is fine or up to date/);
-  assert.match(text, /as steps to try, not as work done/);
   assert.match(text, /Change nothing and send nothing/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
