@@ -65,6 +65,16 @@ test("room_out_of_order_notice uses only find_room, diagnose_room and find_free_
     ["(Zoom room ", "(Zoom room ${"],
     ["(last online ", "(last online ${"],
     ["since ", "since ${"],
+    ["by its id", '"by its id"'],
+    ["by its exact name", '"by its exact name"'],
+    ["(Zoom gives no health)", '" (Zoom gives no health)"'],
+    ["has no Zoom location", "has no Zoom location, so no"],
+    ["matches more than one place", "matches more than one place ("],
+    ["itself is free", "itself is ${"],
+    ["that were read", '" that were read"'],
+    ["Could not read the room list", "Could not read the room list"],
+    ["Health is ", "Health is ${"],
+    ["can be checked until it is back", "can be checked until it is back"],
   ];
   for (const [w, out] of emitted) {
     assert.ok(text.includes(w), `prompt: ${w}`);
@@ -76,19 +86,35 @@ test("room_out_of_order_notice uses only find_room, diagnose_room and find_free_
 test("room_out_of_order_notice: last worked only from a time the tool gives, plain words, nothing sent or booked", async () => {
   const text = textOf(await (await connect()).getPrompt({ name: NAME, arguments: { room: "Conference 4B" } }));
   // Muse condition (12/22): the last-worked line is stated only when the data supports it, never implied.
-  assert.match(text, /Last worked: only from a time diagnose_room gives/);
+  assert.match(text, /Since when: only from a time diagnose_room gives in the finding used under What is wrong/);
+  assert.match(text, /Zoom last saw the room computer online at <time>/);
+  assert.match(text, /Zoom shows this problem open since <time>/);
+  assert.match(text, /Never write "last worked at", "working until" or "fine until"/);
+  assert.match(text, /never work out a time from saved checks, problem streaks or reliability notes/);
+  assert.match(text, /Copy the time exactly as diagnose_room gives it/);
   assert.match(text, /when the room last worked could not be checked/);
-  assert.match(text, /Never work out a time from saved checks, problem streaks or reliability notes/);
+  assert.doesNotMatch(text, /Last worked:/, "no part is labelled as when it last worked");
   // No notice for a room that is fine, or that could not be read at all.
   assert.match(text, /no notice is needed/);
   assert.match(text, /could not check the room at all, write no notice/);
   assert.match(text, /never say the room is fine/);
   // Free room: only a clean answer gives "no free room nearby".
-  assert.match(text, /Write no free room nearby only if it lists no rooms and says nothing could not be read/);
-  assert.match(text, /could not check for a free room nearby/);
-  assert.match(text, /passing on any problem-history note/);
-  // Partial list: the found room may be the wrong one.
-  assert.match(text, /"was not read in full" \(another room could match\)/);
+  // Sonnet review of 03bac07: free room choice and its failure words.
+  assert.match(text, /use the first one with no problem-history note and no "\(Zoom gives no health\)"/);
+  assert.match(text, /without the times in the note/);
+  assert.match(text, /A "Could not check:" line about seats does not stop you using a listed room/);
+  assert.match(text, /says the room "has no Zoom location", says it "matches more than one place"/);
+  assert.match(text, /write could not check for a free room/);
+  assert.match(text, /Ignore any sentence it writes about the problem room itself \("itself is free"\)/);
+  assert.match(text, /calendar not checked, so confirm it is free before moving/);
+  // Wrong-room guard: only an id, exact name or same name goes on without asking.
+  assert.match(text, /"by its id" or "by its exact name"/);
+  assert.match(text, /ask me to confirm before writing a notice/);
+  assert.match(text, /"that were read", "could not be read" or "Could not read the room list"/);
+  // Offline hides the rest; a bare health finding gives no cause.
+  assert.match(text, /nothing else in the room can be checked until it is back/);
+  assert.match(text, /Skip a "Health is \.\.\." finding/);
+  assert.match(text, /use the room name diagnose_room gives/);
   // Plain words for people who booked the room.
   assert.match(text, /no device model names, firmware numbers, room ids or error codes/);
   assert.match(text, /Do not send, post or email it, and book nothing/);
