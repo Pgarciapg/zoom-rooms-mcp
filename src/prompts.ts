@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "room_back_in_service_notice", "building_room_guide", "firmware_update_plan"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "room_back_in_service_notice", "room_handback_summary", "building_room_guide", "firmware_update_plan"] as const;
 
 const MAX_EVENT_ROOMS = 10;
 
@@ -304,6 +304,48 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           'When: say "as of this check" only. Never give a time it was fixed, how long it was down, or a date, and never work one out from the saved checks: Zoom gives no time for it.',
           "Tip: one short line asking people to report it if something still does not work.",
           "5. Keep it under 70 words, short enough to paste into a calendar invite or a team chat. Say to me (not in the notice) that room calendars were not checked: Zoom's room list does not show bookings, so I need to find who was told the room was out. Do not send, post or email it, and book nothing: show me the text only.",
+          "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
+  );
+
+  // Fix hand-back summary (Claude pick, Muse confirmed 12/23): when an AV tech finishes work on one room, diagnose_room's
+  // read of it as a plain summary: what reads fine now, what still has a problem, what could not be read. "Fine" only
+  // from what diagnose_room lists as online or all clear; no "fixed" claim unless it reads all clear with nothing
+  // unread (Muse condition). Reads only; sends nothing.
+  server.registerPrompt(
+    "room_handback_summary",
+    {
+      title: "Fix hand-back summary",
+      description: `After work on one Zoom Room, a short plain-language summary for the ticket or the room's owner: what reads fine now, what still has a problem, and what could not be read. Never says fixed unless the room reads all clear with nothing unread. Reads only; sends nothing${note}.`,
+      argsSchema: {
+        room: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(QUERY_MAX))
+          .describe("The room that was worked on, by name or id, like \"Conference 4B\""),
+      },
+    },
+    ({ room }) => {
+      const q = JSON.stringify(room);
+      return user(
+        [
+          `Write a short hand-back summary for the Zoom Room ${q}: work on it has just finished, and I need what reads fine now, what still has a problem and what could not be read.`,
+          `1. Call find_room with name ${q}. If it lists several rooms without finding one, ask me which one and write no summary. If it finds none: when its answer says "that were read", "could not be read" or "Could not read the room list", say the room could not be checked in the room list, not that it is missing; otherwise say no room matches. Write no summary either way. If it says "Found" a room, use that room's id (shown as "(id ...)"). Before writing, confirm it is the room I meant: if it says it found the room "by its id", go on. If it says "by its exact name", go on, unless it also says the room list "was not read in full" (another room could match). Otherwise (only part of a name matched, or that partial list) tell me the room it found and ask me to confirm before writing a summary.`,
+          `2. Call diagnose_room with that id, and use the room name diagnose_room gives. If it says it could not check the room at all, write no summary and say why.`,
+          `3. Open with one result line, from diagnose_room's first line only:`,
+          `- If its first line is the room's name (with its place in brackets, when Zoom gives one) followed by ": all clear" and nothing is listed under "Could not check:": the room reads all clear now, so the work can be handed back as fixed.`,
+          `- If it says "no problems found in what could be read": no problem was found, but not everything could be read. This is not an all-clear: the room is not confirmed fixed.`,
+          `- If it lists anything under "Findings, worst first:": the room still has a problem, so it is not fixed.`,
+          `Never write "fixed", "resolved", "all good" or "ready to close" unless the first case applies, and never say all clear for a room in the other two.`,
+          `4. Then these short parts, in this order, each only from diagnose_room's own lines; leave a part out when it has nothing in it:`,
+          `Reads fine now: only devices its "Devices:" list gives as Online (any capitals), by name, and, only in the all-clear case, the health and the room computer as its first line gives them ("Health is ..., the room computer is ..."). Never call a device or part fine that diagnose_room does not list as online, and never call the room's health or room computer fine outside the all-clear case.`,
+          `Still a problem: each finding under "Findings, worst first:", worst first, in one plain sentence each, with its "Check:" line as the next step to try, never as work done. Also any device in its "Devices:" list that is not Online, if no finding covers it.`,
+          `Could not read: everything under "Could not check:", in plain words, as not checked, never as fine.`,
+          `If it shows "Firmware mismatch in this room:", add one line that the room has mixed firmware on one kind of device, to line up later; it does not change the result line.`,
+          "5. Write it in plain words for someone who is not an AV specialist: device names as diagnose_room lists them are fine, but no firmware numbers, room ids or error codes. Keep it under 120 words, short enough to paste into a ticket or a team chat. Do not send, post or email it: show me the text only.",
           "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
           honest,
         ].join("\n") + demoLine,
