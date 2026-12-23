@@ -107,6 +107,10 @@ test("room_swap_note: fits only on read seats, a fresh all-clear read, nothing b
   assert.match(text, /otherwise write could not check for a free room that fits/);
   // Note shape and honesty.
   assert.match(text, /calendar not checked, so confirm it is free before moving/);
+  // Codex review of 705aca4: the note never says why the first room is out (it is not checked); same names told apart.
+  assert.match(text, /give no reason for the move unless I gave one: this note does not check the first room/);
+  assert.doesNotMatch(text, /it has a problem today/);
+  assert.match(text, /share the picked room's name, add its place/);
   assert.match(text, /no device model names, firmware numbers, room ids or error codes/);
   assert.match(text, /Do not send, post or email it, and book nothing/);
   assert.match(text, /say the room lookup failed, never that no room matches/);
