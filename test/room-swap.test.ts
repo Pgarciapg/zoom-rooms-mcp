@@ -70,7 +70,11 @@ test("room_swap_note uses only find_room, find_free_room and diagnose_room, quot
     ["Could not read the room list", "Could not read the room list"],
     ["(Zoom room ", "(Zoom room ${"],
     ["capacity unknown, not counted as seating ", "capacity unknown, not counted as seating ${"],
-    ["that was read seats ", "that was read seats ${"],
+    ["that was read seats at least ", "that was read seats ${seatsWords}"],
+    ["is free and healthy", "is free and healthy${where} right now"],
+    ["Not everything could be read", "Not everything could be read, so this may be incomplete."],
+    ["with a Zoom id", '" with a Zoom id"'],
+    ["all clear for health and devices, but not for this meeting size", "all clear for health and devices, but not for this meeting size"],
     ["no known capacity", "no known capacity, so"],
     ["has no Zoom location", "has no Zoom location, so no"],
     ["matches more than one place", "matches more than one place ("],
@@ -95,6 +99,11 @@ test("room_swap_note: fits only on read seats, a fresh all-clear read, nothing b
   assert.match(text, /try the next fitting room, at most 3 in all/);
   // None only on a clean answer.
   assert.match(text, /write that no free room nearby seats 8 only if/);
+  // Sonnet review of e7d4181: the tool's own none-fits and none-free words; the all-clear line with its period.
+  assert.match(text, /"that was read seats at least 8 " \(then "people" or "person"\)/);
+  assert.match(text, /no room "is free and healthy" in the same Zoom location right now without "Not everything could be read" and without " with a Zoom id"/);
+  assert.match(text, /followed by ": all clear\." with that period/);
+  assert.match(text, /tell me how many fitting rooms were not read fresh/);
   assert.match(text, /otherwise write could not check for a free room that fits/);
   // Note shape and honesty.
   assert.match(text, /calendar not checked, so confirm it is free before moving/);
