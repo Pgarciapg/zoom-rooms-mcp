@@ -88,7 +88,7 @@ test("room_handback_summary: fixed only on a clean all-clear, fine only from wha
   assert.match(text, /followed by ": all clear" and nothing is listed under "Could not check:"/);
   assert.match(text, /Never write "fixed", "resolved", "all good" or "ready to close" unless/);
   assert.match(text, /This is not an all-clear/);
-  assert.match(text, /could not check the room at all, write no summary/);
+  assert.match(text, /could not check the room at all, returns an error, or says Zoom was too slow, write no summary/);
   // Three parts, each only from diagnose_room's own lines.
   assert.match(text, /Reads fine now:/);
   assert.match(text, /Still a problem:/);
@@ -102,7 +102,9 @@ test("room_handback_summary: fixed only on a clean all-clear, fine only from wha
   // Codex review of 691f893.
   assert.match(text, /Leave a device out if any finding names that device; when a finding names only a kind of device/);
   assert.match(text, /say the room lookup failed, never that no room matches/);
-  assert.match(text, /whose status Zoom did not give \(no status\) goes under Could not read/);
+  // Sonnet re-review of ae4cafc: "no status" is a finding, kept as a problem; a diagnose_room error writes no summary.
+  assert.match(text, /A device with "no status" stays here, said as: Zoom gave no status for it, so it is not confirmed working/);
+  assert.match(text, /returns an error, or says Zoom was too slow, write no summary and say why: the room was not checked/);
   assert.match(text, /the three worst findings with their next steps, then how many more findings there are, and never drop anything under Could not read/);
   assert.match(text, /mixed firmware on some devices/);
   assert.match(text, /If two devices share a name and type, call neither fine unless both are listed online/);
