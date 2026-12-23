@@ -132,7 +132,7 @@ test("README lists the guide and every_room, and counts the prompts right", () =
   const section = readme.slice(readme.indexOf("## Ready-made prompts"), readme.indexOf("## Development"));
   const rows = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]);
   assert.deepEqual(rows.sort(), [...PROMPT_NAMES].sort());
-  const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+  const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen"];
   assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
   assert.match(readme, /every_room/);
 });

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "room_back_in_service_notice", "room_handback_summary", "building_room_guide", "firmware_update_plan"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "room_back_in_service_notice", "room_handback_summary", "room_swap_note", "building_room_guide", "firmware_update_plan"] as const;
 
 const MAX_EVENT_ROOMS = 10;
 
@@ -352,6 +352,48 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           `If its first line says a meeting is running in the room right now, add one line that the room is in use, so test it after the meeting; in the all-clear case it is still handed back as fixed. Ignore its free rooms nearby and anything it says about other rooms with the same problem: this summary is about this room only.`,
           `If it shows "Firmware mismatch in this room:", add one line that the room has mixed firmware on some devices, to line up later; it does not change the result line.`,
           "5. Write it in plain words for someone who is not an AV specialist: device names as diagnose_room lists them are fine, but no firmware numbers, room ids or error codes. Keep it under 120 words, short enough to paste into a ticket or a team chat; if there are too many findings for that, give the result line, the three worst findings with their next steps, then how many more findings there are, and never drop anything under Could not read. Do not send, post or email it: show me the text only.",
+          "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
+  );
+
+  // Meeting-day room swap note (Claude pick, Muse confirmed 12/23): one problem room and a meeting size as a short note
+  // naming one free room nearby that fits. A room fits only when find_free_room read its seats and they meet the size
+  // (Muse condition: seats not read is could not check, never a fit); the pick is read fresh with diagnose_room before
+  // it is named. Reads only; books nothing.
+  server.registerPrompt(
+    "room_swap_note",
+    {
+      title: "Meeting-day room swap",
+      description: `For a meeting in a problem Zoom Room: a short note naming one free room nearby that seats the meeting, read fresh. A room is called a fit only when Zoom gives its seats and they are enough. Drafts text only; books and sends nothing${note}.`,
+      argsSchema: {
+        room: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(QUERY_MAX))
+          .describe("The problem room's name or id, like \"Conference 4B\""),
+        attendees: z
+          .string()
+          .transform((v) => v.trim())
+          .refine((v) => /^[1-9][0-9]*$/.test(v) && Number(v) <= MAX_ATTENDEES, {
+            message: `attendees must be a whole number from 1 to ${MAX_ATTENDEES}`,
+          })
+          .describe("How many people are coming"),
+      },
+    },
+    ({ room, attendees }) => {
+      const q = JSON.stringify(room);
+      const n = attendees;
+      return user(
+        [
+          `A meeting of ${n} people is booked in the Zoom Room ${q}, which has a problem. Write a short note moving it to one free room nearby that seats ${n}.`,
+          `1. Call find_room with name ${q}. If find_room returns an error or says Zoom was too slow, say the room lookup failed, never that no room matches, and write no note. If it lists several rooms without finding one, ask me which one and write no note. If it finds none: when its answer says "that were read", "could not be read" or "Could not read the room list", say the room could not be checked in the room list, not that it is missing; otherwise say no room matches. Write no note either way. If it says "Found" a room, use that room's id (shown as "(id ...)"). Before writing, confirm it is the room I meant: if it says it found the room "by its id", go on. If it says "by its exact name", go on, unless it also says the room list "was not read in full" (another room could match). Otherwise (only part of a name matched, or that partial list) tell me the room it found and ask me to confirm before writing a note.`,
+          `2. Call find_free_room with near set to that id and min_seats set to ${n}. Ignore any sentence it writes about the problem room itself ("itself is free"). Its rooms are listed as "- <name> (Zoom room <id>): <text>". Only a line whose text starts "seats " is a room that fits. A line whose text starts "capacity unknown, not counted as seating " had no seats read: never present it as a fit; name it only as could not check.`,
+          `3. Take the fitting rooms in its order, the ones with no problem-history note (a "; " note after the seats) first. For each, call diagnose_room with that room's id and attendees ${n}. Use the room only if its first line is the room's name (with its place in brackets, when Zoom gives one) followed by ": all clear", it lists nothing under "Could not check:", it does not say "A meeting is running in it right now", and it says "seats <n>, fits a meeting of ${n}". Otherwise try the next fitting room, at most 3 in all. If the room you use has a problem-history note, say in the note to test it first.`,
+          `4. If no room passes: write that no free room nearby seats ${n} only if find_free_room says "No free room" ... "that was read seats " ${n}, says nothing about rooms with "no known capacity", and lists nothing under "Could not check:". If it failed, says the room "has no Zoom location", says it "matches more than one place", names rooms with no known capacity, lists anything under "Could not check:", or the fitting rooms you read did not pass, otherwise write could not check for a free room that fits, and name the rooms whose seats were not read.`,
+          `5. Write the note in plain words for the people coming: no device model names, firmware numbers, room ids or error codes. Room and place names are fine. Say the meeting moves from the problem room (it has a problem today) to the room from step 3, with its seats, as free in Zoom right now in the same Zoom location (calendar not checked, so confirm it is free before moving). Or, with no room, say what step 4 says. Keep it under 60 words. Do not send, post or email it, and book nothing: show me the text only, and tell me (not in the note) that room calendars were not checked.`,
           "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
           honest,
         ].join("\n") + demoLine,
