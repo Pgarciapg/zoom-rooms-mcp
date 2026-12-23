@@ -1,0 +1,103 @@
+// Room health digest prompt (Claude pick, Muse confirmed 12/23): for one place, what recovered, what is still out and
+// repeat problems since the last saved check. Repeat problems only as what_changed itself reports them between the two
+// compared checks (Muse condition: no new history); the window named as the tool gives it; not compared said as such.
+// Reads only; moves no saved starting point.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { DemoZoomRoomsClient } from "../src/client.ts";
+import { createServer } from "../src/server.ts";
+import { PROMPT_NAMES } from "../src/prompts.ts";
+
+const connect = async (source: "demo" | "zoom" = "demo") => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source });
+  const c = new Client({ name: "t", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  return c;
+};
+const textOf = (r: { messages: { role: string; content: any }[] }) => {
+  assert.equal(r.messages.length, 1);
+  assert.equal(r.messages[0]!.role, "user");
+  return r.messages[0]!.content.text as string;
+};
+const namedTools = (text: string) => [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((m) => m[0]);
+const toolSource = () =>
+  ["changes.ts", "changes-place.ts", "attention.ts", "streak.ts"]
+    .map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"))
+    .join("\n")
+    .split("\n")
+    .filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l))
+    .map((l) => l.replace(/\/\/.*$/, "").replace(/\/\*.*?\*\//g, ""))
+    .join("\n");
+const NAME = "room_health_digest";
+
+test("room_health_digest is listed with one required place argument, demo disclosed only in demo", async () => {
+  assert.ok((PROMPT_NAMES as readonly string[]).includes(NAME));
+  const p = (await (await connect()).listPrompts()).prompts.find((x) => x.name === NAME);
+  assert.ok(p, "listed");
+  assert.equal(p!.title, "Room health digest");
+  assert.deepEqual(p!.arguments?.map((a) => [a.name, a.required ?? false]), [["place", true]]);
+  assert.match(p!.description ?? "", /demo data/);
+  const real = (await (await connect("zoom")).listPrompts()).prompts.find((x) => x.name === NAME);
+  assert.doesNotMatch(real!.description ?? "", /demo/);
+});
+
+test("room_health_digest quotes the place on one line and caps its length", async () => {
+  const c = await connect("zoom");
+  const text = textOf(await c.getPrompt({ name: NAME, arguments: { place: '  Building\n"1" ' } }));
+  assert.match(text, /place "Building \\"1\\""/);
+  await assert.rejects(c.getPrompt({ name: NAME, arguments: { place: "   " } }));
+  await assert.rejects(c.getPrompt({ name: NAME, arguments: { place: "x".repeat(121) } }));
+});
+
+test("room_health_digest uses only what_changed and get_rooms_needing_attention, quoting their words", async () => {
+  const text = textOf(await (await connect("zoom")).getPrompt({ name: NAME, arguments: { place: "Building 1" } }));
+  assert.deepEqual([...new Set(namedTools(text))].sort(), ["get_rooms_needing_attention", "what_changed"]);
+  const src = toolSource();
+  const emitted: [string, string][] = [
+    ["Give a building or floor to look in", "Give a building or floor to look in"],
+    ["No room is in a place matching", "No room is in a place matching"],
+    ["no earlier saved check to compare against", "no earlier saved check to compare against"],
+    ["since the last check (", "since the last check (${"],
+    ["Not compared here:", "Not compared here: ${"],
+    ["could not be placed", "could not be placed (a removed room"],
+    ["Now a repeat problem", "`Now a repeat problem: the room list"],
+    ["Recovered: ", "`Recovered: the room list"],
+    ["[better]", "[${c.direction}] ${c.text}"],
+    ["Back online (now ", "Back online (now ${"],
+    ["Issue closed: ", "`Issue closed: ${"],
+    ["Problem streak", "Problem streak: ${"],
+    ["No previous check to compare against.", '"No previous check to compare against."'],
+  ];
+  for (const [w, out] of emitted) {
+    assert.ok(text.includes(w), `prompt: ${w}`);
+    assert.ok(src.includes(out), `tool output: ${out}`);
+  }
+  assert.doesNotMatch(text, /demo/i);
+});
+
+test("room_health_digest: repeats only from what_changed, the window as given, nothing saved or sent", async () => {
+  const text = textOf(await (await connect()).getPrompt({ name: NAME, arguments: { place: "Building 1" } }));
+  // Never moves the saved starting point.
+  assert.match(text, /what_changed with save set to false and place "Building 1"/);
+  assert.match(text, /call what_changed again with save set to false and no place/);
+  assert.doesNotMatch(text, /this saves/);
+  // Window: named as the tool gives it; never called a week.
+  assert.match(text, /Copy the time exactly as it gives it/);
+  assert.match(text, /never call it a week/);
+  // Muse condition (12/23): repeat problems only as what_changed reports them; no streaks, no new history.
+  assert.match(text, /only every room what_changed calls "Now a repeat problem"/);
+  assert.match(text, /Do not use get_rooms_needing_attention's "Problem streak" lines/);
+  assert.match(text, /none reported between the two checks/);
+  // Not compared read as not compared.
+  assert.match(text, /as not compared, never as fine or fixed/);
+  assert.match(text, /no earlier saved check to compare against/);
+  // Plain words, nothing sent.
+  assert.match(text, /no device model names, firmware numbers, room ids or error codes/);
+  assert.match(text, /Do not send, post or email it/);
+  assert.match(text, /Never say all clear/);
+  assert.match(text, /demo mode/);
+});

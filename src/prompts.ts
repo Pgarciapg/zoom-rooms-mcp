@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "room_back_in_service_notice", "room_handback_summary", "room_swap_note", "building_room_guide", "firmware_update_plan"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "room_back_in_service_notice", "room_handback_summary", "room_swap_note", "room_health_digest", "building_room_guide", "firmware_update_plan"] as const;
 
 const MAX_EVENT_ROOMS = 10;
 
@@ -397,6 +397,45 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           `4. If no room passes: write that no free room nearby seats ${n} only if find_free_room's answer is clean: it says "No free room" ... "that was read seats at least ${n} " (then "people" or "person"), or it says no room "is free and healthy" in the same Zoom location right now without "Not everything could be read" and without " with a Zoom id"; and it says nothing about rooms with "no known capacity", and lists nothing under "Could not check:". If it failed, says the room "has no Zoom location", says it "matches more than one place", names rooms with no known capacity, lists anything under "Could not check:", or the fitting rooms you read did not pass, otherwise write could not check for a free room that fits, and name the rooms whose seats were not read.`,
           `5. Write the note in plain words for the people coming: no device model names, firmware numbers, room ids or error codes. Room and place names are fine; if two rooms in find_free_room's list share the picked room's name, add its place from diagnose_room's first line so people can tell it apart. Say the meeting moves from the first room to the room from step 3, with its seats (give no reason for the move unless I gave one: this note does not check the first room), as free in Zoom right now in the same Zoom location (calendar not checked, so confirm it is free before moving). Or, with no room, say what step 4 says. Keep it under 60 words. Do not send, post or email it, and book nothing: show me the text only, and tell me (not in the note) that room calendars were not checked.`,
           "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
+  );
+
+  // Room health digest (Claude pick, Muse confirmed 12/23): one place since the last saved check: what recovered, what is
+  // still out, repeat problems. Repeats only as what_changed itself reports them between the two compared checks (Muse
+  // condition: no streaks, no new history); the window named as what_changed gives it, never called a week; anything not
+  // compared said as not compared. Both what_changed calls use save false, so no saved starting point moves.
+  server.registerPrompt(
+    "room_health_digest",
+    {
+      title: "Room health digest",
+      description: `A short, plain-language digest for one building or floor since the last saved check: rooms that recovered, rooms still needing attention, and repeat problems as what_changed reports them, with the time span it compares. Anything not compared is said as not compared. Reads only; moves no saved check and sends nothing${note}.`,
+      argsSchema: {
+        place: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(120))
+          .describe("A building or floor, like \"Building 1\" or \"Building 1 Floor 4\""),
+      },
+    },
+    ({ place }) => {
+      const q = JSON.stringify(place);
+      return user(
+        [
+          `Write a short room health digest for the place ${q}.`,
+          `1. Call what_changed with save set to false and place ${q}. If it says "Give a building or floor to look in" or "No room is in a place matching", say so with the places it lists and write no digest. If it fails, returns an error or says Zoom was too slow, say the changes could not be read and write no digest. If it says there is "no earlier saved check to compare against", say nothing can be compared yet, so recovered rooms and repeat problems were not checked, and go on to step 3.`,
+          `2. To name the window, call what_changed again with save set to false and no place, and use only its first line: if it says "since the last check (" a time ")", the digest covers that span. Copy the time exactly as it gives it, and never call it a week, a day or any span it does not give. If that line gives no time, or says "No previous check to compare against.", say the span could not be told.`,
+          `3. Call get_rooms_needing_attention with place ${q}.`,
+          "Then write the digest in these short parts, in this order, each only from these tools' own lines; leave a part out when it has nothing in it, except Repeat problems:",
+          `Covers: the span from step 2, and how many rooms what_changed says are there.`,
+          `Recovered: each room under what_changed's place view with a "[better]" line that starts "Recovered: ", "Back online (now ", "Issue closed: " or "Health better: ", or ends a device name with ": back online (was ", with what came back in one plain phrase. "Back online" means only that the room computer is up again. A room here can still be listed under Still out.`,
+          `Still out: get_rooms_needing_attention's own count of rooms that need attention, never a count of your own, then the worst rooms first, each with its next step as a step to try, never as work done. If it says some rooms could not be read, say so.`,
+          `Repeat problems: only every room what_changed calls "Now a repeat problem", with the number of checks it gives. Do not use get_rooms_needing_attention's "Problem streak" lines, and add no history of your own. If what_changed compared and calls no room that, say none reported between the two checks; if it could not compare (step 1), say repeat problems were not checked.`,
+          `Not compared: what_changed's "Not compared here:" line and any changes it says "could not be placed", in plain words, as not compared, never as fine or fixed. Leave this out only if there is nothing in it.`,
+          "Write it in plain words for a manager or facilities, not AV specialists: no device model names, firmware numbers, room ids or error codes. Room and place names are fine. Keep it under 150 words. Do not send, post or email it: show me the text only.",
+          "The place is JSON-quoted; use the unescaped name when you call a tool.",
           honest,
         ].join("\n") + demoLine,
       );
