@@ -76,6 +76,13 @@ test("room_back_in_service_notice uses only find_room, diagnose_room and what_ch
     ["No previous check to compare against.", '"No previous check to compare against."'],
     ["Not compared:", '"Not compared:"'],
     ["(Zoom room ", "(Zoom room ${"],
+    ["Health better: ", "`Health ${hn > hw ? \"worse\" : \"better\"}: ${"],
+    ["[worse]", 'hn > hw ? "worse" : "better"'],
+    ["Not read in this first check:", '"Not read in this first check:"'],
+    ["not compared as a firmware change", "so it was not compared as a firmware change"],
+    ["Open issues for ", "`Open issues for ${"],
+    ["compared with an older reading", "compared with an older reading, ${"],
+    ["not counted as back online", "; not counted as back online."],
   ];
   for (const [w, out] of emitted) {
     assert.ok(text.includes(w), `prompt: ${w}`);
@@ -97,11 +104,27 @@ test("room_back_in_service_notice: works again only after a recorded problem, al
   assert.match(text, /could not be fully read.*write no notice/);
   assert.match(text, /never say the room is fine/);
   // Muse condition (12/23): "works again" only when the data shows the room had a problem before.
-  assert.match(text, /Only under that room's own heading/);
+  assert.match(text, /Only lines under that room's own heading count; lines under any other room's heading never do/);
   assert.match(text, /Use the "works again" wording only in case A/);
   assert.match(text, /Never write "back in service", "fixed", "working again", "works again" or "repaired" in case B or C/);
-  assert.match(text, /no problem on record to come back from/);
-  assert.match(text, /whether it had a problem before could not be checked/);
+  assert.match(text, /shows no problem for this room to come back from/);
+  assert.match(text, /Whether it had a problem before could not be checked/);
+  assert.match(text, /check these in order and follow the first that fits/);
+  // Sonnet review of db62b8d: health getting better is a recovery; [changed] lines never are.
+  assert.match(text, /"Issue closed: " or "Health better: "/);
+  assert.match(text, /"\[changed\]" lines .* never count/);
+  // A [worse] line on the room means the reads disagree: no notice.
+  assert.match(text, /has a "\[worse\]" line: the two reads disagree\. Write no notice/);
+  // Not compared in every form that can cover the room, named or only counted; firmware-only lines do not block.
+  assert.match(text, /"Not compared:" or "Not read in this first check:" names the room in any form/);
+  assert.match(text, /unless that line is only about firmware \("not compared as a firmware change"\)/);
+  assert.match(text, /"Open issues for <n> rooms", "<n> rooms were compared with an older reading", or a list ending "and <n> more"/);
+  assert.match(text, /said Zoom was too slow, or said it could not compare/);
+  // First run is "could not be checked", never "no problem on record".
+  assert.match(text, /"No previous check to compare against\." \(there is no earlier saved check, so tell me that\)/);
+  // Heading matched without diagnose_room's place; unclear heading is C.
+  assert.match(text, /It never adds the place in brackets/);
+  assert.match(text, /If you cannot tell which heading, if any, is this room .* treat it as case C/);
   assert.match(text, /a room that went down and came back between saved checks is not seen/);
   // Time: none worked out; only "as of this check".
   assert.match(text, /Never give a time it was fixed, how long it was down, or a date/);
