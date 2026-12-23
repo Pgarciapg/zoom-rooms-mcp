@@ -104,7 +104,7 @@ test("room_handback_summary: fixed only on a clean all-clear, fine only from wha
   // Codex review of 38b2666: a kind named alongside a device still hides that kind; unread items beat the word target.
   assert.match(text, /leave out every device of that kind, even if it also names a device/);
   assert.match(text, /never drop anything under Could not read, even if that runs past 120 words/);
-  assert.match(text, /the number of devices that read fine instead of their names/);
+  assert.match(text, /when Reads fine now applies, the number of devices that read fine instead of their names/);
   assert.match(text, /say the room lookup failed, never that no room matches/);
   // Sonnet re-review of ae4cafc: "no status" is a finding, kept as a problem; a diagnose_room error writes no summary.
   assert.match(text, /A device with "no status" stays here, said as: Zoom gave no status for it, so it is not confirmed working/);

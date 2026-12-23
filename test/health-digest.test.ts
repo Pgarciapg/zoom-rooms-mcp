@@ -107,6 +107,13 @@ test("room_health_digest: repeats only from what_changed, the window as given, n
   assert.match(text, /This is a second reading made just after the first, so say the span is about that long/);
   assert.match(text, /if its bracket holds no time/);
   assert.match(text, /"no place" in Zoom's room list and "could be there too"/);
+  // Codex review of 5051533.
+  assert.match(text, /even if step 1 found no room there/);
+  assert.match(text, /the rooms needing attention could not be read now, never that none do/);
+  assert.match(text, /keep its "in a meeting right now \(fix after it ends\)" note/);
+  assert.match(text, /Say a room recovered only from "Recovered: " or "Back online \(now "/);
+  assert.match(text, /never that the room recovered/);
+  assert.match(text, /the 5 worst with their next steps, then how many more; never drop anything under Not compared/);
   // Not compared read as not compared.
   assert.match(text, /as not compared, never as fine or fixed/);
   assert.match(text, /no earlier saved check to compare against/);
