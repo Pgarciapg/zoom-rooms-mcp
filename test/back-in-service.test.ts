@@ -111,10 +111,14 @@ test("room_back_in_service_notice: works again only after a recorded problem, al
   assert.match(text, /Whether it had a problem before could not be checked/);
   assert.match(text, /check these in order and follow the first that fits/);
   // Sonnet review of db62b8d: health getting better is a recovery; [changed] lines never are.
-  assert.match(text, /"Issue closed: " or "Health better: "/);
-  assert.match(text, /"\[changed\]" lines .* never count/);
+  assert.match(text, /"Issue closed: " or "Health better: Healthy" \(any capitals\)/);
+  assert.match(text, /No "\[changed\]" line counts for case A/);
+  // Codex review of 7a1096c: better to Warning is a disagreement, not a recovery; a device or status "not counted as
+  // back online" had a problem, so it is could not check, never "no problem".
+  assert.match(text, /a "Health better: " line whose new health is anything but Healthy \(any capitals\): the two reads disagree/);
+  assert.match(text, /a line saying "not counted as back online" \(it had a problem, but what_changed does not confirm it is back\)/);
   // A [worse] line on the room means the reads disagree: no notice.
-  assert.match(text, /has a "\[worse\]" line: the two reads disagree\. Write no notice/);
+  assert.match(text, /has a "\[worse\]" line, or .*: the two reads disagree\. Write no notice/);
   // Not compared in every form that can cover the room, named or only counted; firmware-only lines do not block.
   assert.match(text, /"Not compared:" or "Not read in this first check:" names the room in any form/);
   assert.match(text, /unless that line is only about firmware \("not compared as a firmware change"\)/);
