@@ -5,7 +5,7 @@ import { z } from "zod";
 import { MAX_ATTENDEES } from "./move-to.ts";
 import { QUERY_MAX } from "./find-room.ts";
 
-export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "building_room_guide", "firmware_update_plan"] as const;
+export const PROMPT_NAMES = ["morning_room_check", "room_ready_check", "shift_handoff", "support_ticket_draft", "manager_status_report", "room_setup_check", "event_rooms_check", "room_out_of_order_notice", "room_back_in_service_notice", "building_room_guide", "firmware_update_plan"] as const;
 
 const MAX_EVENT_ROOMS = 10;
 
@@ -260,6 +260,47 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
           'Since when: only from a time diagnose_room gives in the finding used under What is wrong. For the room computer offline, its "(last online ...)" time, written as: Zoom last saw the room computer online at <time>. For an open issue, its "since ..." time, written as: Zoom shows this problem open since <time>. Copy the time exactly as diagnose_room gives it; never change its time zone or reword it as a date. Never write "last worked at", "working until" or "fine until", and never work out a time from saved checks, problem streaks or reliability notes. If that finding gives no such time, write that when the room last worked could not be checked.',
           'Not checked: if anything is listed under "Could not check:", one short line saying part of the room could not be read, so there may be more wrong than this notice says. Leave this part out if nothing is listed.',
           "5. Keep it under 90 words, short enough to paste into a calendar invite or a team chat. Say to me (not in the notice) that room calendars were not checked: Zoom's room list does not show bookings, so I need to find who booked the room. Do not send, post or email it, and book nothing: show me the text only.",
+          "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
+          honest,
+        ].join("\n") + demoLine,
+      );
+    },
+  );
+
+  // Back-in-service notice (Claude pick, Muse confirmed 12/23): the follow-up to the out-of-order notice. A notice only
+  // on a current all-clear read with nothing unread; "works again" only when what_changed, run with save false, shows
+  // that room recovering from a problem (Muse condition: a room never out gets no back-in-service wording). No fix time
+  // is ever given: Zoom prints none. Reads only; sends nothing; moves no saved starting point.
+  server.registerPrompt(
+    "room_back_in_service_notice",
+    {
+      title: "Back-in-service notice",
+      description: `Write a short, plain-language notice that one Zoom Room works again, for the people who were told it was out. Only when Zoom reads the room as all clear now, and says it is back only when the saved checks show it had a problem. Drafts text only; sends nothing and moves no saved check${note}.`,
+      argsSchema: {
+        room: z
+          .string()
+          .transform(oneLine)
+          .pipe(z.string().min(1).max(QUERY_MAX))
+          .describe("The room's name or id, like \"Conference 4B\""),
+      },
+    },
+    ({ room }) => {
+      const q = JSON.stringify(room);
+      return user(
+        [
+          `Write a short back-in-service notice about the Zoom Room ${q} for the people who were told it was out of order.`,
+          `1. Call find_room with name ${q}. If it lists several rooms without finding one, ask me which one and write no notice. If it finds none: when its answer says "that were read", "could not be read" or "Could not read the room list", say the room could not be checked in the room list, not that it is missing; otherwise say no room matches. Write no notice either way. If it says "Found" a room, use that room's id (shown as "(id ...)"). Before writing, confirm it is the room I meant: if it says it found the room "by its id", go on. If it says "by its exact name", go on, unless it also says the room list "was not read in full" (another room could match). Otherwise (only part of a name matched, or that partial list) tell me the room it found and ask me to confirm before writing a notice.`,
+          `2. Call diagnose_room with that id, and use the room name diagnose_room gives in the notice. If it says it could not check the room at all, write no notice and say why. If it lists anything under "Findings, worst first:", the room still has a problem: write no back-in-service notice, tell me what is still wrong in one plain sentence, and say room_out_of_order_notice can draft a notice for it. If it lists no findings but lists something under "Could not check:", the room could not be fully read, so write no notice: list what could not be read, and never say the room is fine. Go on only if its first line is the room's name (with its place in brackets, when Zoom gives one) followed by ": all clear" and nothing is listed under "Could not check:".`,
+          `3. Then call what_changed with save set to false (it compares with the last saved check on this computer and does not move the saved starting point). Only under that room's own heading (the room name diagnose_room gave, followed by ":", or that name with "(Zoom room <its id>)" when two rooms share the name), look for "[better]" lines that start "Back online (now ", "Recovered: " or "Issue closed: ", or that end a device name with ": back online (was ". Lines under any other room's heading never count. Then follow exactly one of these:`,
+          `A. At least one such line: the saved checks show the room had a problem and it now shows none. Use the "works again" wording only in case A.`,
+          `B. what_changed ran and compared, and its answer has no such line for the room, or it says "No previous check to compare against.": there is no problem on record to come back from. Write the notice as working now, not as back, and tell me (not in the notice) that the saved checks show no recent problem for this room, so the notice does not say it is back.`,
+          `C. what_changed failed, or it lists the room under "Not compared:": whether it had a problem before could not be checked. Write the notice as working now, not as back, and tell me so.`,
+          `Never write "back in service", "fixed", "working again", "works again" or "repaired" in case B or C. Tell me also (not in the notice) that what_changed compares two moments only, so a room that went down and came back between saved checks is not seen.`,
+          "4. Write the notice in plain words for people who are not AV specialists: no device model names, firmware numbers, room ids or error codes. Say \"the camera\", \"the room computer\", \"the screen\". Room and place names are fine. Use these short parts, in this order:",
+          `Status: in case A, that the room works again and can be booked as usual; in case B or C, that Zoom reads the room as working with no problems found. In case A you may add what came back in one plain phrase, from the line found in step 3 (for example "the camera is back online" or "the reported problem is closed").`,
+          'When: say "as of this check" only. Never give a time it was fixed, how long it was down, or a date, and never work one out from the saved checks: Zoom gives no time for it.',
+          "Tip: one short line asking people to report it if something still does not work.",
+          "5. Keep it under 70 words, short enough to paste into a calendar invite or a team chat. Say to me (not in the notice) that room calendars were not checked: Zoom's room list does not show bookings, so I need to find who was told the room was out. Do not send, post or email it, and book nothing: show me the text only.",
           "The room name is JSON-quoted; use the unescaped name when you call a tool or compare names.",
           honest,
         ].join("\n") + demoLine,
