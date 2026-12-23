@@ -83,6 +83,7 @@ test("room_back_in_service_notice uses only find_room, diagnose_room and what_ch
     ["Open issues for ", "`Open issues for ${"],
     ["compared with an older reading", "compared with an older reading, ${"],
     ["not counted as back online", "; not counted as back online."],
+    ["Health now reads", "`Health now reads"],
   ];
   for (const [w, out] of emitted) {
     assert.ok(text.includes(w), `prompt: ${w}`);
@@ -107,7 +108,9 @@ test("room_back_in_service_notice: works again only after a recorded problem, al
   assert.match(text, /Only lines under that room's own heading count; lines under any other room's heading never do/);
   assert.match(text, /Use the "works again" wording only in case A/);
   assert.match(text, /Never write "back in service", "fixed", "working again", "works again" or "repaired" in case B or C/);
-  assert.match(text, /shows no problem for this room to come back from/);
+  assert.match(text, /what_changed shows no recovery for this room, so there is no problem on record for it to come back from/);
+  // Sonnet re-review of d549a8b: an earlier health that could not be told is could not check, never B.
+  assert.match(text, /a "\[changed\]" line starting "Health now reads" \(the earlier health could not be told\)/);
   assert.match(text, /Whether it had a problem before could not be checked/);
   assert.match(text, /check these in order and follow the first that fits/);
   // Sonnet review of db62b8d: health getting better is a recovery; [changed] lines never are.
