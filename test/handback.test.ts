@@ -98,9 +98,14 @@ test("room_handback_summary: fixed only on a clean all-clear, fine only from wha
   assert.match(text, /its "Check:" line as the next step to try, never as work done/);
   // Sonnet review of 49605c4: offline leaves nothing fine; a device a finding names is never fine; every online word.
   assert.match(text, /If the first finding is "Room computer offline", leave this whole part out/);
-  assert.match(text, /Leave a device out if any finding names it or its kind/);
-  assert.match(text, /Online, Connected, Available or In use \(any capitals\)/);
-  assert.match(text, /if two devices share a name and type, call neither fine unless both are listed online/);
+  assert.match(text, /Online, Connected, Available, In use or InUse \(any capitals\)/);
+  // Codex review of 691f893.
+  assert.match(text, /Leave a device out if any finding names that device; when a finding names only a kind of device/);
+  assert.match(text, /say the room lookup failed, never that no room matches/);
+  assert.match(text, /whose status Zoom did not give \(no status\) goes under Could not read/);
+  assert.match(text, /the three worst findings with their next steps, then how many more findings there are, and never drop anything under Could not read/);
+  assert.match(text, /mixed firmware on some devices/);
+  assert.match(text, /If two devices share a name and type, call neither fine unless both are listed online/);
   assert.match(text, /a meeting is running in the room right now/);
   assert.match(text, /anything it says about other rooms with the same problem/);
   assert.match(text, /mixed firmware/);
