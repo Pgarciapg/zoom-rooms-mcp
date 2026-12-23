@@ -1,7 +1,6 @@
-// Fix hand-back summary prompt (Claude pick, Muse confirmed 12/23): the follow-up to the out-of-order notice. One room
-// as a short paste-ready notice that it works again, only on a current all-clear read with nothing unread, and the
-// "works again" wording only when what_changed (run with save false) shows that room recovering from a problem (Muse
-// condition). Reads only; sends and books nothing; moves no saved starting point.
+// Fix hand-back summary prompt (Claude pick, Muse confirmed 12/23): after an AV tech finishes work on one room, a plain
+// summary from diagnose_room of what reads fine now, what still has a problem and what could not be read. No "fixed"
+// claim unless the room reads all clear with nothing unread (Muse condition). Reads only; sends nothing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -64,6 +63,9 @@ test("room_handback_summary uses only find_room and diagnose_room, quoting their
     ["Findings, worst first:", '"Findings, worst first:"'],
     ["Could not check:", '"Could not check:"'],
     ["Devices:", '"Devices:"'],
+    ["Room computer offline", 'subject: "Room computer offline"'],
+    ["In use", "online|connected|available|in ?use"],
+    ["a meeting is running in", "A meeting is running in it right now"],
     ["Check:", "`   Check: ${f.check}`"],
     ["Health is ", "Health is ${room.health}, the room computer is ${room.status}"],
     ["no problems found in what could be read", "no problems found in what could be read, but not everything could be checked"],
@@ -94,6 +96,13 @@ test("room_handback_summary: fixed only on a clean all-clear, fine only from wha
   assert.match(text, /only devices its "Devices:" list gives as Online/);
   assert.match(text, /Never call a device or part fine that diagnose_room does not list as online/);
   assert.match(text, /its "Check:" line as the next step to try, never as work done/);
+  // Sonnet review of 49605c4: offline leaves nothing fine; a device a finding names is never fine; every online word.
+  assert.match(text, /If the first finding is "Room computer offline", leave this whole part out/);
+  assert.match(text, /Leave a device out if any finding names it or its kind/);
+  assert.match(text, /Online, Connected, Available or In use \(any capitals\)/);
+  assert.match(text, /if two devices share a name and type, call neither fine unless both are listed online/);
+  assert.match(text, /a meeting is running in the room right now/);
+  assert.match(text, /anything it says about other rooms with the same problem/);
   assert.match(text, /mixed firmware/);
   // Plain words, nothing sent.
   assert.match(text, /no firmware numbers, room ids or error codes/);
