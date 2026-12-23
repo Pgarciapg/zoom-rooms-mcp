@@ -198,7 +198,12 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     const renamed = d && !pick.keys.includes(normalize(d.name)) ? ` (Zoom now names it ${cleanName(d.name)})` : "";
     // The id is said, so the next tool call (diagnose_room, find_free_room near it) can use it (12/21, setup check).
     const intro = `Found ${pick.name}${why ? ` ${why}` : ""}${renamed}${own.id ? ` (id ${own.id})` : ""}: ${statusWords(own)}${own.needsAttention ? ", needs attention" : ""}.`;
-    const tail = `${also}${partialNote}`;
+    // Skipped rows (no id, or not a room) could be another room of this name: a name match is then not certain, said in
+    // the words the prompts already stop on (Muse confirmed 12/23). An id match stays certain. One note, not two.
+    const skippedNote = bad && byId.length !== 1 && !partial
+      ? ` Zoom's room list was not read in full: ${bad === 1 ? "1 row could not be read and was skipped" : `${bad} rows could not be read and were skipped`}, so another room could match too.`
+      : "";
+    const tail = `${also}${partialNote}${skippedNote}`;
     const standing = roomStanding(diagnosis);
     return {
       ...base,
