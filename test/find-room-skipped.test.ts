@@ -36,3 +36,12 @@ test("a part-name match with skipped rows says it too, and several skipped rows 
   assert.match(a.summary, /was not read in full/);
   assert.match(a.summary, /2 rows could not be read and were skipped/);
 });
+
+test("no match with skipped rows says the rooms that were read, never that the room is missing", async () => {
+  const a = await findRoom(list([room("r1", "Lab"), { name: "Boardroom" }]), "Boardroom", NOW);
+  assert.equal(a.outcome, "none");
+  assert.match(a.summary, /No room matches "Boardroom" among 1 rooms that were read\./);
+  assert.match(a.summary, /1 row of Zoom's room list could not be read and was skipped, so the room could be there/);
+  const clean = await findRoom(list([room("r1", "Lab")]), "Boardroom", NOW);
+  assert.doesNotMatch(clean.summary, /that were read|skipped/);
+});
