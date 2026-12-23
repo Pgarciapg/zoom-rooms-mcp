@@ -25,7 +25,7 @@ const textOf = (r: { messages: { role: string; content: any }[] }) => {
 };
 const namedTools = (text: string) => [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((m) => m[0]);
 const toolSource = () =>
-  ["changes.ts", "changes-place.ts", "attention.ts", "streak.ts"]
+  ["changes.ts", "changes-place.ts", "attention.ts", "streak.ts", "place-filter.ts"]
     .map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"))
     .join("\n")
     .split("\n")
@@ -70,6 +70,12 @@ test("room_health_digest uses only what_changed and get_rooms_needing_attention,
     ["Back online (now ", "Back online (now ${"],
     ["Issue closed: ", "`Issue closed: ${"],
     ["Problem streak", "Problem streak: ${"],
+    ["problem rooms in <place> right now, worst first:", "problem rooms\`} in ${label} right now, worst first:"],
+    ["either every room there is fine, or the place is named differently", "either every room there is fine, or the place is named differently"],
+    ["could be here too", "could be here too."],
+    ["not read in detail", "not read in detail, so"],
+    ["could be there too", "could be there too."],
+    ["Not everything could be read this time", "Not everything could be read this time ("],
     ["No previous check to compare against.", '"No previous check to compare against."'],
   ];
   for (const [w, out] of emitted) {
@@ -92,6 +98,15 @@ test("room_health_digest: repeats only from what_changed, the window as given, n
   assert.match(text, /only every room what_changed calls "Now a repeat problem"/);
   assert.match(text, /Do not use get_rooms_needing_attention's "Problem streak" lines/);
   assert.match(text, /none reported between the two checks/);
+  // Sonnet review of 2fc2e13: the place view's own words for Still out and its gaps; better-but-still-out never recovered.
+  assert.match(text, /"<n> problem rooms in <place> right now, worst first:"/);
+  assert.match(text, /say it could not tell whether any room there needs attention, never that none do/);
+  assert.match(text, /"could be here too", were "not read in detail", or "Not everything could be read", as not checked/);
+  assert.match(text, /a room in both is better but still needs attention, never recovered/);
+  assert.match(text, /this is not a list of every room with a long-running problem/);
+  assert.match(text, /This is a second reading made just after the first, so say the span is about that long/);
+  assert.match(text, /if its bracket holds no time/);
+  assert.match(text, /"no place" in Zoom's room list and "could be there too"/);
   // Not compared read as not compared.
   assert.match(text, /as not compared, never as fine or fixed/);
   assert.match(text, /no earlier saved check to compare against/);
