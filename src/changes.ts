@@ -777,9 +777,17 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // Better health while this check read an issue still open or a device still down is not a fix: said on the same
       // line, since the attention check goes by the list's health and would leave the room out (digest fixture
       // harness, 12/24, Muse confirmed).
-      const left = hn < hw ? reading.details.get(id) : undefined;
-      const open = left ? [...left.issues, ...Object.entries(left.down).map(([d, st]) => `${d}: ${st}`)] : [];
-      const notFixed = open.length ? `; not fixed: its details still show ${open.slice(0, 3).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}` : "";
+      const better = hn < hw;
+      const left = better ? reading.details.get(id) : undefined;
+      // Devices first, so a device down is never cut behind issues (Sonnet review of 1cf1ffd).
+      const open = left ? [...Object.entries(left.down).map(([d, st]) => `${d}: ${st}`), ...left.issues] : [];
+      // A room read in detail before but not this time (the read failed, was late or over the limit), or whose issues
+      // could not be read, is never said as fixed either (Sonnet review of 1cf1ffd).
+      const notFixed = open.length
+        ? `; not fixed: its details still show ${open.slice(0, 3).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}`
+        : better && !left && before.detail ? "; not confirmed fixed: its details could not be read this time"
+        : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
+        : "";
       add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}${healthLastRead})${notFixed}.`);
     }
     // A saved "Unknown" and today's "unknown" are the same non-reading (Codex review, 11/30).

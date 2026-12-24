@@ -15,6 +15,15 @@ const NOW = Date.parse("2026-12-24T15:00:00Z");
 class FakeAccount extends DemoZoomRoomsClient {
   rooms = structuredClone(MOCK_ROOMS);
   fail = false;
+  detailsFail = false;
+  override async getRoom(id: string) {
+    if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
+    return super.getRoom(id);
+  }
+  override async getRoomDevices(id: string) {
+    if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
+    return super.getRoomDevices(id);
+  }
   set(id: string, status: string, health: string) {
     const r = this.rooms.rooms.find((x) => x.id === id)!;
     Object.assign(r, { status, health });
@@ -57,6 +66,7 @@ const PH = {
   worstFirst: "right now, worst first:",
   oneRoom: "1 problem room",
   notFixed: "; not fixed: its details still show ",
+  notConfirmed: "; not confirmed fixed: ",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -83,7 +93,7 @@ test("a room back online: [better] lines the Recovered part names; the span only
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
   // Its camera is still disconnected in its details, so better health is said as not fixed (12/24).
-  assert.match(place, /^- Conference 4B: \[better\] Health better: Healthy \(was Critical\); not fixed: its details still show .*Logitech Rally.*\.$/m);
+  assert.match(place, /^- Conference 4B: \[better\] Health better: Healthy \(was Critical\); not fixed: its details still show Logitech Rally \(Camera\): Disconnected; USB camera disconnected\.$/m);
   saw(place, "better", "backOnline", "healthBetter");
   // The place view's bracket is a room count, never a time: that is why step 2 makes a second call.
   assert.match(first(place), /since the last check \(20 rooms there\):$/);
@@ -137,6 +147,16 @@ test("better but not recovered: health better while an issue is still open is ne
   // the room under Still out from that line.
   assert.match(place, /^- Room 212: \[better\] Health better: Healthy \(was Warning\); not fixed: its details still show Controller high CPU \(92%\)\.$/m);
   saw(place, "notFixed");
+});
+
+test("better health whose detail read failed says not confirmed fixed (Sonnet review of 1cf1ffd)", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-003", "Available", "Healthy");
+  s.zoom.detailsFail = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Room 212: \[better\] Health better: Healthy \(was Warning\); not confirmed fixed: its details could not be read this time\.$/m);
+  saw(place, "notConfirmed");
 });
 
 test("a place that matches nothing: the step 1 and step 3 phrases, with the places listed", async () => {
