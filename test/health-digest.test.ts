@@ -146,6 +146,10 @@ test("a place what_changed does not match goes on to the attention check; no ste
   assert.match(after, /"either every room there is fine, or the place is named differently", say under Still out that nothing could be told for "Building 1", never that no room is there or that none needs attention/);
   assert.match(after, /If it failed, returned an error, said Zoom was too slow, or says "Could not read the room list", say under Still out that the rooms needing attention could not be read now, never that none do/);
   assert.match(after, /In every case repeat any step 3 line saying rooms "could be here too", were "not read in detail", or "Not everything could be read", as not checked/);
+  // Codex review of 31d1397: step 3's own failure sentence covers a room list that could not be read, for a matched
+  // place too, and no step 2 or 3 line tells the reader to stop.
+  assert.match(text.split("\n").find((l) => l.startsWith("3. "))!, /If it fails, returns an error, says Zoom was too slow or says "Could not read the room list"/);
+  for (const l of text.split("\n").filter((x) => /^[23]\. /.test(x))) assert.doesNotMatch(l, /\bstop\b|write no digest/i);
   // Step 3's own failure sentence agrees with this rule.
   assert.match(text.split("\n").find((l) => l.startsWith("3. "))!, /say under Still out that the rooms needing attention could not be read now, never that none do/);
   for (const l of text.split("\n").filter((x) => /^[23]\. /.test(x))) assert.doesNotMatch(l, /write no digest|No room is in a place matching/);
