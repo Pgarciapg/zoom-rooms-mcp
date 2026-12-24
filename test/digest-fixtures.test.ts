@@ -39,12 +39,39 @@ const setup = async () => {
   return { zoom, call, raw, later: (ms: number) => (at += ms) };
 };
 const first = (t: string) => t.split("\n")[0]!;
+// The phrases the digest prompt quotes and branches on. Each must come out of a real tool run below (saw) and be quoted
+// by the prompt (last test): one list links the two ends (Sonnet review of 8fcf2a7).
+const PH = {
+  firstRun: "no earlier saved check to compare against",
+  firstRunAll: "No previous check to compare against.",
+  span: "since the last check (",
+  blank: "Give a building or floor to look in",
+  noMatch: "No room is in a place matching",
+  namedDifferently: "either every room there is fine, or the place is named differently",
+  listFailed: "Could not read the room list",
+  better: "[better]",
+  recovered: "Recovered: ",
+  backOnline: "Back online (now ",
+  healthBetter: "Health better: ",
+  repeat: "Now a repeat problem",
+  worstFirst: "right now, worst first:",
+  oneRoom: "1 problem room",
+} as const;
+const seen = new Set<keyof typeof PH>();
+const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
+  for (const k of keys) {
+    assert.ok(t.includes(PH[k]), `the tool said ${JSON.stringify(PH[k])}`);
+    seen.add(k);
+  }
+};
 const P = "Building 1";
 
 test("first run: the place view says the step 1 phrase, the no-place view says the step 2 phrase", async () => {
   const s = await setup();
-  assert.match(await s.call("what_changed", { save: false, place: P }), /no earlier saved check to compare against/);
-  assert.equal(first(await s.call("what_changed", { save: false })), "No previous check to compare against.");
+  saw(await s.call("what_changed", { save: false, place: P }), "firstRun");
+  const all = first(await s.call("what_changed", { save: false }));
+  assert.equal(all, PH.firstRunAll);
+  saw(all, "firstRunAll");
 });
 
 test("a room back online: [better] lines the Recovered part names; the span only from the no-place view", async () => {
@@ -55,14 +82,16 @@ test("a room back online: [better] lines the Recovered part names; the span only
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
   assert.match(place, /^- Conference 4B: \[better\] Health better: Healthy \(was Critical\)\.$/m);
+  saw(place, "better", "backOnline", "healthBetter");
   // The place view's bracket is a room count, never a time: that is why step 2 makes a second call.
   assert.match(first(place), /since the last check \(20 rooms there\):$/);
-  assert.match(first(await s.call("what_changed", { save: false })), /since the last check \(1 hour ago\)\.$/);
-  // Covers: "how many rooms what_changed says are there".
-  assert.match(first(place), /\(\d+ rooms there\)/);
+  const all = first(await s.call("what_changed", { save: false }));
+  assert.match(all, /since the last check \(1 hour ago\)\.$/);
+  saw(all, "span");
   // Still out: the attention check's own first line and count; the room that came back is not in it.
   const att = await s.call("get_rooms_needing_attention", { place: P });
   assert.match(first(att), /^2 problem rooms in .+ right now, worst first:$/);
+  saw(first(att), "worstFirst");
   assert.doesNotMatch(att, /Conference 4B/);
 });
 
@@ -78,6 +107,7 @@ test("a repeat problem: the place view (save false) names it as Repeat problems 
   for (let i = 0; i < 2; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Room 212: \[worse\] Now a repeat problem: .*, 3 checks in a row\.$/m);
+  saw(place, "repeat");
   // Step 2's first line keeps "since the last check (" a time ")" even when it leads with repeats.
   assert.match(first(await s.call("what_changed", { save: false })), /since the last check \(1 hour ago\)\.$/);
 });
@@ -89,6 +119,7 @@ test("a long problem cleared: \"Recovered: \" in the place view, and the room is
   s.zoom.set("rm-004", "Available", "Healthy");
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Huddle A: \[better\] Recovered: the room list showed a problem in each of the last 3 saved checks/m);
+  saw(place, "recovered");
   assert.doesNotMatch(await s.call("get_rooms_needing_attention", { place: P }), /Huddle A/);
 });
 
@@ -106,17 +137,37 @@ test("better but not recovered: health better while a device is still down is ne
 test("a place that matches nothing: the step 1 and step 3 phrases, with the places listed", async () => {
   const s = await setup();
   const changed = await s.call("what_changed", { save: false, place: "Building 9" });
-  assert.match(changed, /^No room is in a place matching "Building 9" right now\. Places with rooms right now: Building 1, 1st Floor;/);
-  const att = await s.call("get_rooms_needing_attention", { place: "Building 9" });
-  assert.match(att, /either every room there is fine, or the place is named differently/);
+  assert.match(changed, /^No room is in a place matching "Building 9" right now\. Places with rooms right now: /);
+  saw(changed, "noMatch");
+  saw(await s.call("get_rooms_needing_attention", { place: "Building 9" }), "namedDifferently");
 });
 
 test("Zoom down: what_changed is an error (step 1 stops), the attention check says \"Could not read the room list\"", async () => {
   const s = await setup();
   s.zoom.fail = true;
-  const r: any = await s.raw("what_changed", { save: false, place: P });
-  assert.equal(r.isError, true);
-  assert.match(await s.call("get_rooms_needing_attention", { place: P }), /^Could not read the room list/);
+  // Both what_changed calls (step 1 with a place, step 2 without) fail as errors, with Zoom's reason.
+  for (const args of [{ save: false, place: P }, { save: false }]) {
+    const r: any = await s.raw("what_changed", args);
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /503/);
+  }
+  const att = await s.call("get_rooms_needing_attention", { place: P });
+  assert.match(att, /^Could not read the room list: /);
+  saw(att, "listFailed");
+});
+
+test("a blank place: what_changed asks for a building or floor (step 1 stops there)", async () => {
+  const s = await setup();
+  const t = await s.call("what_changed", { save: false, place: " " });
+  assert.match(t, /^Give a building or floor to look in, like /);
+  saw(t, "blank");
+});
+
+test("one problem room: the attention check's singular first line", async () => {
+  const s = await setup();
+  const t = first(await s.call("get_rooms_needing_attention", { place: "Building 1, 4th Floor" }));
+  assert.equal(t, "1 problem room in Building 1, 4th Floor right now, worst first:");
+  saw(t, "oneRoom", "worstFirst");
 });
 
 // Both ends: each tool phrase the tests above read from a real run is still the phrase the digest prompt quotes.
@@ -129,6 +180,8 @@ test("the digest prompt quotes the phrases these tool runs produce", async () =>
   await Promise.all([c.connect(a), server.connect(b)]);
   const r: any = await c.getPrompt({ name: "room_health_digest", arguments: { place: P } });
   const text = r.messages[0].content.text as string;
-  for (const q of ["no earlier saved check to compare against", "No previous check to compare against.", "since the last check (", "No room is in a place matching", "either every room there is fine, or the place is named differently", "Could not read the room list", "[better]", "Recovered: ", "Back online (now ", "Health better: ", "Now a repeat problem", "right now, worst first:"])
-    assert.ok(text.includes(q), `the prompt quotes ${q}`);
+  for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
+    assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
+    assert.ok(text.includes(PH[k]), `the prompt quotes ${JSON.stringify(PH[k])}`);
+  }
 });
