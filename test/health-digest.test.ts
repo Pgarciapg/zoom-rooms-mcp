@@ -142,9 +142,14 @@ test("a place what_changed does not match goes on to the attention check; no ste
   assert.match(after, /say under Repeat problems that they were not checked/);
   assert.match(after, /say under Not compared that the room list placed no room there/);
   assert.doesNotMatch(after, /only Still out|no room was found/);
-  assert.match(after, /"either every room there is fine, or the place is named differently"\) or failed, say nothing could be told for/);
+  assert.match(after, /"either every room there is fine, or the place is named differently"\), say nothing could be told for/);
   assert.match(after, /never that no room is there or that none needs attention/);
-  assert.match(after, /"could be here too" as not checked/);
+  // Codex review of 480f5ab: a failed check is said as not read, never as found nothing; every gap line is kept; and no
+  // other step says to stop on a no-match.
+  assert.match(after, /If step 3 failed, say the rooms needing attention could not be read now, so nothing could be told for/);
+  assert.doesNotMatch(after, /\) or failed, say nothing could be told/);
+  assert.match(after, /"could be here too", were "not read in detail", or "Not everything could be read", as not checked/);
+  for (const l of text.split("\n").filter((x) => /^[23]\. /.test(x))) assert.doesNotMatch(l, /write no digest|No room is in a place matching/);
   // The blank-place reply still stops: there is nothing to look in.
   const blank = step1.split(/(?<=\.) (?=If )/).find((s) => s.includes(`"Give a building or floor to look in"`))!;
   assert.match(blank, /write no digest/);
