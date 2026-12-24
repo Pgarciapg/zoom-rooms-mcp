@@ -41,7 +41,54 @@ test("no match with skipped rows says the rooms that were read, never that the r
   const a = await findRoom(list([room("r1", "Lab"), { name: "Boardroom" }]), "Boardroom", NOW);
   assert.equal(a.outcome, "none");
   assert.match(a.summary, /No room matches "Boardroom" among 1 rooms that were read\./);
-  assert.match(a.summary, /1 row of Zoom's room list could not be read and was skipped, so the room could be there/);
+  assert.match(a.summary, /Zoom's room list was not read in full: 1 row could not be read and was skipped, so the room could be there/);
   const clean = await findRoom(list([room("r1", "Lab")]), "Boardroom", NOW);
   assert.doesNotMatch(clean.summary, /that were read|skipped/);
+});
+
+// Codex review of 7d05b00: the warning must reach the tool text the prompts read, for several matches and for a list
+// that is both partial (more pages) and has skipped rows.
+import { findRoomText } from "../src/find-room.ts";
+const paged = (rooms: unknown[]): ZoomRoomsClient => {
+  const c = list(rooms);
+  return { ...c, listRooms: async () => ({ rooms, next_page_token: "t2" }) as any };
+};
+
+test("several matches with a skipped row warn that another room could match too, in the tool text", async () => {
+  const a = await findRoom(list([room("r1", "Lab 1"), room("r2", "Lab 2"), { name: "Lab 3" }]), "Lab", NOW);
+  assert.equal(a.outcome, "several");
+  const text = findRoomText(a);
+  assert.match(text, /2 rooms match "Lab"/);
+  assert.match(text, /was not read in full/);
+  assert.match(text, /1 row could not be read and was skipped, so another room could match too/);
+});
+
+test("a partial list with a skipped row says both in the tool text, for one, several and no match", async () => {
+  const one = await findRoom(paged([room("r1", "Boardroom"), { name: "Boardroom" }]), "Boardroom", NOW);
+  assert.equal(one.outcome, "one");
+  assert.match(findRoomText(one), /was not read in full/);
+  assert.match(findRoomText(one), /more pages than were read/);
+  assert.match(findRoomText(one), /1 row could not be read and was skipped/);
+  const several = await findRoom(paged([room("r1", "Lab 1"), room("r2", "Lab 2"), {}]), "Lab", NOW);
+  assert.match(findRoomText(several), /more pages than were read/);
+  assert.match(findRoomText(several), /1 row could not be read and was skipped/);
+  const none = await findRoom(paged([room("r1", "Lab"), { name: "Boardroom" }]), "Boardroom", NOW);
+  assert.equal(none.outcome, "none");
+  const t = findRoomText(none);
+  assert.match(t, /among 1 rooms that were read/);
+  assert.match(t, /was not read in full/);
+  assert.match(t, /more pages than were read/);
+  assert.match(t, /1 row could not be read and was skipped, so the room could be there/);
+});
+
+test("the duplicate Boardroom warning is in the tool text, not only the summary", async () => {
+  const a = await findRoom(list([room("r1", "Boardroom"), { name: "Boardroom", status: "Available" }]), "Boardroom", NOW);
+  const text = findRoomText(a);
+  assert.match(text, /Found Boardroom by its exact name/);
+  assert.match(text, /was not read in full: 1 row could not be read and was skipped, so another room could match too/);
+});
+
+test("a partial list alone, with no match, says the room could be on the pages not read", async () => {
+  const none = await findRoom(paged([room("r1", "Lab")]), "Boardroom", NOW);
+  assert.match(findRoomText(none), /more pages than were read, so the room could be there/);
 });

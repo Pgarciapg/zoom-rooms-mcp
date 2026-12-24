@@ -173,7 +173,17 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
 
   // More pages than were read: another room there could match too, so every answer says so (Sonnet review of 4a6013d).
   const partial = couldNotCheck.some((c) => c.startsWith("Room list: Zoom has more pages"));
+  // Skipped rows (no id, or not a room) could be another room of this name, like rooms on pages not read: either one
+  // makes a name answer uncertain, said in the words the prompts stop on, "was not read in full" (Muse confirmed 12/23).
+  // Both are named when both apply, for every outcome (Codex review of 7d05b00).
+  const skippedWords = bad === 1 ? "1 row could not be read and was skipped" : `${bad} rows could not be read and were skipped`;
+  const gaps = (end: string) =>
+    partial && bad ? ` Zoom's room list was not read in full: it has more pages than were read, and ${skippedWords}, so ${end}.`
+    : partial ? ` Zoom's room list was not read in full: it has more pages than were read, so ${end}.`
+    : bad ? ` Zoom's room list was not read in full: ${skippedWords}, so ${end}.`
+    : "";
   const partialNote = partial ? " Zoom's room list was not read in full, so another room could match too." : "";
+  const matchNote = gaps("another room could match too");
   const pick = byId.length === 1 ? byId[0]! : byId.length > 1 ? null : exact.length === 1 ? exact[0]! : hits.length === 1 ? hits[0]! : null;
   const line = (m: RoomMatch) => `${m.name} (${statusWords(m)}${m.needsAttention ? ", needs attention" : ""}, id ${m.id})`;
   if (pick) {
@@ -198,12 +208,8 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     const renamed = d && !pick.keys.includes(normalize(d.name)) ? ` (Zoom now names it ${cleanName(d.name)})` : "";
     // The id is said, so the next tool call (diagnose_room, find_free_room near it) can use it (12/21, setup check).
     const intro = `Found ${pick.name}${why ? ` ${why}` : ""}${renamed}${own.id ? ` (id ${own.id})` : ""}: ${statusWords(own)}${own.needsAttention ? ", needs attention" : ""}.`;
-    // Skipped rows (no id, or not a room) could be another room of this name: a name match is then not certain, said in
-    // the words the prompts already stop on (Muse confirmed 12/23). An id match stays certain. One note, not two.
-    const skippedNote = bad && byId.length !== 1 && !partial
-      ? ` Zoom's room list was not read in full: ${bad === 1 ? "1 row could not be read and was skipped" : `${bad} rows could not be read and were skipped`}, so another room could match too.`
-      : "";
-    const tail = `${also}${partialNote}${skippedNote}`;
+    // An id match is certain whatever was skipped; only pages not read are said for it.
+    const tail = `${also}${byId.length === 1 ? partialNote : matchNote}`;
     const standing = roomStanding(diagnosis);
     return {
       ...base,
@@ -226,7 +232,7 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
     return {
       ...base,
       outcome: "several",
-      summary: `${matches.length} rooms match "${shown}"${problems ? `, ${problems} needing attention` : ""}: ${listed.map(line).join("; ")}${matches.length > MATCH_LIST_LIMIT ? `; and ${matches.length - MATCH_LIST_LIMIT} more` : ""}. Say which one (a fuller name or its id) to check it.${partialNote}`,
+      summary: `${matches.length} rooms match "${shown}"${problems ? `, ${problems} needing attention` : ""}: ${listed.map(line).join("; ")}${matches.length > MATCH_LIST_LIMIT ? `; and ${matches.length - MATCH_LIST_LIMIT} more` : ""}. Say which one (a fuller name or its id) to check it.${matchNote}`,
       matches: listed,
       more: Math.max(0, matches.length - MATCH_LIST_LIMIT),
       couldNotCheck,
@@ -246,7 +252,7 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
   return {
     ...base,
     outcome: "none",
-    summary: `No room matches "${shown}"${rooms.length ? ` among ${rooms.length} rooms` : ""}${(partial || bad) && rooms.length ? " that were read" : ""}.${bad && !partial && rooms.length ? ` ${bad === 1 ? "1 row" : `${bad} rows`} of Zoom's room list could not be read and ${bad === 1 ? "was" : "were"} skipped, so the room could be there.` : ""}${closest.length ? ` Closest names: ${closest.join(", ")}.` : rooms.length ? " No room name is close to it either." : empty}`,
+    summary: `No room matches "${shown}"${rooms.length ? ` among ${rooms.length} rooms` : ""}${(partial || bad) && rooms.length ? " that were read" : ""}.${rooms.length ? gaps("the room could be there") : ""}${closest.length ? ` Closest names: ${closest.join(", ")}.` : rooms.length ? " No room name is close to it either." : empty}`,
     closest,
     couldNotCheck,
   };

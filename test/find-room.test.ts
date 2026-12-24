@@ -141,9 +141,9 @@ test("no rename note when only spacing differs (Sonnet review)", async () => {
 test("a partial list is said in the headline for one and several matches (Sonnet review)", async () => {
   const rows = [{ id: "a", name: "Lobby East", status: "Available", health: "Healthy" }, { id: "b", name: "Lobby West", status: "Available", health: "Healthy" }];
   const one = await findRoom(list({ rooms: rows, next_page_token: "x" }), "lobby east", NOW);
-  assert.match(one.summary, /not read in full, so another room could match too\.$/);
+  assert.match(one.summary, /was not read in full: it has more pages than were read, so another room could match too\.$/);
   const two = await findRoom(list({ rooms: rows, next_page_token: "x" }), "lobby", NOW);
-  assert.match(two.summary, /not read in full, so another room could match too\.$/);
+  assert.match(two.summary, /was not read in full: it has more pages than were read, so another room could match too\.$/);
 });
 
 test("a room listed twice keeps its worse row and is found by either name (Sonnet and Codex reviews)", async () => {
