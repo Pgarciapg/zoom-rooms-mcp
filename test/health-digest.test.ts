@@ -137,18 +137,17 @@ test("a place what_changed does not match goes on to the attention check; no ste
   // The digest after a no-match: what the attention check found there, or that no digest could be written.
   const after = text.split("\n").find((l) => l.startsWith("If step 1 matched no room:"))!;
   assert.ok(after, "one rule for the digest after a no-match");
-  // Sonnet review of e06c2d3: it fits the part rules (Repeat problems and Not compared are said, never "only Still out"),
-  // and a "named differently" or failed step 3 is not knowing, never "no room was found".
-  assert.match(after, /say under Repeat problems that they were not checked/);
-  assert.match(after, /say under Not compared that the room list placed no room there/);
-  assert.doesNotMatch(after, /only Still out|no room was found/);
-  assert.match(after, /"either every room there is fine, or the place is named differently"\), say nothing could be told for/);
-  assert.match(after, /never that no room is there or that none needs attention/);
-  // Codex review of 480f5ab: a failed check is said as not read, never as found nothing; every gap line is kept; and no
-  // other step says to stop on a no-match.
-  assert.match(after, /If step 3 failed, say the rooms needing attention could not be read now, so nothing could be told for/);
-  assert.doesNotMatch(after, /\) or failed, say nothing could be told/);
-  assert.match(after, /"could be here too", were "not read in detail", or "Not everything could be read", as not checked/);
+  // Sonnet reviews of e06c2d3 and ac3b0e8, Codex review of 480f5ab: it fits the part rules (Repeat problems and Not
+  // compared always said, never "only Still out" or "no other part"); Still out is the only part that varies, and a
+  // named-differently, failed or unreadable step 3 is said as not known or not read, never as none.
+  assert.match(after, /say under Repeat problems that they were not checked, and say under Not compared that the room list placed no room there/);
+  assert.doesNotMatch(after, /only Still out|no room was found|no other part/);
+  assert.match(after, /if it lists problem rooms there, write Still out from it as below/);
+  assert.match(after, /"either every room there is fine, or the place is named differently", say under Still out that nothing could be told for "Building 1", never that no room is there or that none needs attention/);
+  assert.match(after, /If it failed, returned an error, said Zoom was too slow, or says "Could not read the room list", say under Still out that the rooms needing attention could not be read now, never that none do/);
+  assert.match(after, /In every case repeat any step 3 line saying rooms "could be here too", were "not read in detail", or "Not everything could be read", as not checked/);
+  // Step 3's own failure sentence agrees with this rule.
+  assert.match(text.split("\n").find((l) => l.startsWith("3. "))!, /say under Still out that the rooms needing attention could not be read now, never that none do/);
   for (const l of text.split("\n").filter((x) => /^[23]\. /.test(x))) assert.doesNotMatch(l, /write no digest|No room is in a place matching/);
   // The blank-place reply still stops: there is nothing to look in.
   const blank = step1.split(/(?<=\.) (?=If )/).find((s) => s.includes(`"Give a building or floor to look in"`))!;
