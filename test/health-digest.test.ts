@@ -165,4 +165,6 @@ test("a health-better line that says not fixed puts the room under Still out", a
   const text = textOf(await c.getPrompt({ name: "room_health_digest", arguments: { place: "Building 1" } }));
   assert.match(text, /A "Health better: " line that goes on "; not fixed: its details still show " is never better: put that room under Still out/);
   assert.match(text, /with what its details still show, as what_changed read it, even when get_rooms_needing_attention does not list it/);
+  // Codex review of 8e9d6fc: only a room that check leaves out is said to be outside its count.
+  assert.match(text, /If get_rooms_needing_attention lists it, keep it there once; if not, add it and say it is not in that check's count/);
 });

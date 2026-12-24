@@ -119,7 +119,7 @@ test("room_back_in_service_notice: works again only after a recorded problem, al
   // Codex review of 7a1096c: better to Warning is a disagreement, not a recovery; a device or status "not counted as
   // back online" had a problem, so it is could not check, never "no problem".
   assert.match(text, /a "Health better: " line whose new health is anything but Healthy \(any capitals\), or any "Health better: " line that goes on/);
-  assert.match(text, /\(what_changed read the room still faulty, or could not read it\): the two reads disagree/);
+  assert.match(text, /\(what_changed read the room still faulty\): the two reads disagree/);
   assert.match(text, /a line saying "not counted as back online" \(it had a problem, but what_changed does not confirm it is back\)/);
   // A [worse] line on the room means the reads disagree: no notice.
   assert.match(text, /has a "\[worse\]" line, or .*: the two reads disagree\. Write no notice/);
@@ -147,11 +147,22 @@ test("room_back_in_service_notice: works again only after a recorded problem, al
 
 // Sonnet review of 1cf1ffd: what_changed's "Health better: Healthy (...); not fixed: its details still show ..." or
 // "; not confirmed fixed: " line is never a recovery: it is case W, and case A says so.
-test("a health-better line that says not fixed, or not confirmed fixed, is case W, never case A", async () => {
+test("a health-better line with anything after its bracket is never case A; not fixed is case W", async () => {
   const c = await connect();
   const text = textOf(await c.getPrompt({ name: "room_back_in_service_notice", arguments: { room: "Conference 4B" } }));
   const w = text.split("\n").find((l) => l.startsWith("W. "))!;
   const a = text.split("\n").find((l) => l.startsWith("A. "))!;
-  assert.match(w, /or any "Health better: " line that goes on "; not fixed: " or "; not confirmed fixed: "/);
+  assert.match(w, /or any "Health better: " line that goes on "; not fixed: "/);
   assert.match(a, /"Health better: Healthy" \(any capitals\) with nothing after its closing bracket but the full stop/);
+});
+
+// Codex review of 8e9d6fc: a detail read that failed is could not check (case C), not a disagreement (case W).
+test("not confirmed fixed is case C, not fixed is case W", async () => {
+  const c = await connect();
+  const text = textOf(await c.getPrompt({ name: "room_back_in_service_notice", arguments: { room: "Conference 4B" } }));
+  const w = text.split("\n").find((l) => l.startsWith("W. "))!;
+  const cc = text.split("\n").find((l) => l.startsWith("C. "))!;
+  assert.match(w, /any "Health better: " line that goes on "; not fixed: "/);
+  assert.doesNotMatch(w, /not confirmed fixed/);
+  assert.match(cc, /or a "Health better: " line under the room's heading goes on "; not confirmed fixed: "/);
 });

@@ -16,9 +16,12 @@ class FakeAccount extends DemoZoomRoomsClient {
   rooms = structuredClone(MOCK_ROOMS);
   fail = false;
   detailsFail = false;
+  noIssues = false;
   override async getRoom(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
-    return super.getRoom(id);
+    const d: any = await super.getRoom(id);
+    if (this.noIssues) { const { issues, ...rest } = d; return rest; }
+    return d;
   }
   override async getRoomDevices(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
@@ -157,6 +160,17 @@ test("better health whose detail read failed says not confirmed fixed (Sonnet re
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Room 212: \[better\] Health better: Healthy \(was Warning\); not confirmed fixed: its details could not be read this time\.$/m);
   saw(place, "notConfirmed");
+});
+
+test("a room with issues not read is never both Recovered and not confirmed fixed (Codex review of 8e9d6fc)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Available", "Warning");
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-004", "Available", "Healthy");
+  s.zoom.noIssues = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /Huddle A: \[better\] Health better: Healthy \(was Warning\); not confirmed fixed: its issues could not be read this time\./);
+  assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
 });
 
 test("a place that matches nothing: the step 1 and step 3 phrases, with the places listed", async () => {
