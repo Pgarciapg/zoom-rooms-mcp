@@ -172,6 +172,17 @@ test("details never read at all: better health is not confirmed fixed, never Rec
   assert.doesNotMatch(place, /Room 212: \[better\] Recovered: /);
 });
 
+test("a room back up with its details unread is never Recovered, even with no health change (Codex review of 71fc33d)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Healthy");
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-004", "Available", "Healthy");
+  s.zoom.detailsFail = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /Huddle A: \[better\] Back online \(now Available; was Offline\)/);
+  assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
+});
+
 test("a room with issues not read is never both Recovered and not confirmed fixed (Codex review of 8e9d6fc)", async () => {
   const s = await setup();
   s.zoom.set("rm-004", "Available", "Warning");

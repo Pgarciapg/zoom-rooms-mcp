@@ -772,7 +772,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const hw = healthRank(was.health);
     const hn = healthRank(now_.health);
     // Set when better health is said as not fixed or not confirmed fixed: the room is then never also "Recovered"
-    // (Codex review of 8e9d6fc).
+    // (Codex review of 8e9d6fc); nor is a room whose details this check wanted and could not read (Codex review of 71fc33d).
     let healthCaveat = "";
     if (now_.health === "unknown" && !unk(was.health)) {
       // not given this time: said above
@@ -815,7 +815,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       (hadIssues && faultsNow?.issuesRead === false) ||
       // A device that was down must be listed again (and not down) to count as cleared (Codex review of 31c90c2).
       (hadDown && !!faultsNow && Object.keys(before.detail!.down).some((k) => !(faultsNow.seen ?? []).includes(k)));
-    if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && !stillFaulty && !healthCaveat && previous.history) {
+    if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && !stillFaulty && !healthCaveat && !reading.detailNoted?.has(id) && previous.history) {
       const h = previous.history;
       let n = 0;
       for (let i = h.length - 1; i >= 0 && h[i]!.problems.includes(id); i--) n++;
