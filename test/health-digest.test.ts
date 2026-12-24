@@ -157,3 +157,12 @@ test("a place what_changed does not match goes on to the attention check; no ste
   const blank = step1.split(/(?<=\.) (?=If )/).find((s) => s.includes(`"Give a building or floor to look in"`))!;
   assert.match(blank, /write no digest/);
 });
+
+// Found by the digest fixture harness (12/24, Muse confirmed): a room Zoom lists Healthy with an issue still open is
+// left out by the attention check, so what_changed's "not fixed" line puts it under Still out.
+test("a health-better line that says not fixed puts the room under Still out", async () => {
+  const c = await connect();
+  const text = textOf(await c.getPrompt({ name: "room_health_digest", arguments: { place: "Building 1" } }));
+  assert.match(text, /A "Health better: " line that goes on "; not fixed: its details still show " is never better: put that room under Still out/);
+  assert.match(text, /with what its details still show, as what_changed read it, even when get_rooms_needing_attention does not list it/);
+});

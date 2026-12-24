@@ -56,6 +56,7 @@ const PH = {
   repeat: "Now a repeat problem",
   worstFirst: "right now, worst first:",
   oneRoom: "1 problem room",
+  notFixed: "; not fixed: its details still show ",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -81,7 +82,8 @@ test("a room back online: [better] lines the Recovered part names; the span only
   s.zoom.set("rm-001", "Available", "Healthy");
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
-  assert.match(place, /^- Conference 4B: \[better\] Health better: Healthy \(was Critical\)\.$/m);
+  // Its camera is still disconnected in its details, so better health is said as not fixed (12/24).
+  assert.match(place, /^- Conference 4B: \[better\] Health better: Healthy \(was Critical\); not fixed: its details still show .*Logitech Rally.*\.$/m);
   saw(place, "better", "backOnline", "healthBetter");
   // The place view's bracket is a room count, never a time: that is why step 2 makes a second call.
   assert.match(first(place), /since the last check \(20 rooms there\):$/);
@@ -128,11 +130,13 @@ test("better but not recovered: health better while an issue is still open is ne
   for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
   s.zoom.set("rm-003", "Available", "Healthy");
   const place = await s.call("what_changed", { save: false, place: P });
-  assert.match(place, /^- Room 212: \[better\] Health better: Healthy \(was Warning\)\.$/m);
   assert.doesNotMatch(place, /Room 212: \[better\] (Recovered: |Back online \(now )/);
   // Room 212's details still carry an open issue (Controller high CPU) while the list now says Healthy, so what_changed
-  // never calls it recovered. Found by this harness (12/24, logged for Muse): get_rooms_needing_attention goes by the
-  // list's health, so the room is also left out of Still out, and the digest says only "health better".
+  // never calls it recovered. Found by this harness (12/24, Muse confirmed the fix): get_rooms_needing_attention goes by
+  // the list's health and leaves the room out, so what_changed's own line says what is still open, and the digest puts
+  // the room under Still out from that line.
+  assert.match(place, /^- Room 212: \[better\] Health better: Healthy \(was Warning\); not fixed: its details still show Controller high CPU \(92%\)\.$/m);
+  saw(place, "notFixed");
 });
 
 test("a place that matches nothing: the step 1 and step 3 phrases, with the places listed", async () => {

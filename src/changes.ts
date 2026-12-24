@@ -773,7 +773,15 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const hn = healthRank(now_.health);
     if (now_.health === "unknown" && !unk(was.health)) {
       // not given this time: said above
-    } else if (hw !== undefined && hn !== undefined && hn !== hw) add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}${healthLastRead}).`);
+    } else if (hw !== undefined && hn !== undefined && hn !== hw) {
+      // Better health while this check read an issue still open or a device still down is not a fix: said on the same
+      // line, since the attention check goes by the list's health and would leave the room out (digest fixture
+      // harness, 12/24, Muse confirmed).
+      const left = hn < hw ? reading.details.get(id) : undefined;
+      const open = left ? [...left.issues, ...Object.entries(left.down).map(([d, st]) => `${d}: ${st}`)] : [];
+      const notFixed = open.length ? `; not fixed: its details still show ${open.slice(0, 3).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}` : "";
+      add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}${healthLastRead})${notFixed}.`);
+    }
     // A saved "Unknown" and today's "unknown" are the same non-reading (Codex review, 11/30).
     else if ((hw === undefined) !== (hn === undefined) || (hw === undefined && was.health !== now_.health && !(unk(was.health) && unk(now_.health)))) add(nm, "changed", `Health now reads "${now_.health}" (was "${was.health}"${healthLastRead}).`);
     // Recovery callout (Muse assignment, 12/10): a room the saved checks showed with a problem in each of the last
