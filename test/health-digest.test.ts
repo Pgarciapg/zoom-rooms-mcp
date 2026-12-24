@@ -135,8 +135,16 @@ test("a place what_changed does not match goes on to the attention check; no ste
   assert.doesNotMatch(noMatch, /write no digest/);
   assert.match(noMatch, /skip step 2 and go on to step 3/);
   // The digest after a no-match: what the attention check found there, or that no digest could be written.
-  assert.match(text, /If step 1 matched no room and step 3 lists no problem room there/);
-  assert.match(text, /no digest could be written for that place/);
+  const after = text.split("\n").find((l) => l.startsWith("If step 1 matched no room:"))!;
+  assert.ok(after, "one rule for the digest after a no-match");
+  // Sonnet review of e06c2d3: it fits the part rules (Repeat problems and Not compared are said, never "only Still out"),
+  // and a "named differently" or failed step 3 is not knowing, never "no room was found".
+  assert.match(after, /say under Repeat problems that they were not checked/);
+  assert.match(after, /say under Not compared that the room list placed no room there/);
+  assert.doesNotMatch(after, /only Still out|no room was found/);
+  assert.match(after, /"either every room there is fine, or the place is named differently"\) or failed, say nothing could be told for/);
+  assert.match(after, /never that no room is there or that none needs attention/);
+  assert.match(after, /"could be here too" as not checked/);
   // The blank-place reply still stops: there is nothing to look in.
   const blank = step1.split(/(?<=\.) (?=If )/).find((s) => s.includes(`"Give a building or floor to look in"`))!;
   assert.match(blank, /write no digest/);
