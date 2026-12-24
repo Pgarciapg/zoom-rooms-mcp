@@ -123,15 +123,16 @@ test("a long problem cleared: \"Recovered: \" in the place view, and the room is
   assert.doesNotMatch(await s.call("get_rooms_needing_attention", { place: P }), /Huddle A/);
 });
 
-test("better but not recovered: health better while a device is still down is never Recovered", async () => {
+test("better but not recovered: health better while an issue is still open is never Recovered", async () => {
   const s = await setup();
   for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
   s.zoom.set("rm-003", "Available", "Healthy");
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Room 212: \[better\] Health better: Healthy \(was Warning\)\.$/m);
   assert.doesNotMatch(place, /Room 212: \[better\] (Recovered: |Back online \(now )/);
-  // Found by this harness (12/24, logged for Muse): get_rooms_needing_attention goes by the list's health, so Room 212
-  // is left out of Still out although its controller is still down; the digest then says only "health better".
+  // Room 212's details still carry an open issue (Controller high CPU) while the list now says Healthy, so what_changed
+  // never calls it recovered. Found by this harness (12/24, logged for Muse): get_rooms_needing_attention goes by the
+  // list's health, so the room is also left out of Still out, and the digest says only "health better".
 });
 
 test("a place that matches nothing: the step 1 and step 3 phrases, with the places listed", async () => {
