@@ -788,7 +788,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // could not be read, is never said as fixed either (Sonnet review of 1cf1ffd).
       const notFixed = open.length
         ? `; not fixed: its details still show ${open.slice(0, 3).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}`
-        : better && !left && before.detail ? "; not confirmed fixed: its details could not be read this time"
+        // Also when no detail read ever worked: this check wanted it and could not read it (Codex review of ceb3a7f).
+        : better && !left && (before.detail || reading.detailNoted?.has(id)) ? "; not confirmed fixed: its details could not be read this time"
         : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
         : "";
       healthCaveat = notFixed;

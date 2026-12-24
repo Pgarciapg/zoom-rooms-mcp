@@ -162,6 +162,16 @@ test("better health whose detail read failed says not confirmed fixed (Sonnet re
   saw(place, "notConfirmed");
 });
 
+test("details never read at all: better health is not confirmed fixed, never Recovered (Codex review of ceb3a7f)", async () => {
+  const s = await setup();
+  s.zoom.detailsFail = true;
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-003", "Available", "Healthy");
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /Room 212: \[better\] Health better: Healthy \(was Warning\); not confirmed fixed: its details could not be read this time\./);
+  assert.doesNotMatch(place, /Room 212: \[better\] Recovered: /);
+});
+
 test("a room with issues not read is never both Recovered and not confirmed fixed (Codex review of 8e9d6fc)", async () => {
   const s = await setup();
   s.zoom.set("rm-004", "Available", "Warning");
