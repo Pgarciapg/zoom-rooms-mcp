@@ -92,3 +92,19 @@ test("a partial list alone, with no match, says the room could be on the pages n
   const none = await findRoom(paged([room("r1", "Lab")]), "Boardroom", NOW);
   assert.match(findRoomText(none), /more pages than were read, so the room could be there/);
 });
+
+test("no readable row at all, partial or skipped, still says the list was not read in full (Sonnet review of de6257f)", async () => {
+  for (const c of [list([{ name: "X" }]), paged([]), paged([{}])]) {
+    const t = findRoomText(await findRoom(c, "Boardroom", NOW));
+    assert.match(t, /^No room matches "Boardroom"\. Zoom's room list was not read in full/);
+    assert.match(t, /so the room could be there\. No room could be read from the part of Zoom's room list that came back\.$/);
+  }
+  assert.equal(findRoomText(await findRoom(list([]), "Boardroom", NOW)), `No room matches "Boardroom". Zoom listed no rooms.`);
+});
+
+test("an id match on a partial list with skipped rows says only the pages not read (Sonnet review of de6257f)", async () => {
+  const t = findRoomText(await findRoom(paged([room("r1", "Boardroom"), { name: "Boardroom" }]), "r1", NOW));
+  assert.match(t, /Found Boardroom by its id/);
+  assert.match(t, /was not read in full, so another room could match too/);
+  assert.doesNotMatch(t, /skipped/);
+});

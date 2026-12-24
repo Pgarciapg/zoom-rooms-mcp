@@ -252,7 +252,7 @@ export const findRoom = async (client: ZoomRoomsClient, query: string, now = Dat
   return {
     ...base,
     outcome: "none",
-    summary: `No room matches "${shown}"${rooms.length ? ` among ${rooms.length} rooms` : ""}${(partial || bad) && rooms.length ? " that were read" : ""}.${rooms.length ? gaps("the room could be there") : ""}${closest.length ? ` Closest names: ${closest.join(", ")}.` : rooms.length ? " No room name is close to it either." : empty}`,
+    summary: `No room matches "${shown}"${rooms.length ? ` among ${rooms.length} rooms` : ""}${(partial || bad) && rooms.length ? " that were read" : ""}.${gaps("the room could be there")}${closest.length ? ` Closest names: ${closest.join(", ")}.` : rooms.length ? " No room name is close to it either." : empty}`,
     closest,
     couldNotCheck,
   };
