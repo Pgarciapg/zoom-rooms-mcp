@@ -123,3 +123,21 @@ test("room_health_digest: repeats only from what_changed, the window as given, n
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
 });
+
+// Codex review of 1e7c742 (Muse confirmed 12/24): a no-match place in step 1 must give one instruction, never both
+// "write no digest" and "go on to the attention check".
+test("a place what_changed does not match goes on to the attention check; no step says to stop on it", async () => {
+  const c = await connect();
+  const text = textOf(await c.getPrompt({ name: "room_health_digest", arguments: { place: "Building 1" } }));
+  const step1 = text.split("\n").find((l) => l.startsWith("1. "))!;
+  const noMatch = step1.split(/(?<=\.) (?=If )/).find((s) => s.includes(`"No room is in a place matching"`))!;
+  assert.ok(noMatch, "step 1 handles the no-match line");
+  assert.doesNotMatch(noMatch, /write no digest/);
+  assert.match(noMatch, /skip step 2 and go on to step 3/);
+  // The digest after a no-match: what the attention check found there, or that no digest could be written.
+  assert.match(text, /If step 1 matched no room and step 3 lists no problem room there/);
+  assert.match(text, /no digest could be written for that place/);
+  // The blank-place reply still stops: there is nothing to look in.
+  const blank = step1.split(/(?<=\.) (?=If )/).find((s) => s.includes(`"Give a building or floor to look in"`))!;
+  assert.match(blank, /write no digest/);
+});

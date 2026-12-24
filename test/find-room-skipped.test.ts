@@ -70,6 +70,7 @@ test("a partial list with a skipped row says both in the tool text, for one, sev
   assert.match(findRoomText(one), /more pages than were read/);
   assert.match(findRoomText(one), /1 row could not be read and was skipped/);
   const several = await findRoom(paged([room("r1", "Lab 1"), room("r2", "Lab 2"), {}]), "Lab", NOW);
+  assert.equal(several.outcome, "several");
   assert.match(findRoomText(several), /more pages than were read/);
   assert.match(findRoomText(several), /1 row could not be read and was skipped/);
   const none = await findRoom(paged([room("r1", "Lab"), { name: "Boardroom" }]), "Boardroom", NOW);
