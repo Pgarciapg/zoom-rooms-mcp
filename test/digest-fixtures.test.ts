@@ -19,17 +19,20 @@ class FakeAccount extends DemoZoomRoomsClient {
   noIssues = false;
   // No open issues, and every device not online left out of the list (it vanished rather than came back).
   dropDown = false;
+  // Every device online, the camera under a new name with the same Zoom device id.
+  renamedCam = false;
   override async getRoom(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoom(id);
     if (this.noIssues) { const { issues, ...rest } = d; return rest; }
-    if (this.dropDown) return { ...d, issues: [] };
+    if (this.dropDown || this.renamedCam) return { ...d, issues: [] };
     return d;
   }
   override async getRoomDevices(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoomDevices(id);
     if (this.dropDown) return { ...d, devices: d.devices.filter((x: any) => /^(online|connected)$/i.test(x.status)) };
+    if (this.renamedCam) return { ...d, devices: d.devices.map((x: any) => (x.id === "dev-001" ? { ...x, name: "Rally Camera", status: "Online" } : x)) };
     return d;
   }
   set(id: string, status: string, health: string) {
@@ -306,4 +309,24 @@ test("back online with the list still reading Warning: the Back online line says
   s.zoom.set("rm-004", "Available", "Warning");
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
+});
+
+test("back online with its down camera renamed and online (same Zoom device id): no not-listed caveat (Sonnet review of 83f534a)", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.renamedCam = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.doesNotMatch(place, /a device that was down is not listed/);
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
+});
+
+test("back online with the list reading Critical: the Back online line says not fixed (Sonnet review of 83f534a)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Critical");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-004", "Available", "Critical");
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Critical\.$/m);
 });

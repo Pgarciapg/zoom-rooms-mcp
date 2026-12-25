@@ -354,6 +354,16 @@ const readDetail = async (client: ZoomRoomsClient, id: string): Promise<RoomDeta
  * its saved id. A check saved before ids were kept cannot say which of two same-named devices was which: those are
  * named once as not compared and start fresh, never reported as "was online" or "no longer listed".
  */
+// A device the saved reading had down that this reading does not list (matched by Zoom device id first, as the device
+// comparison does, so a rename or a new ", Zoom device <id>" key is not a missing device), or that could not be matched
+// to one device (Sonnet review of 83f534a).
+const downNotBack = (was: RoomDetailFacts, now_: RoomDetailFacts) => {
+  if (!Object.keys(was.down).length) return false;
+  const lined = carryIds(was, now_);
+  const nowKeys = new Set([...Object.keys(now_.down), ...(now_.seen ?? [])]);
+  return lined.removed.length > 0 || lined.recovered.length > 0 || lined.split.some((k) => Object.hasOwn(was.down, k)) || Object.keys(lined.was.down).some((k) => !nowKeys.has(k));
+};
+
 const carryIds = <T extends RoomDetailFacts>(
   was: T,
   now_: RoomDetailFacts,
@@ -777,7 +787,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       : !left && (before.detail || reading.detailNoted?.has(id)) ? "; not confirmed fixed: its details could not be read this time"
       : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
       // A device that was down and is not listed now was never read as back (Codex review of 101144c).
-      : left && before.detail && Object.keys(before.detail.down).some((k) => !(left.seen ?? []).includes(k)) ? "; not confirmed fixed: a device that was down is not listed this time"
+      : left && before.detail && downNotBack(before.detail, left) ? "; not confirmed fixed: a device that was down is not listed this time"
       : "";
     // Back online while the list still reads a health problem is not fixed, whatever a later read says (Codex review of
     // 101144c); open devices or issues read now come first.
@@ -826,7 +836,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // Issues Zoom left out this time are never read as cleared, saved issues or not (Codex review of 2bb7748).
       faultsNow?.issuesRead === false ||
       // A device that was down must be listed again (and not down) to count as cleared (Codex review of 31c90c2).
-      (hadDown && !!faultsNow && Object.keys(before.detail!.down).some((k) => !(faultsNow.seen ?? []).includes(k)));
+      (hadDown && !!faultsNow && downNotBack(before.detail!, faultsNow));
     if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && !stillFaulty && !healthCaveat && !reading.detailNoted?.has(id) && previous.history) {
       const h = previous.history;
       let n = 0;
