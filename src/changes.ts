@@ -762,15 +762,28 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     // Attached to the old status it dates: "was Offline, last read 1 day ago" (Sonnet review, 11/30).
     // An old "unknown" was never read, so it is never dated as a reading (Codex review of 1a1be42).
     const lastRead = !/^unknown$/i.test(was.status) && (was.statusAt ?? staleAt) ? `, ${readAgo((was.statusAt ?? staleAt)!, now)}` : "";
+    const hw = healthRank(was.health);
+    const hn = healthRank(now_.health);
+    const healthBetter = !(now_.health === "unknown" && !unk(was.health)) && hw !== undefined && hn !== undefined && hn < hw;
+    // What this check read of the room's details, said on a better line so the line is never read as fixed: open
+    // devices or issues are not fixed; details or issues wanted and not read are not confirmed fixed (Sonnet review of
+    // 1cf1ffd; Codex reviews of ceb3a7f, 2bb7748).
+    const left = reading.details.get(id);
+    // Devices first, so a device down is never cut behind issues (Sonnet review of 1cf1ffd).
+    const open = left ? [...Object.entries(left.down).map(([d, st]) => `${d}: ${st}`), ...left.issues] : [];
+    const detailCaveat = open.length
+      ? `; not fixed: its details still show ${open.slice(0, 3).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}`
+      // Also when no detail read ever worked: this check wanted it and could not read it (Codex review of ceb3a7f).
+      : !left && (before.detail || reading.detailNoted?.has(id)) ? "; not confirmed fixed: its details could not be read this time"
+      : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
+      : "";
     if (now_.status === "unknown" && !unk(was.status)) {
       // nothing to compare
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
-    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead}).`);
+    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead})${healthBetter ? "" : detailCaveat}.`);
     else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline${lastRead}); not counted as back online.`);
     // A health change after a gap says when the old health was last read, like status (Codex review of 804b85f).
     const healthLastRead = !/^unknown$/i.test(was.health) && (was.healthAt ?? staleAt) ? `, ${readAgo((was.healthAt ?? staleAt)!, now)}` : "";
-    const hw = healthRank(was.health);
-    const hn = healthRank(now_.health);
     // Set when better health is said as not fixed or not confirmed fixed: the room is then never also "Recovered"
     // (Codex review of 8e9d6fc); nor is a room whose details this check wanted and could not read (Codex review of 71fc33d).
     let healthCaveat = "";
@@ -780,18 +793,9 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // Better health while this check read an issue still open or a device still down is not a fix: said on the same
       // line, since the attention check goes by the list's health and would leave the room out (digest fixture
       // harness, 12/24, Muse confirmed).
-      const better = hn < hw;
-      const left = better ? reading.details.get(id) : undefined;
-      // Devices first, so a device down is never cut behind issues (Sonnet review of 1cf1ffd).
-      const open = left ? [...Object.entries(left.down).map(([d, st]) => `${d}: ${st}`), ...left.issues] : [];
       // A room read in detail before but not this time (the read failed, was late or over the limit), or whose issues
       // could not be read, is never said as fixed either (Sonnet review of 1cf1ffd).
-      const notFixed = open.length
-        ? `; not fixed: its details still show ${open.slice(0, 3).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}`
-        // Also when no detail read ever worked: this check wanted it and could not read it (Codex review of ceb3a7f).
-        : better && !left && (before.detail || reading.detailNoted?.has(id)) ? "; not confirmed fixed: its details could not be read this time"
-        : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
-        : "";
+      const notFixed = healthBetter ? detailCaveat : "";
       healthCaveat = notFixed;
       add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}${healthLastRead})${notFixed}.`);
     }
@@ -812,7 +816,8 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const stillFaulty =
       (!!faultsNow && (Object.keys(faultsNow.down).length > 0 || faultsNow.issues.length > 0)) ||
       ((hadDown || hadIssues) && !faultsNow) ||
-      (hadIssues && faultsNow?.issuesRead === false) ||
+      // Issues Zoom left out this time are never read as cleared, saved issues or not (Codex review of 2bb7748).
+      faultsNow?.issuesRead === false ||
       // A device that was down must be listed again (and not down) to count as cleared (Codex review of 31c90c2).
       (hadDown && !!faultsNow && Object.keys(before.detail!.down).some((k) => !(faultsNow.seen ?? []).includes(k)));
     if (UP_STATUS.test(now_.status) && !listProblem(now_) && healthOk && !stillFaulty && !healthCaveat && !reading.detailNoted?.has(id) && previous.history) {

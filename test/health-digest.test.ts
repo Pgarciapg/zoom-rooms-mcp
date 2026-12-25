@@ -163,8 +163,16 @@ test("a place what_changed does not match goes on to the attention check; no ste
 test("a health-better line that says not fixed puts the room under Still out", async () => {
   const c = await connect();
   const text = textOf(await c.getPrompt({ name: "room_health_digest", arguments: { place: "Building 1" } }));
-  assert.match(text, /A "Health better: " line that goes on "; not fixed: its details still show " is never better: put that room under Still out/);
+  assert.match(text, /A "Health better: " or "Back online \(now " line that goes on "; not fixed: its details still show " is never better: put that room under Still out/);
   assert.match(text, /with what its details still show, as what_changed read it, even when get_rooms_needing_attention does not list it/);
   // Codex review of 8e9d6fc: only a room that check leaves out is said to be outside its count.
   assert.match(text, /If get_rooms_needing_attention lists it, keep it there once; if it failed, add it and say the attention check could not be read; if it gave no count for that place, add it and give no count; otherwise add it and say it is not in that check's count/);
+});
+
+// Codex review of 2bb7748: a "Back online (now " line with a caveat is never said as recovered.
+test("a back-online line that says not fixed or not confirmed fixed is never recovered", async () => {
+  const c = await connect();
+  const text = textOf(await c.getPrompt({ name: "room_health_digest", arguments: { place: "Building 1" } }));
+  assert.match(text, /Say a room recovered only from "Recovered: " or "Back online \(now " \(and "Back online" means only that the room computer is up again\), never from a line that goes on "; not fixed: " or "; not confirmed fixed: "/);
+  assert.match(text, /a "Back online \(now " line that does as the room computer up again but not confirmed fixed/);
 });

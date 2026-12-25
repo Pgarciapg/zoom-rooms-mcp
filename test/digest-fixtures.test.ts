@@ -179,8 +179,31 @@ test("a room back up with its details unread is never Recovered, even with no he
   s.zoom.set("rm-004", "Available", "Healthy");
   s.zoom.detailsFail = true;
   const place = await s.call("what_changed", { save: false, place: P });
-  assert.match(place, /Huddle A: \[better\] Back online \(now Available; was Offline\)/);
+  // The Back online line itself says it is not confirmed fixed, so the digest never calls the room recovered from it
+  // (Codex review of 2bb7748).
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its details could not be read this time\.$/m);
   assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
+});
+
+test("back online with a device still down and no health change: the Back online line says not fixed (Codex review of 2bb7748)", async () => {
+  const s = await setup();
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-001", "Available", "Critical");
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not fixed: its details still show Logitech Rally \(Camera\): Disconnected; USB camera disconnected\.$/m);
+  assert.doesNotMatch(place, /Conference 4B: \[better\] Recovered: /);
+});
+
+test("Zoom leaves out the issue list of a room back up with no saved issues: never Recovered (Codex review of 2bb7748)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Healthy");
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-004", "Available", "Healthy");
+  s.zoom.noIssues = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its issues could not be read this time\.$/m);
 });
 
 test("a room with issues not read is never both Recovered and not confirmed fixed (Codex review of 8e9d6fc)", async () => {
