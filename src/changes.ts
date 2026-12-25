@@ -791,7 +791,13 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       : "";
     // Back online while the list still reads a health problem is not fixed, whatever a later read says (Codex review of
     // 101144c); open devices or issues read now come first.
-    const backCaveat = detailCaveat.startsWith("; not fixed") ? detailCaveat : /^(warning|critical)$/i.test(now_.health.trim()) ? `; not fixed: its health reads ${now_.health.trim()}` : detailCaveat;
+    // Better health that still reads Warning or Critical is not fixed either (Codex review of 9c5ae37).
+    const healthNotFixed = /^(warning|critical)$/i.test(now_.health.trim()) ? `; not fixed: its health reads ${now_.health.trim()}` : "";
+    const betterCaveat = detailCaveat.startsWith("; not fixed") ? detailCaveat : healthNotFixed || detailCaveat;
+    // Back online with no health given this time after a health problem: the health was not checked (Codex review of
+    // 9c5ae37).
+    const healthNotGiven = unk(now_.health) && /^(warning|critical)$/i.test(was.health.trim()) ? "; not confirmed fixed: its health was not given this time" : "";
+    const backCaveat = detailCaveat.startsWith("; not fixed") ? detailCaveat : healthNotFixed || healthNotGiven || detailCaveat;
     // On the Back online line even when a Health better line says it too, so neither line reads as fixed alone (Sonnet
     // review of b7cf66c).
     if (now_.status === "unknown" && !unk(was.status)) {
@@ -812,7 +818,7 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // harness, 12/24, Muse confirmed).
       // A room read in detail before but not this time (the read failed, was late or over the limit), or whose issues
       // could not be read, is never said as fixed either (Sonnet review of 1cf1ffd).
-      const notFixed = healthBetter ? detailCaveat : "";
+      const notFixed = healthBetter ? betterCaveat : "";
       healthCaveat = notFixed;
       add(nm, hn > hw ? "worse" : "better", `Health ${hn > hw ? "worse" : "better"}: ${now_.health} (was ${was.health}${healthLastRead})${notFixed}.`);
     }

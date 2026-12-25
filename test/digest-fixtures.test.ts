@@ -287,7 +287,8 @@ test("back online with better health and issues unread: neither line reads as fi
   const place = await s.call("what_changed", { save: false, place: P });
   // The list still reads Warning, so the Back online line says not fixed (Codex review of 101144c).
   assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
-  assert.match(place, /^- Huddle A: \[better\] Health better: Warning \(was Critical\); not confirmed fixed: its issues could not be read this time\.$/m);
+  // Still Warning, so not fixed wins over not confirmed on both lines (Codex review of 9c5ae37).
+  assert.match(place, /^- Huddle A: \[better\] Health better: Warning \(was Critical\); not fixed: its health reads Warning\.$/m);
   assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
 });
 
@@ -319,6 +320,8 @@ test("back online with its down camera renamed and online (same Zoom device id):
   const place = await s.call("what_changed", { save: false, place: P });
   assert.doesNotMatch(place, /a device that was down is not listed/);
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
+  // The renamed camera is matched by id as back, so the room is also Recovered (Codex review of 9c5ae37).
+  assert.match(place, /^- Conference 4B: \[better\] Recovered: /m);
 });
 
 test("back online with the list reading Critical: the Back online line says not fixed (Sonnet review of 83f534a)", async () => {
@@ -329,4 +332,24 @@ test("back online with the list reading Critical: the Back online line says not 
   s.zoom.set("rm-004", "Available", "Critical");
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Critical\.$/m);
+});
+
+test("back online after Critical with no health given: not confirmed fixed (Codex review of 9c5ae37)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Critical");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-004", "Available", "");
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its health was not given this time\.$/m);
+});
+
+test("health better but still Warning, details clean: not fixed (Codex review of 9c5ae37)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Available", "Critical");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-004", "Available", "Warning");
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Huddle A: \[better\] Health better: Warning \(was Critical\); not fixed: its health reads Warning\.$/m);
 });
