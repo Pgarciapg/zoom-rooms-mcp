@@ -273,7 +273,6 @@ test("one problem room: the attention check's singular first line", async () => 
   saw(t, "oneRoom", "worstFirst");
 });
 
-
 test("back online with better health and issues unread: neither line reads as fixed (Sonnet review of b7cf66c)", async () => {
   const s = await setup();
   s.zoom.set("rm-004", "Offline", "Critical");
@@ -433,7 +432,8 @@ test("step 1 compares, then Zoom fails: the span read is an error and the attent
   s.later(3_600_000);
   s.zoom.listOk = 1;
   const place = await s.call("what_changed", { save: false, place: P });
-  assert.match(first(place), /since the last check \(20 rooms there\):$|^Nothing changed/);
+  // Step 1 compared: nothing changed in the hour, said as a comparison, not a failure.
+  assert.equal(first(place), 'Nothing changed in places matching "Building 1" since the last check (20 rooms there).');
   const span: any = await s.raw("what_changed", { save: false });
   assert.equal(span.isError, true);
   const att = await s.call("get_rooms_needing_attention", { place: P });
@@ -442,7 +442,9 @@ test("step 1 compares, then Zoom fails: the span read is an error and the attent
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
 // Both ends: each tool phrase the tests above read from a real run is still the phrase the digest prompt quotes.
-test("the digest prompt quotes the phrases these tool runs produce", async () => {
+// Run alone (--test-name-pattern) no tool run above has happened, so the link to real runs cannot be checked: it is
+// skipped then, said as skipped, never passed (Codex review of 1b09d57).
+test("the digest prompt quotes the phrases these tool runs produce", async (t) => {
   const { PROMPT_NAMES } = await import("../src/prompts.ts");
   assert.ok(PROMPT_NAMES.includes("room_health_digest"));
   const server = createServer({ client: new FakeAccount(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW });
@@ -451,6 +453,11 @@ test("the digest prompt quotes the phrases these tool runs produce", async () =>
   await Promise.all([c.connect(a), server.connect(b)]);
   const r: any = await c.getPrompt({ name: "room_health_digest", arguments: { place: P } });
   const text = r.messages[0].content.text as string;
+  if (seen.size === 0) {
+    for (const k of Object.keys(PH) as (keyof typeof PH)[]) assert.ok(text.includes(PH[k]), `the prompt quotes ${JSON.stringify(PH[k])}`);
+    t.skip("run with the whole file: no tool run above filled the phrases it saw");
+    return;
+  }
   for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
     assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
     assert.ok(text.includes(PH[k]), `the prompt quotes ${JSON.stringify(PH[k])}`);
