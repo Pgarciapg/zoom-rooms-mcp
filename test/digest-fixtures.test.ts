@@ -374,3 +374,14 @@ test("back online with no health and no issue list: both reasons said (Codex rev
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its health was not given and its issues could not be read this time\.$/m);
 });
+
+test("back online with no health, no issue list and its down camera gone: all three reasons said (Codex review of 660855c)", async () => {
+  const s = await setup();
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-001", "Available", "");
+  s.zoom.noIssues = true;
+  s.zoom.dropDown = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its health was not given, its issues could not be read and a device that was down is not listed this time\.$/m);
+});
