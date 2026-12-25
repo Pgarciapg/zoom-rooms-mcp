@@ -21,6 +21,8 @@ class FakeAccount extends DemoZoomRoomsClient {
   dropDown = false;
   // Every device online, the camera under a new name with the same Zoom device id.
   renamedCam = false;
+  // A second camera added, online (two new cameras: an old unnamed one cannot be matched to either).
+  extraCam = false;
   override async getRoom(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoom(id);
@@ -32,7 +34,11 @@ class FakeAccount extends DemoZoomRoomsClient {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoomDevices(id);
     if (this.dropDown) return { ...d, devices: d.devices.filter((x: any) => /^(online|connected)$/i.test(x.status)) };
-    if (this.renamedCam) return { ...d, devices: d.devices.map((x: any) => (x.id === "dev-001" ? { ...x, name: "Rally Camera", status: "Online" } : x)) };
+    if (this.renamedCam) {
+      const devices = d.devices.map((x: any) => (x.id === "dev-001" ? { ...x, name: "Rally Camera", status: "Online" } : x));
+      if (this.extraCam && id === "rm-001") devices.push({ id: "dev-099", device_type: "Camera", name: "Side Camera", status: "Online", firmware: "1.0" });
+      return { ...d, devices };
+    }
     return d;
   }
   set(id: string, status: string, health: string) {
@@ -405,4 +411,25 @@ test("a down camera saved before 11/25 as an unnamed device, now online as the o
   assert.match(place, /Rally Camera \(Camera\): back online/);
   assert.doesNotMatch(place, /a device that was down is not listed/);
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
+});
+
+test("a down camera saved before 11/25 as an unnamed device, with two new cameras now: not matched, never Recovered (Sonnet review of 835c16c)", async () => {
+  const store = new MemorySnapshotStore();
+  const s = await setup(store);
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  // Make the saved check look like one from before 11/25: the camera keyed "Unnamed device (Camera)", no device ids.
+  const snap: any = store.load();
+  const d = snap.rooms["rm-001"].detail;
+  const old = Object.keys(d.down).find((k: string) => k.endsWith(" (Camera)"))!;
+  d.down["Unnamed device (Camera)"] = d.down[old];
+  delete d.down[old];
+  d.seen = d.seen.map((k: string) => (k === old ? "Unnamed device (Camera)" : k)).sort();
+  delete d.ids;
+  store.save(snap);
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.renamedCam = true;
+  s.zoom.extraCam = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: a device that was down is not listed this time\.$/m);
+  assert.doesNotMatch(place, /Conference 4B: \[better\] Recovered: /);
 });
