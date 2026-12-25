@@ -15,6 +15,8 @@ const NOW = Date.parse("2026-12-24T15:00:00Z");
 class FakeAccount extends DemoZoomRoomsClient {
   rooms = structuredClone(MOCK_ROOMS);
   fail = false;
+  // Room list reads left before it fails (a partial outage between the digest's steps).
+  listOk = Infinity;
   detailsFail = false;
   noIssues = false;
   // No open issues, and every device not online left out of the list (it vanished rather than came back).
@@ -46,7 +48,7 @@ class FakeAccount extends DemoZoomRoomsClient {
     Object.assign(r, { status, health });
   }
   override async listRooms() {
-    if (this.fail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
+    if (this.fail || this.listOk-- <= 0) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     return this.rooms as any;
   }
 }
@@ -84,6 +86,9 @@ const PH = {
   oneRoom: "1 problem room",
   notFixed: "; not fixed: its details still show ",
   notConfirmed: "; not confirmed fixed: ",
+  // Branches of the Recovered part that a reconnecting device or a closed issue takes (Codex review of 1b09d57).
+  issueClosed: "Issue closed: ",
+  deviceBack: ": back online (was ",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -268,21 +273,6 @@ test("one problem room: the attention check's singular first line", async () => 
   saw(t, "oneRoom", "worstFirst");
 });
 
-// Both ends: each tool phrase the tests above read from a real run is still the phrase the digest prompt quotes.
-test("the digest prompt quotes the phrases these tool runs produce", async () => {
-  const { PROMPT_NAMES } = await import("../src/prompts.ts");
-  assert.ok(PROMPT_NAMES.includes("room_health_digest"));
-  const server = createServer({ client: new FakeAccount(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW });
-  const c = new Client({ name: "p", version: "0" });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  await Promise.all([c.connect(a), server.connect(b)]);
-  const r: any = await c.getPrompt({ name: "room_health_digest", arguments: { place: P } });
-  const text = r.messages[0].content.text as string;
-  for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
-    assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
-    assert.ok(text.includes(PH[k]), `the prompt quotes ${JSON.stringify(PH[k])}`);
-  }
-});
 
 test("back online with better health and issues unread: neither line reads as fixed (Sonnet review of b7cf66c)", async () => {
   const s = await setup();
@@ -411,6 +401,9 @@ test("a down camera saved before 11/25 as an unnamed device, now online as the o
   assert.match(place, /Rally Camera \(Camera\): back online/);
   assert.doesNotMatch(place, /a device that was down is not listed/);
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
+  // Matched as back, so after three saved problem checks the room is Recovered (Codex review of 44fe02f).
+  assert.match(place, /^- Conference 4B: \[better\] Recovered: /m);
+  saw(place, "issueClosed", "deviceBack");
 });
 
 test("a down camera saved before 11/25 as an unnamed device, with two new cameras now: not matched, never Recovered (Sonnet review of 835c16c)", async () => {
@@ -432,4 +425,34 @@ test("a down camera saved before 11/25 as an unnamed device, with two new camera
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: a device that was down is not listed this time\.$/m);
   assert.doesNotMatch(place, /Conference 4B: \[better\] Recovered: /);
+});
+
+test("step 1 compares, then Zoom fails: the span read is an error and the attention check says it could not read (Codex review of 1b09d57)", async () => {
+  const s = await setup();
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.listOk = 1;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(first(place), /since the last check \(20 rooms there\):$|^Nothing changed/);
+  const span: any = await s.raw("what_changed", { save: false });
+  assert.equal(span.isError, true);
+  const att = await s.call("get_rooms_needing_attention", { place: P });
+  assert.match(att, /^Could not read the room list: /);
+});
+
+// Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
+// Both ends: each tool phrase the tests above read from a real run is still the phrase the digest prompt quotes.
+test("the digest prompt quotes the phrases these tool runs produce", async () => {
+  const { PROMPT_NAMES } = await import("../src/prompts.ts");
+  assert.ok(PROMPT_NAMES.includes("room_health_digest"));
+  const server = createServer({ client: new FakeAccount(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW });
+  const c = new Client({ name: "p", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  const r: any = await c.getPrompt({ name: "room_health_digest", arguments: { place: P } });
+  const text = r.messages[0].content.text as string;
+  for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
+    assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
+    assert.ok(text.includes(PH[k]), `the prompt quotes ${JSON.stringify(PH[k])}`);
+  }
 });
