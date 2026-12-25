@@ -781,23 +781,25 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
     const left = reading.details.get(id);
     // Devices first, so a device down is never cut behind issues (Sonnet review of 1cf1ffd).
     const open = left ? [...Object.entries(left.down).map(([d, st]) => `${d}: ${st}`), ...left.issues] : [];
-    const detailCaveat = open.length
+    const detailNotFixed = open.length
       ? `; not fixed: its details still show ${open.slice(0, 3).join("; ")}${open.length > 3 ? `; and ${open.length - 3} more` : ""}`
-      // Also when no detail read ever worked: this check wanted it and could not read it (Codex review of ceb3a7f).
-      : !left && (before.detail || reading.detailNoted?.has(id)) ? "; not confirmed fixed: its details could not be read this time"
-      : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
-      // A device that was down and is not listed now was never read as back (Codex review of 101144c).
-      : left && before.detail && downNotBack(before.detail, left) ? "; not confirmed fixed: a device that was down is not listed this time"
       : "";
+    // Every reason a better line is not confirmed fixed, said together so none is dropped (Codex review of 9f285d4).
+    const unread: string[] = [];
+    // Also when no detail read ever worked: this check wanted it and could not read it (Codex review of ceb3a7f).
+    if (!left && (before.detail || reading.detailNoted?.has(id))) unread.push("its details could not be read");
+    if (left?.issuesRead === false) unread.push("its issues could not be read");
+    // A device that was down and is not listed now was never read as back (Codex review of 101144c).
+    if (left && before.detail && downNotBack(before.detail, left)) unread.push("a device that was down is not listed");
+    const notConfirmed = (r: string[]) => (r.length ? `; not confirmed fixed: ${r.length > 1 ? `${r.slice(0, -1).join(", ")} and ${r[r.length - 1]}` : r[0]} this time` : "");
     // Back online while the list still reads a health problem is not fixed, whatever a later read says (Codex review of
     // 101144c); open devices or issues read now come first.
     // Better health that still reads Warning or Critical is not fixed either (Codex review of 9c5ae37).
     const healthNotFixed = /^(warning|critical)$/i.test(now_.health.trim()) ? `; not fixed: its health reads ${now_.health.trim()}` : "";
-    const betterCaveat = detailCaveat.startsWith("; not fixed") ? detailCaveat : healthNotFixed || detailCaveat;
-    // Back online with no health given this time after a health problem: the health was not checked (Codex review of
-    // 9c5ae37).
-    const healthNotGiven = unk(now_.health) && /^(warning|critical)$/i.test(was.health.trim()) ? "; not confirmed fixed: its health was not given this time" : "";
-    const backCaveat = detailCaveat.startsWith("; not fixed") ? detailCaveat : healthNotFixed || healthNotGiven || detailCaveat;
+    const betterCaveat = detailNotFixed || healthNotFixed || notConfirmed(unread);
+    // Back online with no health given this time: the health was not checked, whatever it was before (Codex reviews of
+    // 9c5ae37, 9f285d4).
+    const backCaveat = detailNotFixed || healthNotFixed || notConfirmed([...(unk(now_.health) ? ["its health was not given"] : []), ...unread]);
     // On the Back online line even when a Health better line says it too, so neither line reads as fixed alone (Sonnet
     // review of b7cf66c).
     if (now_.status === "unknown" && !unk(was.status)) {

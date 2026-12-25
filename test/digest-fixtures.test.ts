@@ -353,3 +353,24 @@ test("health better but still Warning, details clean: not fixed (Codex review of
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Huddle A: \[better\] Health better: Warning \(was Critical\); not fixed: its health reads Warning\.$/m);
 });
+
+test("back online after Healthy with no health given: not confirmed fixed, never Recovered (Codex review of 9f285d4)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Healthy");
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-004", "Available", "");
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its health was not given this time\.$/m);
+  assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
+});
+
+test("back online with no health and no issue list: both reasons said (Codex review of 9f285d4)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Critical");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-004", "Available", "");
+  s.zoom.noIssues = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its health was not given and its issues could not be read this time\.$/m);
+});
