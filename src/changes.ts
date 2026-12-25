@@ -776,13 +776,18 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       // Also when no detail read ever worked: this check wanted it and could not read it (Codex review of ceb3a7f).
       : !left && (before.detail || reading.detailNoted?.has(id)) ? "; not confirmed fixed: its details could not be read this time"
       : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
+      // A device that was down and is not listed now was never read as back (Codex review of 101144c).
+      : left && before.detail && Object.keys(before.detail.down).some((k) => !(left.seen ?? []).includes(k)) ? "; not confirmed fixed: a device that was down is not listed this time"
       : "";
+    // Back online while the list still reads a health problem is not fixed, whatever a later read says (Codex review of
+    // 101144c); open devices or issues read now come first.
+    const backCaveat = detailCaveat.startsWith("; not fixed") ? detailCaveat : /^(warning|critical)$/i.test(now_.health.trim()) ? `; not fixed: its health reads ${now_.health.trim()}` : detailCaveat;
     // On the Back online line even when a Health better line says it too, so neither line reads as fixed alone (Sonnet
     // review of b7cf66c).
     if (now_.status === "unknown" && !unk(was.status)) {
       // nothing to compare
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
-    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead})${detailCaveat}.`);
+    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead})${backCaveat}.`);
     else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline${lastRead}); not counted as back online.`);
     // A health change after a gap says when the old health was last read, like status (Codex review of 804b85f).
     const healthLastRead = !/^unknown$/i.test(was.health) && (was.healthAt ?? staleAt) ? `, ${readAgo((was.healthAt ?? staleAt)!, now)}` : "";

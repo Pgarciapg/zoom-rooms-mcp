@@ -163,8 +163,8 @@ test("a place what_changed does not match goes on to the attention check; no ste
 test("a health-better line that says not fixed puts the room under Still out", async () => {
   const c = await connect();
   const text = textOf(await c.getPrompt({ name: "room_health_digest", arguments: { place: "Building 1" } }));
-  assert.match(text, /A "Health better: " or "Back online \(now " line that goes on "; not fixed: its details still show " is never better: put that room under Still out/);
-  assert.match(text, /with what its details still show, as what_changed read it, even when get_rooms_needing_attention does not list it/);
+  assert.match(text, /A "Health better: " or "Back online \(now " line that goes on "; not fixed: " \(such as "; not fixed: its details still show " or "; not fixed: its health reads "\) is never better: put that room under Still out/);
+  assert.match(text, /with what that line still shows, as what_changed read it, even when get_rooms_needing_attention does not list it/);
   // Codex review of 8e9d6fc: only a room that check leaves out is said to be outside its count.
   assert.match(text, /If get_rooms_needing_attention lists it, keep it there once; if it failed, add it and say the attention check could not be read; if it gave no count for that place, add it and give no count; otherwise add it and say it is not in that check's count/);
 });

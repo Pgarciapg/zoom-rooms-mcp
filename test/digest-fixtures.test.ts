@@ -17,15 +17,20 @@ class FakeAccount extends DemoZoomRoomsClient {
   fail = false;
   detailsFail = false;
   noIssues = false;
+  // No open issues, and every device not online left out of the list (it vanished rather than came back).
+  dropDown = false;
   override async getRoom(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoom(id);
     if (this.noIssues) { const { issues, ...rest } = d; return rest; }
+    if (this.dropDown) return { ...d, issues: [] };
     return d;
   }
   override async getRoomDevices(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
-    return super.getRoomDevices(id);
+    const d: any = await super.getRoomDevices(id);
+    if (this.dropDown) return { ...d, devices: d.devices.filter((x: any) => /^(online|connected)$/i.test(x.status)) };
+    return d;
   }
   set(id: string, status: string, health: string) {
     const r = this.rooms.rooms.find((x) => x.id === id)!;
@@ -270,14 +275,35 @@ test("the digest prompt quotes the phrases these tool runs produce", async () =>
   }
 });
 
-test("back online with better health and issues unread: both lines say not confirmed fixed (Sonnet review of b7cf66c)", async () => {
+test("back online with better health and issues unread: neither line reads as fixed (Sonnet review of b7cf66c)", async () => {
   const s = await setup();
   s.zoom.set("rm-004", "Offline", "Critical");
   for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
   s.zoom.set("rm-004", "Available", "Warning");
   s.zoom.noIssues = true;
   const place = await s.call("what_changed", { save: false, place: P });
-  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its issues could not be read this time\.$/m);
+  // The list still reads Warning, so the Back online line says not fixed (Codex review of 101144c).
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
   assert.match(place, /^- Huddle A: \[better\] Health better: Warning \(was Critical\); not confirmed fixed: its issues could not be read this time\.$/m);
   assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
+});
+
+test("back online with its down camera gone from the device list: not confirmed fixed, never Recovered (Codex review of 101144c)", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.dropDown = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: a device that was down is not listed this time\.$/m);
+  assert.doesNotMatch(place, /Conference 4B: \[better\] Recovered: /);
+});
+
+test("back online with the list still reading Warning: the Back online line says not fixed (Codex review of 101144c)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Warning");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-004", "Available", "Warning");
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
 });

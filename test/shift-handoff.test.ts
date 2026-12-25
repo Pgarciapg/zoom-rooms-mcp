@@ -142,8 +142,13 @@ test("handoff and morning check: a Back online line that goes on not fixed or no
     const r: any = await c.getPrompt({ name, arguments: args });
     return r.messages.map((m: any) => m.content.text).join("\n") as string;
   };
+  // Codex review of 101144c: caveated lines are their own group after what recovered, never inside it.
   const handoff = await get("shift_handoff");
-  assert.match(handoff, /or its line goes on "; not fixed: ", say which came back .* and that the room is not fixed; if its line goes on "; not confirmed fixed: ", say which came back and that the room is not confirmed fixed/);
+  const recovered = handoff.match(/then what recovered \((.*?)\), then what came back but is not fixed or not confirmed fixed \(/)?.[1];
+  assert.ok(recovered, "the handoff has a recovered group then a not-fixed group");
+  assert.match(recovered!, /"Back online" on a line with nothing after its closing bracket but the full stop/);
+  assert.doesNotMatch(recovered!, /not confirmed fixed/);
+  assert.match(handoff, /then what came back but is not fixed or not confirmed fixed \(every "Back online \(now " or "Health better: " line that goes on "; not fixed: " or "; not confirmed fixed: ": never among what recovered;/);
   const morning = await get("morning_room_check");
-  assert.match(morning, /a "Back online \(now " or "Health better: " line that goes on "; not fixed: " or "; not confirmed fixed: " is not a recovery/);
+  assert.match(morning, /then what recovered, then what came back but is not fixed or not confirmed fixed \(every "Back online \(now " or "Health better: " line that goes on "; not fixed: " or "; not confirmed fixed: ": never among what recovered;/);
 });
