@@ -452,7 +452,7 @@ test("a camera back and an issue closed while the room still reads Warning: bett
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
   assert.doesNotMatch(place, /Conference 4B: \[better\] Recovered: /);
   // The attention check still lists it, so the digest keeps it under Still out.
-  assert.match(await s.call("get_rooms_needing_attention", { place: P }), /Conference 4B/);
+  assert.match(await s.call("get_rooms_needing_attention", { place: P }), /^1\. Conference 4B .*warning/im);
   saw(place, "issueClosed", "deviceBack");
 });
 
