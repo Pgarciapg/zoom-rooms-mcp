@@ -361,7 +361,10 @@ const downNotBack = (was: RoomDetailFacts, now_: RoomDetailFacts) => {
   if (!Object.keys(was.down).length) return false;
   const lined = carryIds(was, now_);
   const nowKeys = new Set([...Object.keys(now_.down), ...(now_.seen ?? [])]);
-  return lined.removed.length > 0 || lined.recovered.length > 0 || lined.split.some((k) => Object.hasOwn(was.down, k)) || Object.keys(lined.was.down).some((k) => !nowKeys.has(k));
+  // Unnamed devices from checks saved before 11/25 are matched as the device comparison matches them, so a device it
+  // calls back online is never also missing (Codex review of 9c5ae37).
+  const w = carryUnnamed(lined.was, now_);
+  return lined.removed.length > 0 || lined.recovered.length > 0 || lined.split.some((k) => Object.hasOwn(was.down, k)) || Object.keys(w.down).some((k) => !nowKeys.has(k));
 };
 
 const carryIds = <T extends RoomDetailFacts>(

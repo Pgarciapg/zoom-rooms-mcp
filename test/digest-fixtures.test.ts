@@ -44,10 +44,10 @@ class FakeAccount extends DemoZoomRoomsClient {
     return this.rooms as any;
   }
 }
-const setup = async () => {
+const setup = async (snapshots = new MemorySnapshotStore()) => {
   const zoom = new FakeAccount();
   let at = NOW;
-  const server = createServer({ client: zoom, source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => at });
+  const server = createServer({ client: zoom, source: "zoom", cardHtml: null, snapshots, account: "fake", now: () => at });
   const c = new Client({ name: "t", version: "0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([c.connect(a), server.connect(b)]);
@@ -384,4 +384,25 @@ test("back online with no health, no issue list and its down camera gone: all th
   s.zoom.dropDown = true;
   const place = await s.call("what_changed", { save: false, place: P });
   assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its health was not given, its issues could not be read and a device that was down is not listed this time\.$/m);
+});
+
+test("a down camera saved before 11/25 as an unnamed device, now online as the only new camera: not said missing (Codex review of 9c5ae37)", async () => {
+  const store = new MemorySnapshotStore();
+  const s = await setup(store);
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  // Make the saved check look like one from before 11/25: the camera keyed "Unnamed device (Camera)", no device ids.
+  const snap: any = store.load();
+  const d = snap.rooms["rm-001"].detail;
+  const old = Object.keys(d.down).find((k: string) => k.endsWith(" (Camera)"))!;
+  d.down["Unnamed device (Camera)"] = d.down[old];
+  delete d.down[old];
+  d.seen = d.seen.map((k: string) => (k === old ? "Unnamed device (Camera)" : k)).sort();
+  delete d.ids;
+  store.save(snap);
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.renamedCam = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /Rally Camera \(Camera\): back online/);
+  assert.doesNotMatch(place, /a device that was down is not listed/);
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
 });
