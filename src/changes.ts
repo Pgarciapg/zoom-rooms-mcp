@@ -777,10 +777,12 @@ export const compare = (reading: Reading, previous: Snapshot | null, now: number
       : !left && (before.detail || reading.detailNoted?.has(id)) ? "; not confirmed fixed: its details could not be read this time"
       : left?.issuesRead === false ? "; not confirmed fixed: its issues could not be read this time"
       : "";
+    // On the Back online line even when a Health better line says it too, so neither line reads as fixed alone (Sonnet
+    // review of b7cf66c).
     if (now_.status === "unknown" && !unk(was.status)) {
       // nothing to compare
     } else if (!isOffline(was.status) && isOffline(now_.status)) add(nm, "worse", `Went offline (was ${was.status}${lastRead}).`);
-    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead})${healthBetter ? "" : detailCaveat}.`);
+    else if (isOffline(was.status) && UP_STATUS.test(now_.status)) add(nm, "better", `Back online (now ${now_.status}; was Offline${lastRead})${detailCaveat}.`);
     else if (isOffline(was.status) && !isOffline(now_.status)) add(nm, "changed", `Status now reads "${now_.status}" (was Offline${lastRead}); not counted as back online.`);
     // A health change after a gap says when the old health was last read, like status (Codex review of 804b85f).
     const healthLastRead = !/^unknown$/i.test(was.health) && (was.healthAt ?? staleAt) ? `, ${readAgo((was.healthAt ?? staleAt)!, now)}` : "";

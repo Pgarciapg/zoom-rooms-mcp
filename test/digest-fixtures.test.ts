@@ -94,7 +94,8 @@ test("a room back online: [better] lines the Recovered part names; the span only
   s.later(3_600_000);
   s.zoom.set("rm-001", "Available", "Healthy");
   const place = await s.call("what_changed", { save: false, place: P });
-  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\)\.$/m);
+  // The camera still down is said on both better lines, so neither reads as fixed alone (Sonnet review of b7cf66c).
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not fixed: its details still show Logitech Rally \(Camera\): Disconnected; USB camera disconnected\.$/m);
   // Its camera is still disconnected in its details, so better health is said as not fixed (12/24).
   assert.match(place, /^- Conference 4B: \[better\] Health better: Healthy \(was Critical\); not fixed: its details still show Logitech Rally \(Camera\): Disconnected; USB camera disconnected\.$/m);
   saw(place, "better", "backOnline", "healthBetter");
@@ -267,4 +268,16 @@ test("the digest prompt quotes the phrases these tool runs produce", async () =>
     assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
     assert.ok(text.includes(PH[k]), `the prompt quotes ${JSON.stringify(PH[k])}`);
   }
+});
+
+test("back online with better health and issues unread: both lines say not confirmed fixed (Sonnet review of b7cf66c)", async () => {
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Critical");
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-004", "Available", "Warning");
+  s.zoom.noIssues = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Huddle A: \[better\] Back online \(now Available; was Offline\); not confirmed fixed: its issues could not be read this time\.$/m);
+  assert.match(place, /^- Huddle A: \[better\] Health better: Warning \(was Critical\); not confirmed fixed: its issues could not be read this time\.$/m);
+  assert.doesNotMatch(place, /Huddle A: \[better\] Recovered: /);
 });

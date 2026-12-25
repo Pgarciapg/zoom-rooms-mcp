@@ -128,3 +128,22 @@ test("README lists every ready-made prompt and counts them right", () => {
   const words = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen"];
   assert.match(section, new RegExp(`\\b${words[PROMPT_NAMES.length]} prompts show up`));
 });
+
+// Sonnet review of b7cf66c: a Back online line with a caveat is never said as recovered in the handoff or morning check.
+test("handoff and morning check: a Back online line that goes on not fixed or not confirmed fixed is not a recovery", async () => {
+  const server = createServer({ client: new DemoZoomRoomsClient(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake" } as any);
+  const c = new Client({ name: "t", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  const { prompts } = await c.listPrompts();
+  const get = async (name: string) => {
+    const p = prompts.find((x) => x.name === name)!;
+    const args = Object.fromEntries((p.arguments ?? []).filter((x) => x.required).map((x) => [x.name, "Building 1"]));
+    const r: any = await c.getPrompt({ name, arguments: args });
+    return r.messages.map((m: any) => m.content.text).join("\n") as string;
+  };
+  const handoff = await get("shift_handoff");
+  assert.match(handoff, /or its line goes on "; not fixed: ", say which came back .* and that the room is not fixed; if its line goes on "; not confirmed fixed: ", say which came back and that the room is not confirmed fixed/);
+  const morning = await get("morning_room_check");
+  assert.match(morning, /a "Back online \(now " or "Health better: " line that goes on "; not fixed: " or "; not confirmed fixed: " is not a recovery/);
+});
