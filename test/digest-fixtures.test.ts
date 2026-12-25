@@ -436,8 +436,24 @@ test("step 1 compares, then Zoom fails: the span read is an error and the attent
   assert.equal(first(place), 'Nothing changed in places matching "Building 1" since the last check (20 rooms there).');
   const span: any = await s.raw("what_changed", { save: false });
   assert.equal(span.isError, true);
+  assert.match(span.content[0].text, /503/);
   const att = await s.call("get_rooms_needing_attention", { place: P });
   assert.match(att, /^Could not read the room list: /);
+});
+
+test("a camera back and an issue closed while the room still reads Warning: better lines, not fixed, never Recovered (Codex review of 593108d)", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-001", "Available", "Warning");
+  s.zoom.renamedCam = true;
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.match(place, /^- Conference 4B: \[better\] Rally Camera \(Camera\): back online \(was Disconnected\)\.$/m);
+  assert.match(place, /^- Conference 4B: \[better\] Issue closed: /m);
+  assert.match(place, /^- Conference 4B: \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
+  assert.doesNotMatch(place, /Conference 4B: \[better\] Recovered: /);
+  // The attention check still lists it, so the digest keeps it under Still out.
+  assert.match(await s.call("get_rooms_needing_attention", { place: P }), /Conference 4B/);
+  saw(place, "issueClosed", "deviceBack");
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
@@ -453,6 +469,8 @@ test("the digest prompt quotes the phrases these tool runs produce", async (t) =
   await Promise.all([c.connect(a), server.connect(b)]);
   const r: any = await c.getPrompt({ name: "room_health_digest", arguments: { place: P } });
   const text = r.messages[0].content.text as string;
+  // Step 2's failure branch: a failed span read is said as could not be told (Codex review of 593108d).
+  assert.match(text, /If that call fails or is too slow, .* say the span could not be told\./);
   if (seen.size === 0) {
     for (const k of Object.keys(PH) as (keyof typeof PH)[]) assert.ok(text.includes(PH[k]), `the prompt quotes ${JSON.stringify(PH[k])}`);
     t.skip("run with the whole file: no tool run above filled the phrases it saw");
