@@ -193,6 +193,30 @@ test("rooms named \"Lobby\" and \"Lobby \": the attention list adds the id, as w
   assert.match(await s.call("what_changed", { save: false }), new RegExp(`^Conference 4B \\(Zoom room ${twin.id}\\):$`, "m"));
 });
 
+test("a room sharing a name but with no Zoom id: no empty Zoom room label (Codex review of 1d858a9)", async () => {
+  const s = await setup();
+  const twin = (s.zoom.rooms as any).rooms.find((x: any) => x.id !== "rm-001" && x.health === "Healthy");
+  twin.name = "Conference 4B";
+  const room = (s.zoom.rooms as any).rooms.find((x: any) => x.id === "rm-001");
+  delete room.id;
+  room.room_id = "";
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /^1\. \[Critical\] Conference 4B \(Building 1, 4th Floor\): Offline\.$/m);
+  assert.doesNotMatch(att, /Zoom room \)|Zoom room ,|Zoom room $/m);
+});
+
+test("two problem rooms sharing a name past the detail limit: the not-read line gives each its Zoom id (Codex review of 1d858a9)", async () => {
+  const s = await setup();
+  const rows = (s.zoom.rooms as any).rooms;
+  // Every room a warning, so more problem rooms than are read in detail; the last two (read last) share a name.
+  for (const r of rows) if (r.health !== "Critical") r.health = "Warning";
+  const [a, b] = rows.slice(-2);
+  a.name = "Lobby";
+  b.name = "Lobby";
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, new RegExp(`more problem rooms not read in detail: [^\\n]*?(Lobby \\(Zoom room (${a.id}|${b.id})\\)(, |\\.)){2}`));
+});
+
 test("the device status knob leaves the shared demo data alone (Sonnet review of e13f46c)", async () => {
   const a = await setup();
   a.zoom.deviceStatus = { "dev-001": "Online" };
