@@ -21,6 +21,8 @@ export class FakeAccount extends DemoZoomRoomsClient {
   renamedCam = false;
   // A second camera added, online (two new cameras: an old unnamed one cannot be matched to either).
   extraCam = false;
+  // Device statuses set by Zoom device id, over the demo data (12/28: one device back while another stays down).
+  deviceStatus: Record<string, string> = {};
   override async getRoom(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoom(id);
@@ -31,6 +33,7 @@ export class FakeAccount extends DemoZoomRoomsClient {
   override async getRoomDevices(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoomDevices(id);
+    if (Object.keys(this.deviceStatus).length) d.devices = d.devices.map((x: any) => (x.id in this.deviceStatus ? { ...x, status: this.deviceStatus[x.id] } : x));
     if (this.dropDown) return { ...d, devices: d.devices.filter((x: any) => /^(online|connected)$/i.test(x.status)) };
     if (this.renamedCam) {
       const devices = d.devices.map((x: any) => (x.id === "dev-001" ? { ...x, name: "Rally Camera", status: "Online" } : x));

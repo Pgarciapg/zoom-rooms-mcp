@@ -22,6 +22,7 @@ const PH = {
   notFixed: "; not fixed: ",
   notConfirmed: "; not confirmed fixed: ",
   deviceBack: "back online",
+  worse: "[worse]",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -90,6 +91,26 @@ test("back online but not fixed, and not in the attention list: the handoff keep
   saw(wc, "backOnline", "healthBetter", "notFixed");
   const one = heading(await handoff(), 1);
   assert.match(one, /If what_changed says a room get_rooms_needing_attention does not list came back but is not fixed or not confirmed fixed .*, add it here after the listed rooms, marked "not fixed" or "not confirmed fixed" with what_changed's reason, and leave it out of the count/);
+  // Both triggers named, so a Health better line alone also keeps the room (Codex review of 40fa2f9).
+  assert.match(one, /came back but is not fixed or not confirmed fixed \(a "Back online \(now " or "Health better: " line that goes on "; not fixed: " or "; not confirmed fixed: "/);
+});
+
+// Codex review of 40fa2f9: a room Healthy at the attention check that goes Offline before what_changed reads it. The
+// attention list does not have it; what_changed reads it worse. The note must not leave it out of Still open.
+test("healthy at the attention check, offline at the second read: the handoff adds it to Still open, apart from the count", async () => {
+  const s = await setup();
+  s.zoom.set("rm-001", "Available", "Healthy");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /^2 of 32 rooms need attention/);
+  assert.doesNotMatch(att, /Conference 4B/);
+  s.zoom.set("rm-001", "Offline", "Critical");
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^Conference 4B:\n- \[worse\] Went offline \(was Available\)\.$/m);
+  saw(wc, "worse");
+  const one = heading(await handoff(), 1);
+  assert.match(one, /If what_changed gives a room get_rooms_needing_attention does not list a "\[worse\]" line, add it here after the listed rooms, marked "went wrong after the attention check" with what_changed's worse lines, and leave it out of the count/);
 });
 
 test("back online with its details unread: not confirmed fixed", async () => {
