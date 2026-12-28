@@ -129,7 +129,7 @@ test("an empty attendees value means no meeting size, not an error", async () =>
 test("morning_room_check: an unread room list is not a count, and every change is listed", async () => {
   const client = await connect();
   const text = textOf(await client.getPrompt({ name: "morning_room_check" }));
-  assert.match(text, /If it says the room list could not be read, say the account was not checked and give no count/);
+  assert.match(text, /If it says "Could not read the room list", or the tool failed, say the account was not checked and give no count/);
   assert.match(text, /renamed, added or removed rooms/);
   assert.match(text, /list every change what_changed reports, except the repeat and recovered lines already given/);
 });
@@ -149,7 +149,7 @@ test("room_ready_check: ready needs no open findings, and seats that fit when a 
 test("prompts cover a partial room list, the first check, and JSON-quoted room names", async () => {
   const client = await connect();
   const morning = textOf(await client.getPrompt({ name: "morning_room_check" }));
-  assert.match(morning, /only partly read, say the count covers only the rooms read/);
+  assert.match(morning, /"more pages of rooms than were read", the list was only partly read: say the count covers only the rooms read/);
   assert.match(morning, /first check, there is nothing to compare yet; say so/);
   const ready = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "A\\B" } }));
   assert.match(ready, /room names are JSON-quoted; use the unescaped name/);

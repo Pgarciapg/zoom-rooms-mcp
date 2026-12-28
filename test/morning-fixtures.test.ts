@@ -19,6 +19,8 @@ const PH = {
   notFixed: "; not fixed: ",
   notConfirmed: "; not confirmed fixed: ",
   zoomId: " (Zoom room ",
+  listFailed: "Could not read the room list",
+  morePages: "more pages of rooms than were read",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -100,8 +102,22 @@ test("two rooms named Conference 4B, both offline, both newly repeat problems: e
   const wc = await s.call("what_changed", {});
   assert.match(wc, new RegExp(`^Conference 4B \\(Zoom room ${twin.id}\\):`, "m"));
   saw(wc, "zoomId");
+  assert.match(wc, new RegExp(`^Conference 4B \\(Zoom room ${twin.id}\\):\\n- \\[worse\\] Now a repeat problem: `, "m"));
   const zero = step(await morning(), 0);
   assert.match(zero, /Name each room once, with how long the tools say; match the two tools' rooms by name, and where both give a room's Zoom room id \(what_changed as " \(Zoom room <id>\)" after the name, get_rooms_needing_attention as "Zoom room <id>" in its brackets\), by that id; never match a room what_changed names with an id to a listed room shown without one; if one room shows up as both, use what_changed/);
+});
+
+// Sonnet review of 06c8f1a: step 1 quotes the tool's own words for an unread and a partly read room list.
+test("Zoom down, then more pages than were read: the attention check's words, as step 1 quotes them", async () => {
+  const s = await setup();
+  s.zoom.fail = true;
+  saw(await s.call("get_rooms_needing_attention", {}), "listFailed");
+  s.zoom.fail = false;
+  (s.zoom.rooms as any).next_page_token = "more";
+  saw(await s.call("get_rooms_needing_attention", {}), "morePages");
+  const one = step(await morning(), 1);
+  assert.match(one, /If it says "Could not read the room list", or the tool failed, say the account was not checked and give no count\./);
+  assert.match(one, /If it says Zoom has "more pages of rooms than were read", the list was only partly read: say the count covers only the rooms read\./);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
