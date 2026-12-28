@@ -322,7 +322,10 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   const hidden = problems.length - detailed.length;
   // A name another room in the list shares carries Zoom's room id, as what_changed labels it (Codex review of
   // 1d858a9), here and on each listed room; never an empty "Zoom room" label.
-  const shared = (name: string) => rooms.filter((o) => str(o.name).trim().toLowerCase() === name.trim().toLowerCase()).length > 1;
+  // Counted once per call, not once per room (Codex review of 7e56a61: a large account rescanned the list per room).
+  const nameCount = new Map<string, number>();
+  for (const o of rooms) { const k = str(o.name).trim().toLowerCase(); nameCount.set(k, (nameCount.get(k) ?? 0) + 1); }
+  const shared = (name: string) => (nameCount.get(name.trim().toLowerCase()) ?? 0) > 1;
   // Names, as other tools match them; the text below adds the id.
   const notReadInDetail = problems.slice(limit).map((p) => str(p.r.name) || rowId(p.r));
   const unreadLabels = problems.slice(limit).map((p) => {

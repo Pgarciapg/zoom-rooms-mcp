@@ -221,6 +221,18 @@ test("two problem rooms sharing a name past the detail limit: the not-read line 
   assert.notEqual(a.id, b.id);
 });
 
+test("a large account: the shared-name check stays linear (Codex review of 7e56a61)", async () => {
+  const s = await setup();
+  const rows = (s.zoom.rooms as any).rooms;
+  const base = rows[rows.length - 1];
+  for (let i = 0; i < 20_000; i++) rows.push({ ...base, id: `big-${i}`, room_id: `big-${i}`, name: `Huddle ${i}`, status: "Available", health: "Warning" });
+  (s.zoom.rooms as any).total_records = rows.length;
+  const t0 = performance.now();
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /more problem rooms not read in detail: /);
+  assert.ok(performance.now() - t0 < 4000, `took ${Math.round(performance.now() - t0)} ms`);
+});
+
 test("the device status knob leaves the shared demo data alone (Sonnet review of e13f46c)", async () => {
   const a = await setup();
   a.zoom.deviceStatus = { "dev-001": "Online" };
