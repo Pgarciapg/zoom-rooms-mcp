@@ -160,11 +160,26 @@ test("two rooms named Conference 4B: what_changed adds the Zoom id, the attentio
   await s.call("what_changed", { save: true });
   s.later(3_600_000);
   s.zoom.set("rm-001", "Offline", "Critical");
-  assert.match(await s.call("get_rooms_needing_attention", {}), /^1\. \[Critical\] Conference 4B \(Building 1, 4th Floor\): Offline\.$/m);
+  // The listed room carries its id although its twin is healthy and unlisted (Sonnet review of d6145c2).
+  assert.match(await s.call("get_rooms_needing_attention", {}), /^1\. \[Critical\] Conference 4B \(Building 1, 4th Floor, Zoom room rm-001\): Offline\.$/m);
   const wc = await s.call("what_changed", { save: false });
   assert.match(wc, /^Conference 4B \(Zoom room rm-001\):\n- \[worse\] Went offline/m);
   saw(wc, "zoomId");
-  assert.match(heading(await handoff(), 1), /Match what_changed's rooms to the listed rooms by name, ignoring a " \(Zoom room <id>\)" ending; where get_rooms_needing_attention gives a room's "Zoom room <id>", match by that id\./);
+  assert.match(heading(await handoff(), 1), /Where both tools give a room's Zoom room id, match by that id; never match a room what_changed names with an id to a listed room shown without one\./);
+});
+
+test("two rooms named Conference 4B, the listed one unchanged and its unlisted twin worse: the ids tell them apart", async () => {
+  const s = await setup();
+  const twin = (s.zoom.rooms as any).rooms.find((x: any) => x.id !== "rm-001" && x.health === "Healthy");
+  twin.name = "Conference 4B";
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /^1\. \[Critical\] Conference 4B \(Building 1, 4th Floor, Zoom room rm-001\): Offline\.$/m);
+  twin.status = "Offline";
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, new RegExp(`^Conference 4B \\(Zoom room ${twin.id}\\):\\n- \\[worse\\] Went offline`, "m"));
+  assert.doesNotMatch(wc, /Conference 4B \(Zoom room rm-001\)/);
 });
 
 test("the device status knob leaves the shared demo data alone (Sonnet review of e13f46c)", async () => {

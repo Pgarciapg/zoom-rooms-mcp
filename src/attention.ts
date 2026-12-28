@@ -331,8 +331,10 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
     const parts = [counts.critical ? `${counts.critical} critical` : "", counts.warning ? `${counts.warning} warning` : ""].filter(Boolean).join(", ");
     lines.push(`${problems.length} of ${rooms.length} rooms need attention: ${parts}.`);
     detailed.forEach((room, i) => {
-      // Two problem rooms with one name also carry Zoom's room id, the label diagnose_room uses for them.
-      const twin = detailed.filter((o) => o.name.toLowerCase() === room.name.toLowerCase()).length > 1;
+      // A room whose name another room in the list shares also carries Zoom's room id, the label diagnose_room uses
+      // for it. Counted over the whole list, as what_changed counts, so a listed room with a healthy twin is told
+      // apart too and the two tools name the same room the same way (Sonnet review of d6145c2).
+      const twin = rooms.filter((o) => str(o.name).toLowerCase() === room.name.toLowerCase()).length > 1;
       const place = [room.where, twin ? `Zoom room ${cleanName(room.id)}` : null].filter(Boolean).join(", ");
       const head = `${i + 1}. [${room.level === "critical" ? "Critical" : "Warning"}] ${room.name}${place ? ` (${place})` : ""}: ${room.status}${room.inMeeting ? `, in a meeting right now (fix after it ends${room.moveTo.length ? `, or move it to ${room.moveTo[0]!.name}${sizeWords(room)}, free now in the same Zoom location` : room.moveToNote ? `; ${room.moveToNote}` : ""})` : ""}.`;
       lines.push(head);
