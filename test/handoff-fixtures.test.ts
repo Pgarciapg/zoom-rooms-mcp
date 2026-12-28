@@ -23,6 +23,7 @@ const PH = {
   notConfirmed: "; not confirmed fixed: ",
   deviceBack: "back online",
   worse: "[worse]",
+  zoomId: " (Zoom room ",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -128,13 +129,49 @@ test("attention list unread, what_changed compares: rooms it reads worse are nam
   assert.match(wc, /^- \[worse\] Now a repeat problem: /m);
   const one = heading(await handoff(), 1);
   assert.match(one, /If it says "Could not read the room list", or the tool failed, say the open rooms were not checked and give no count\./);
-  assert.match(one, /If get_rooms_needing_attention could not read the room list, still name each such room here, with no count\./);
+  assert.match(one, /If get_rooms_needing_attention could not read the room list, still name each such room here, with no count, marked only "what_changed reads it worse" \(whether it is in the attention list could not be checked\)\./);
+});
+
+// Codex review of 12d16f8: health better while the room computer was already online (no Back online line), and a
+// device newly down in the same room, so one room is picked by both added-room rules.
+test("health better but not fixed, a device newly down, not in the attention list: named once with both marks", async () => {
+  const s = await setup();
+  s.zoom.set("rm-001", "Available", "Critical");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.deviceStatus = { "dev-002": "Offline" };
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.doesNotMatch(att, /Conference 4B/);
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^Conference 4B:\n- \[worse\] Rally Speaker \(Speaker\): Offline \(was online\)\.\n- \[better\] Health better: Healthy \(was Critical\); not fixed: /m);
+  assert.doesNotMatch(wc, /Back online/);
+  saw(wc, "worse", "healthBetter", "notFixed");
+  assert.match(heading(await handoff(), 1), /A room both of these rules add is named once here, with both marks\./);
+});
+
+// Codex review of 12d16f8: two rooms share a name. what_changed tells them apart by Zoom id over the whole list; the
+// attention list only among the rooms it lists. The handoff matches them so one room is not given twice.
+test("two rooms named Conference 4B: what_changed adds the Zoom id, the attention list does not; the handoff matches them", async () => {
+  const s = await setup();
+  const twin = (s.zoom.rooms as any).rooms.find((x: any) => x.id !== "rm-001" && x.health === "Healthy");
+  twin.name = "Conference 4B";
+  s.zoom.set("rm-001", "Available", "Healthy");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-001", "Offline", "Critical");
+  assert.match(await s.call("get_rooms_needing_attention", {}), /^1\. \[Critical\] Conference 4B \(Building 1, 4th Floor\): Offline\.$/m);
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^Conference 4B \(Zoom room rm-001\):\n- \[worse\] Went offline/m);
+  saw(wc, "zoomId");
+  assert.match(heading(await handoff(), 1), /Match what_changed's rooms to the listed rooms by name, ignoring a " \(Zoom room <id>\)" ending; where get_rooms_needing_attention gives a room's "Zoom room <id>", match by that id\./);
 });
 
 test("the device status knob leaves the shared demo data alone (Sonnet review of e13f46c)", async () => {
   const a = await setup();
   a.zoom.deviceStatus = { "dev-001": "Online" };
-  await a.zoom.getRoomDevices("rm-001");
+  const set: any = await a.zoom.getRoomDevices("rm-001");
+  assert.equal(set.devices.find((x: any) => x.id === "dev-001").status, "Online");
   const b = await setup();
   const d: any = await b.zoom.getRoomDevices("rm-001");
   assert.equal(d.devices.find((x: any) => x.id === "dev-001").status, "Disconnected");
