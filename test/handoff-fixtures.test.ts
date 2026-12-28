@@ -1,0 +1,138 @@
+// End-of-shift handoff, run on fake data (12/28, the digest harness's next prompt): shift_handoff branches on exact
+// phrases from get_rooms_needing_attention and what_changed. These tests call the real tools through the MCP server on a
+// fake account, in the cases the handoff names, and check each phrase it quotes is what the tool really says then.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { MemorySnapshotStore } from "../src/changes.ts";
+import { createServer } from "../src/server.ts";
+import { FakeAccount, NOW, setup, first } from "./fake-account.ts";
+
+// The phrases the handoff quotes and branches on. Each must come out of a real tool run below (saw) and be quoted by
+// the handoff (last test): one list links the two ends.
+const PH = {
+  repeat: "Now a repeat problem",
+  streak: "Problem streak",
+  listFailed: "Could not read the room list",
+  morePages: "more pages of rooms than were read",
+  recovered: "Recovered",
+  backOnline: "Back online (now ",
+  healthBetter: "Health better: ",
+  notFixed: "; not fixed: ",
+  notConfirmed: "; not confirmed fixed: ",
+  deviceBack: "back online",
+} as const;
+const seen = new Set<keyof typeof PH>();
+const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
+  for (const k of keys) {
+    assert.ok(t.includes(PH[k]), `the tool said ${JSON.stringify(PH[k])}`);
+    seen.add(k);
+  }
+};
+const handoff = async () => {
+  const server = createServer({ client: new FakeAccount(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW });
+  const c = new Client({ name: "p", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  const r: any = await c.getPrompt({ name: "shift_handoff", arguments: {} });
+  return r.messages[0].content.text as string;
+};
+const heading = (text: string, n: number) => text.split("\n").find((l) => l.startsWith(`${n}. `)) ?? "";
+
+test("two saved problem checks: what_changed says Now a repeat problem, the attention check a 2-check streak", async () => {
+  const s = await setup();
+  for (let i = 0; i < 2; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /^1\. \[Critical\] Conference 4B .*\n   Problem streak: a problem in each of the last 2 saved checks /m);
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^- \[worse\] Now a repeat problem: .* 3 checks in a row\.$/m);
+  saw(att, "streak");
+  saw(wc, "repeat");
+});
+
+test("three saved problem checks: nothing new from what_changed, so the repeat mark comes from the streak of 3", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  assert.match(await s.call("get_rooms_needing_attention", {}), /Problem streak: a problem in each of the last 3 saved checks /);
+  const wc = await s.call("what_changed", { save: false });
+  assert.equal(first(wc), "Nothing changed since the last check (1 hour ago).");
+  assert.doesNotMatch(wc, /Now a repeat problem/);
+  // The handoff marks a repeat from either tool, so this room is still marked.
+  assert.match(heading(await handoff(), 1), /"Problem streak" of 3 or more saved checks as a repeat problem/);
+});
+
+test("a room fixed after three problem checks: Recovered, with its device back online", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.renamedCam = true;
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^- \[better\] Back online \(now Available; was Offline\)\.$/m);
+  assert.match(wc, /^- \[better\] Recovered: /m);
+  assert.match(wc, /^- \[better\] Rally Camera \(Camera\): back online \(was Disconnected\)\.$/m);
+  saw(wc, "recovered", "backOnline", "deviceBack");
+});
+
+// The case the handoff missed (12/28): the room list reads Available and Healthy, so get_rooms_needing_attention does
+// not list the room, while what_changed reads its camera still down. The note must not leave it out of Still open.
+test("back online but not fixed, and not in the attention list: the handoff keeps it under Still open, apart from the count", async () => {
+  const s = await setup();
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-001", "Available", "Healthy");
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /^2 of 32 rooms need attention/);
+  assert.doesNotMatch(att, /Conference 4B/);
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^- \[better\] Back online \(now Available; was Offline\); not fixed: its details still show Logitech Rally \(Camera\): Disconnected; USB camera disconnected\.$/m);
+  assert.match(wc, /^- \[better\] Health better: Healthy \(was Critical\); not fixed: /m);
+  saw(wc, "backOnline", "healthBetter", "notFixed");
+  const one = heading(await handoff(), 1);
+  assert.match(one, /If what_changed says a room get_rooms_needing_attention does not list came back but is not fixed or not confirmed fixed .*, add it here after the listed rooms, marked "not fixed" or "not confirmed fixed" with what_changed's reason, and leave it out of the count/);
+});
+
+test("back online with its details unread: not confirmed fixed", async () => {
+  const s = await setup();
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.detailsFail = true;
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^- \[better\] Back online \(now Available; was Offline\); not confirmed fixed: /m);
+  saw(wc, "notConfirmed");
+});
+
+test("Zoom down: the attention check says it could not read the room list, and what_changed fails", async () => {
+  const s = await setup();
+  await s.call("what_changed", { save: true });
+  s.zoom.fail = true;
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /^Could not read the room list: .*503/);
+  saw(att, "listFailed");
+  const wc: any = await s.raw("what_changed", { save: false });
+  assert.equal(wc.isError, true);
+});
+
+test("Zoom has more pages than were read: the attention check says so", async () => {
+  const s = await setup();
+  (s.zoom.rooms as any).next_page_token = "more";
+  const att = await s.call("get_rooms_needing_attention", {});
+  assert.match(att, /Room list: Zoom has more pages of rooms than were read\./);
+  saw(att, "morePages");
+});
+
+// Kept last: node runs a file's tests in order, so every run above has filled `seen` first. Run alone, the link to
+// real runs cannot be checked: skipped then, said as skipped, never passed.
+test("the handoff quotes the phrases these tool runs produce", async (t) => {
+  const text = await handoff();
+  if (seen.size === 0) {
+    for (const k of Object.keys(PH) as (keyof typeof PH)[]) assert.ok(text.includes(PH[k]), `the handoff quotes ${JSON.stringify(PH[k])}`);
+    t.skip("run with the whole file: no tool run above filled the phrases it saw");
+    return;
+  }
+  for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
+    assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
+    assert.ok(text.includes(PH[k]), `the handoff quotes ${JSON.stringify(PH[k])}`);
+  }
+});
