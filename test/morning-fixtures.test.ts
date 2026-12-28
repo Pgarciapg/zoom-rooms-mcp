@@ -56,9 +56,9 @@ test("a room fixed overnight after three problem checks: Recovered; a room back 
   s.zoom.set("rm-001", "Available", "Healthy");
   s.zoom.renamedCam = true;
   saw(await s.call("what_changed", {}), "recovered", "backOnline");
+  // Three saved problem checks, so a wrong Recovered could show here (Codex review of dd0f4f4).
   s = await setup();
-  await s.call("what_changed", { save: true });
-  s.later(86_400_000);
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(86_400_000); }
   s.zoom.set("rm-001", "Available", "Healthy");
   const wc = await s.call("what_changed", {});
   assert.match(wc, /^- \[better\] Back online \(now Available; was Offline\); not fixed: /m);
@@ -98,6 +98,18 @@ test("two rooms named Conference 4B, both offline, both newly repeat problems: e
   for (let i = 0; i < 2; i++) { await s.call("what_changed", { save: true }); s.later(86_400_000); }
   const att = await s.call("get_rooms_needing_attention", {});
   assert.match(att, /Conference 4B \(Building 1, 4th Floor, Zoom room rm-001\)/);
+  // One more saved check: both twins now have a streak of 3 in the attention list as well, so step 0 gets each room
+  // from both tools and must match them by id (Codex review of dd0f4f4).
+  {
+    const s3 = await setup();
+    const t3 = (s3.zoom.rooms as any).rooms.find((x: any) => x.id === twin.id);
+    t3.name = "Conference 4B";
+    t3.status = "Offline";
+    for (let i = 0; i < 3; i++) { await s3.call("what_changed", { save: true }); s3.later(86_400_000); }
+    const att3 = await s3.call("get_rooms_needing_attention", {});
+    assert.match(att3, /Conference 4B \(Building 1, 4th Floor, Zoom room rm-001\): Offline\.\n   Problem streak: a problem in each of the last 3 saved checks /);
+    assert.match(att3, new RegExp(`Conference 4B \\([^)]*Zoom room ${twin.id}\\): Offline\\.\\n   Problem streak: a problem in each of the last 3 saved checks `));
+  }
   assert.match(att, new RegExp(`Conference 4B \\([^)]*Zoom room ${twin.id}\\)`));
   const wc = await s.call("what_changed", {});
   assert.match(wc, new RegExp(`^Conference 4B \\(Zoom room ${twin.id}\\):`, "m"));
