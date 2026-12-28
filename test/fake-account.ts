@@ -33,7 +33,8 @@ export class FakeAccount extends DemoZoomRoomsClient {
   override async getRoomDevices(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     const d: any = await super.getRoomDevices(id);
-    if (Object.keys(this.deviceStatus).length) d.devices = d.devices.map((x: any) => (x.id in this.deviceStatus ? { ...x, status: this.deviceStatus[x.id] } : x));
+    // A copy: the demo client hands back the shared demo object itself (Sonnet review of e13f46c).
+    if (Object.keys(this.deviceStatus).length) return { ...d, devices: d.devices.map((x: any) => (x.id in this.deviceStatus ? { ...x, status: this.deviceStatus[x.id] } : x)) };
     if (this.dropDown) return { ...d, devices: d.devices.filter((x: any) => /^(online|connected)$/i.test(x.status)) };
     if (this.renamedCam) {
       const devices = d.devices.map((x: any) => (x.id === "dev-001" ? { ...x, name: "Rally Camera", status: "Online" } : x));

@@ -110,7 +110,34 @@ test("healthy at the attention check, offline at the second read: the handoff ad
   assert.match(wc, /^Conference 4B:\n- \[worse\] Went offline \(was Available\)\.$/m);
   saw(wc, "worse");
   const one = heading(await handoff(), 1);
-  assert.match(one, /If what_changed gives a room get_rooms_needing_attention does not list a "\[worse\]" line, add it here after the listed rooms, marked "went wrong after the attention check" with what_changed's worse lines, and leave it out of the count/);
+  assert.match(one, /If what_changed gives a room get_rooms_needing_attention does not list a "\[worse\]" line, add it here after the listed rooms, marked "not in the attention list; what_changed reads it worse" with what_changed's worse lines, and leave it out of the count \(what_changed compares with the last saved check, so never say when it went wrong\)/);
+  // A worse line can be hours old (since the saved check), so no mark says it went wrong after the attention check.
+  assert.doesNotMatch(one, /went wrong after the attention check/);
+  assert.match(one, /A room both of these rules add is named once here, with both marks\./);
+});
+
+// Sonnet review of e13f46c: the attention check cannot read the list, what_changed still compares. Every room it reads
+// worse (a repeat problem included) is "not listed", so the handoff names them with no count and no timing claim.
+test("attention list unread, what_changed compares: rooms it reads worse are named with no count", async () => {
+  const s = await setup();
+  for (let i = 0; i < 2; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  s.zoom.listOk = 0;
+  assert.match(await s.call("get_rooms_needing_attention", {}), /^Could not read the room list: /);
+  s.zoom.listOk = Infinity;
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^- \[worse\] Now a repeat problem: /m);
+  const one = heading(await handoff(), 1);
+  assert.match(one, /If it says "Could not read the room list", or the tool failed, say the open rooms were not checked and give no count\./);
+  assert.match(one, /If get_rooms_needing_attention could not read the room list, still name each such room here, with no count\./);
+});
+
+test("the device status knob leaves the shared demo data alone (Sonnet review of e13f46c)", async () => {
+  const a = await setup();
+  a.zoom.deviceStatus = { "dev-001": "Online" };
+  await a.zoom.getRoomDevices("rm-001");
+  const b = await setup();
+  const d: any = await b.zoom.getRoomDevices("rm-001");
+  assert.equal(d.devices.find((x: any) => x.id === "dev-001").status, "Disconnected");
 });
 
 test("back online with its details unread: not confirmed fixed", async () => {
