@@ -129,7 +129,7 @@ test("attention list unread, what_changed compares: rooms it reads worse are nam
   assert.match(wc, /^- \[worse\] Now a repeat problem: /m);
   const one = heading(await handoff(), 1);
   assert.match(one, /If it says "Could not read the room list", or the tool failed, say the open rooms were not checked and give no count\./);
-  assert.match(one, /If get_rooms_needing_attention could not read the room list, still name each such room here, with no count, marked only "what_changed reads it worse" \(whether it is in the attention list could not be checked\)\./);
+  assert.match(one, /If get_rooms_needing_attention could not read the room list or failed, still name each such room here, with no count, marked only "what_changed reads it worse" \(whether it is in the attention list could not be checked\)\./);
 });
 
 // Codex review of 12d16f8: health better while the room computer was already online (no Back online line), and a
@@ -152,7 +152,7 @@ test("health better but not fixed, a device newly down, not in the attention lis
 
 // Codex review of 12d16f8: two rooms share a name. what_changed tells them apart by Zoom id over the whole list; the
 // attention list only among the rooms it lists. The handoff matches them so one room is not given twice.
-test("two rooms named Conference 4B: what_changed adds the Zoom id, the attention list does not; the handoff matches them", async () => {
+test("two rooms named Conference 4B, only one listed: both tools add its Zoom id; the handoff matches by it", async () => {
   const s = await setup();
   const twin = (s.zoom.rooms as any).rooms.find((x: any) => x.id !== "rm-001" && x.health === "Healthy");
   twin.name = "Conference 4B";
@@ -180,6 +180,17 @@ test("two rooms named Conference 4B, the listed one unchanged and its unlisted t
   const wc = await s.call("what_changed", { save: false });
   assert.match(wc, new RegExp(`^Conference 4B \\(Zoom room ${twin.id}\\):\\n- \\[worse\\] Went offline`, "m"));
   assert.doesNotMatch(wc, /Conference 4B \(Zoom room rm-001\)/);
+});
+
+test("rooms named \"Lobby\" and \"Lobby \": the attention list adds the id, as what_changed does (Codex review of 190b2f3)", async () => {
+  const s = await setup();
+  const twin = (s.zoom.rooms as any).rooms.find((x: any) => x.id !== "rm-001" && x.health === "Healthy");
+  twin.name = "Conference 4B ";
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  assert.match(await s.call("get_rooms_needing_attention", {}), /^1\. \[Critical\] Conference 4B \(Building 1, 4th Floor, Zoom room rm-001\): Offline\.$/m);
+  twin.status = "Offline";
+  assert.match(await s.call("what_changed", { save: false }), new RegExp(`^Conference 4B \\(Zoom room ${twin.id}\\):$`, "m"));
 });
 
 test("the device status knob leaves the shared demo data alone (Sonnet review of e13f46c)", async () => {
