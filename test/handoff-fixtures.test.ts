@@ -214,7 +214,11 @@ test("two problem rooms sharing a name past the detail limit: the not-read line 
   a.name = "Lobby";
   b.name = "Lobby";
   const att = await s.call("get_rooms_needing_attention", {});
-  assert.match(att, new RegExp(`more problem rooms not read in detail: [^\\n]*?(Lobby \\(Zoom room (${a.id}|${b.id})\\)(, |\\.)){2}`));
+  // Each of the two, by its own id (Sonnet review of 019463b: either id twice must not pass).
+  const unread = att.split("\n").find((l) => / more problem rooms not read in detail: /.test(l)) ?? "";
+  assert.ok(unread.includes(`Lobby (Zoom room ${a.id})`), unread);
+  assert.ok(unread.includes(`Lobby (Zoom room ${b.id})`), unread);
+  assert.notEqual(a.id, b.id);
 });
 
 test("the device status knob leaves the shared demo data alone (Sonnet review of e13f46c)", async () => {
