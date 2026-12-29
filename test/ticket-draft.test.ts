@@ -47,7 +47,8 @@ test("support_ticket_draft is listed with one required room argument, demo discl
 
 test("support_ticket_draft carries the room, names only real tools, and quotes the tools' emitted words", async () => {
   const text = textOf(await (await connect("zoom")).getPrompt({ name: "support_ticket_draft", arguments: { room: '  Conference  "4B" ' } }));
-  const tools = namedTools(text);
+  // next_page_token is the list's own field (ticket harness 12/29), not a tool.
+  const tools = namedTools(text).filter((x) => x !== "next_page_token");
   for (const t of tools) assert.ok((TOOL_NAMES as readonly string[]).includes(t), `unknown tool ${t}`);
   assert.ok(tools.includes("list_zoom_rooms") && tools.includes("diagnose_room"));
   assert.match(text, /"Conference \\"4B\\""/, "one line, JSON-quoted");

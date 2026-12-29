@@ -304,6 +304,8 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   if (detail && isObj(detail) && "issues" in detail && rawIssues === null) couldNotCheck.push("Open issues: Zoom gave an empty value instead of an issues list, so open issues could not be read.");
   const issueRows = arr(rawIssues);
   if (issueRows.some((i) => !isObj(i))) couldNotCheck.push(`Open issues: ${plural(issueRows.filter((i) => !isObj(i)).length, "entry")} could not be read.`.replace("entrys", "entries"));
+  // Every open issue read: a profile with a real issues list, every entry readable.
+  const issuesRead = isObj(detail) && Array.isArray(rawIssues) && issueRows.every(isObj);
   const issues: RoomIssue[] = issueRows
     .filter(isObj)
     .filter((i) => !RESOLVED.test(str(i.status)))
@@ -364,8 +366,11 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   if (findings.length === 0 && /^(warning|critical)$/i.test(room.health)) {
     findings.push({
       level: room.health.toLowerCase() === "critical" ? "critical" : "warning",
-      subject: `Health is ${room.health} with no open issue`,
-      detail: `Zoom reports ${room.health} health, but the room has no open issue and every device that could be read is online.`,
+      // Unread issues are never "no open issue": a ticket would tell the vendor there is none (ticket harness 12/29).
+      subject: issuesRead ? `Health is ${room.health} with no open issue` : `Health is ${room.health}; its open issues could not be read`,
+      detail: issuesRead
+        ? `Zoom reports ${room.health} health, but the room has no open issue and every device that could be read is online.`
+        : `Zoom reports ${room.health} health, but the room's open issues could not be read and no device that could be read is offline.`,
       since: null,
       check: GENERIC_ISSUE_CHECK,
     });

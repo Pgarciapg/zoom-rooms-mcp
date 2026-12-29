@@ -115,7 +115,12 @@ test("a room with no Zoom id: list_zoom_rooms shows no id, an empty near is refu
   const s = await setup();
   const r = (s.zoom.rooms as any).rooms.find((x: any) => x.id === "rm-004");
   delete r.id;
-  assert.doesNotMatch(await s.call("list_zoom_rooms", {}), /"id": "rm-004"/);
+  const listed = await s.call("list_zoom_rooms", {});
+  assert.doesNotMatch(listed, /"id": "rm-004"/);
+  // The room is still listed, by name, with no id (Codex review of 6ae874a); an empty id shows as "id": "".
+  assert.match(listed, /"name": "Huddle A"/);
+  r.id = "";
+  assert.match(await s.call("list_zoom_rooms", {}), /"id": ""/);
   // An empty near is refused as bad input, never a search (Codex review of 52fb182 checked this run's shape).
   assert.match(await s.call("find_free_room", { near: "" }), /^MCP error -32602: Input validation error: .* at near$/);
   const one = step(await ready(), "1");

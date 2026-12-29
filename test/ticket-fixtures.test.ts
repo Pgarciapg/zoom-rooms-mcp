@@ -1,0 +1,96 @@
+// Support ticket draft, run on fake data (12/29, after the manager, event and ready harnesses): support_ticket_draft
+// branches on exact phrases from list_zoom_rooms and diagnose_room. These tests call the real tools through the MCP
+// server on a fake account, in the cases the draft names, and check each phrase it quotes is what the tool says then.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { MemorySnapshotStore } from "../src/changes.ts";
+import { createServer } from "../src/server.ts";
+import { FakeAccount, NOW, setup } from "./fake-account.ts";
+
+const PH = {
+  nextPage: "next_page_token",
+  listError: "Zoom returned 503",
+  cannotRoom: "Could not check room ",
+  findings: "Findings, worst first:",
+  devices: "Devices:",
+  firmware: ", firmware ",
+  elsewhere: "Same problem elsewhere",
+  couldNotCheck: "Could not check:",
+  check: "Check:",
+} as const;
+const seen = new Set<keyof typeof PH>();
+const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
+  for (const k of keys) {
+    assert.ok(t.includes(PH[k]), `the tool said ${JSON.stringify(PH[k])}`);
+    seen.add(k);
+  }
+};
+const draft = async (room = "Conference 4B") => {
+  const server = createServer({ client: new FakeAccount(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW });
+  const c = new Client({ name: "p", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  const r: any = await c.getPrompt({ name: "support_ticket_draft", arguments: { room } });
+  return r.messages[0].content.text as string;
+};
+const step = (text: string, n: string) => text.split("\n").find((l) => l.startsWith(`${n}. `)) ?? "";
+
+test("a problem room: findings, devices with firmware, checks to try and the same-problem-elsewhere line", async () => {
+  const s = await setup();
+  const d = await s.call("diagnose_room", { roomId: "rm-001" });
+  assert.match(d, /^Findings, worst first:\n1\. \[critical\] Room computer offline$/m);
+  assert.match(d, /^- Logitech Rally \(Camera\): Disconnected, firmware 1\.8\.230$/m);
+  assert.match(d, /^   Check: Check the room computer's power and network/m);
+  assert.match(d, /^Same problem elsewhere: No other room Zoom lists with a problem has a room computer offline right now/m);
+  saw(d, "findings", "devices", "firmware", "check", "elsewhere");
+});
+
+test("the room list partly read, then Zoom down: list_zoom_rooms' own signs, and step 1 handles each", async () => {
+  const s = await setup();
+  (s.zoom.rooms as any).next_page_token = "more";
+  saw(await s.call("list_zoom_rooms", {}), "nextPage");
+  s.zoom.fail = true;
+  const l = await s.call("list_zoom_rooms", {});
+  assert.match(l, /^Zoom returned 503 Service Unavailable\.$/);
+  saw(l, "listError");
+  const one = step(await draft(), "1");
+  assert.match(one, /If the room list was only partly read \(its answer has a "next_page_token" that is not empty\), say so and do not say the room does not exist\./);
+  assert.match(one, /If it fails or returns an error \(such as "Zoom returned 503"\), say the room list could not be read and draft nothing\./);
+  assert.match(one, /If the room it lists has no "id", or an empty one, say the room cannot be checked without its Zoom id and draft nothing\./);
+});
+
+test("a room Zoom cannot find: diagnose_room says Could not check room, and step 2 drafts nothing", async () => {
+  const s = await setup();
+  const d = await s.call("diagnose_room", { roomId: "rm-999" });
+  assert.match(d, /^Could not check room rm-999: .* This is not an all-clear\./);
+  saw(d, "cannotRoom", "couldNotCheck");
+  assert.match(step(await draft(), "2"), /If it says "Could not check room " \(it could not check the room at all\), draft nothing and say why\./);
+});
+
+// A Warning room whose details did not come back: its issues were never read, so the finding must not say it has none,
+// or the ticket would tell the vendor there is no open issue (12/29 ticket harness).
+test("details unreadable on a Warning room: the finding says its open issues could not be read, never that it has none", async () => {
+  const s = await setup();
+  s.zoom.detailsFail = true;
+  const d = await s.call("diagnose_room", { roomId: "rm-002" });
+  assert.doesNotMatch(d, /the room has no open issue/);
+  assert.match(d, /^1\. \[warning\] Health is Warning; its open issues could not be read$/m);
+  assert.match(d, /Zoom reports Warning health, but the room's open issues could not be read and no device that could be read is offline\./);
+  // A room read in full with no issue keeps "with no open issue" (test/diagnose.test.ts:82).
+});
+
+// Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
+test("the ticket draft quotes the phrases these tool runs produce", async (t) => {
+  const text = await draft();
+  if (seen.size === 0) {
+    for (const k of Object.keys(PH) as (keyof typeof PH)[]) assert.ok(text.includes(PH[k]), `the draft quotes ${JSON.stringify(PH[k])}`);
+    t.skip("run with the whole file: no tool run above filled the phrases it saw");
+    return;
+  }
+  for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
+    assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
+    assert.ok(text.includes(PH[k]), `the draft quotes ${JSON.stringify(PH[k])}`);
+  }
+});
