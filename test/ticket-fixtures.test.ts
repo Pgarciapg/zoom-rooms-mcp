@@ -107,6 +107,11 @@ test("issues list missing: a failing camera's finding and the location view say 
   const real0 = s.zoom.getRoomDevices.bind(s.zoom);
   (s.zoom as any).getRoomDevices = async (id: string) => (id === "rm-001" ? { devices: [] } : real0(id));
   assert.match(await s.call("rooms_by_location", {}), /^  - Conference 4B: needs attention: [^\n]*camera[^\n]*; its devices could not be read\.$/m);
+  // The device read failing keeps the camera issue the profile gave, never "kind not known" (Codex review of 992ca85).
+  (s.zoom as any).getRoomDevices = async (id: string) => { if (id === "rm-001") throw new Error("Zoom returned 503 Service Unavailable."); return real0(id); };
+  const kept = await s.call("rooms_by_location", {});
+  assert.doesNotMatch(kept, /^  - Conference 4B: needs attention; its detail could not be read/m);
+  assert.match(kept, /^  - Conference 4B: needs attention: [^\n]*camera[^\n]*; its devices could not be read\.$/m);
   (s.zoom as any).getRoomDevices = real0;
   // No device list read is never "no device fault" (Codex review of 3b644fa).
   const real = s.zoom.getRoomDevices.bind(s.zoom);
