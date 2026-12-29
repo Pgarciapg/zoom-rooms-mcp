@@ -96,7 +96,7 @@ test("room_out_of_order_notice: last worked only from a time the tool gives, pla
   assert.doesNotMatch(text, /Last worked:/, "no part is labelled as when it last worked");
   // No notice for a room that is fine, or that could not be read at all.
   assert.match(text, /no notice is needed/);
-  assert.match(text, /could not check the room at all, write no notice/);
+  assert.match(text, /could not check the room at all\), says "Zoom was too slow", returns any other error or fails, write no notice/);
   assert.match(text, /never say the room is fine/);
   // Free room: only a clean answer gives "no free room nearby".
   // Sonnet review of 03bac07: free room choice and its failure words.
