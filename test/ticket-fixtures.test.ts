@@ -56,7 +56,9 @@ test("the room list partly read, then Zoom down: list_zoom_rooms' own signs, and
   assert.match(l, /^Zoom returned 503 Service Unavailable\.$/);
   saw(l, "listError");
   const one = step(await draft(), "1");
-  assert.match(one, /If the room list was only partly read \(its answer has a "next_page_token" that is not empty\), say so and do not say the room does not exist\./);
+  assert.match(one, /If the room list was only partly read \(its answer has a "next_page_token" that is not empty, or a "total_records" larger than the rooms it lists\), say so and do not say the room does not exist/);
+  // A name match on a partial list could be the wrong room (Codex review of 471c53c).
+  assert.match(one, /if you matched the room by name rather than by its id, another room on the unread part could share the name: ask me for its id and draft nothing\./);
   assert.match(one, /If it fails or returns an error \(such as "Zoom returned 503"\), say the room list could not be read and draft nothing\./);
   assert.match(one, /If the room it lists has no "id", or an empty one, say the room cannot be checked without its Zoom id and draft nothing\./);
 });
@@ -66,7 +68,7 @@ test("a room Zoom cannot find: diagnose_room says Could not check room, and step
   const d = await s.call("diagnose_room", { roomId: "rm-999" });
   assert.match(d, /^Could not check room rm-999: .* This is not an all-clear\./);
   saw(d, "cannotRoom", "couldNotCheck");
-  assert.match(step(await draft(), "2"), /If it says "Could not check room " \(it could not check the room at all\), draft nothing and say why\./);
+  assert.match(step(await draft(), "2"), /If it says "Could not check room " \(it could not check the room at all\), says "Zoom was too slow", returns any other error or fails, draft nothing and say why\./);
 });
 
 // A Warning room whose details did not come back: its issues were never read, so the finding must not say it has none,
@@ -79,6 +81,23 @@ test("details unreadable on a Warning room: the finding says its open issues cou
   assert.match(d, /^1\. \[warning\] Health is Warning; its open issues could not be read$/m);
   assert.match(d, /Zoom reports Warning health, but the room's open issues could not be read and no device that could be read is offline\./);
   // A room read in full with no issue keeps "with no open issue" (test/diagnose.test.ts:82).
+});
+
+// Codex review of 471c53c: the same false claim in two more places, a failing device's finding and the location view.
+test("issues list missing: a failing camera's finding and the location view say the issues could not be read", async () => {
+  const s = await setup();
+  s.zoom.noIssues = true;
+  const d = await s.call("diagnose_room", { roomId: "rm-001" });
+  assert.doesNotMatch(d, /No open issue names it/);
+  assert.match(d, /^   Its open issues could not be read; the device list shows it is not online\./m);
+  const rbl = await s.call("rooms_by_location", {});
+  assert.doesNotMatch(rbl, /but no open issue or device fault was found/);
+  assert.match(rbl, /^  - Room 212: needs attention: Warning or Critical health, no device fault found, and its open issues could not be read\.$/m);
+  assert.match(rbl, /^  - Conference 4B: needs attention: [^\n]*; its open issues could not be read\.$/m);
+  // Read in full, the plain words stay.
+  s.zoom.noIssues = false;
+  assert.match(await s.call("diagnose_room", { roomId: "rm-001" }), /Open issue: USB camera disconnected/);
+  assert.doesNotMatch(await s.call("rooms_by_location", {}), /its open issues could not be read/);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.

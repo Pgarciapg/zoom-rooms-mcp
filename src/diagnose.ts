@@ -339,7 +339,7 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
     const match = matchIdx >= 0 ? issues[matchIdx]! : null;
     if (match) usedIssues.add(matchIdx);
     const label = `${device.name} (${device.type}): ${device.status}`;
-    const parts = [match ? `Open issue: ${match.issue}${match.since ? ` (since ${match.since})` : ""}.` : "No open issue names it; the device list shows it is not online."];
+    const parts = [match ? `Open issue: ${match.issue}${match.since ? ` (since ${match.since})` : ""}.` : issuesRead ? "No open issue names it; the device list shows it is not online." : "Its open issues could not be read; the device list shows it is not online."];
     if (offline) parts.push("The room computer is offline too, so this may clear once it is back.");
     findings.push({
       level: match ? levelOfSeverity(match.severity) : "warning",

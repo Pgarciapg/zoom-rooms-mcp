@@ -342,6 +342,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const one = async (x: (typeof queue)[number]) => {
       try {
         const [detail, devs] = await Promise.all([client.getRoom(x.id), client.getRoomDevices(x.id)]);
+        // No issues list read is never "no open issue" (Codex review of 471c53c, as diagnose_room).
+        const issuesRead = isObj(detail) && Array.isArray((detail as any).issues) && (detail as any).issues.every((i: unknown) => isObj(i));
         const issues = (Array.isArray((detail as any)?.issues) ? (detail as any).issues : [])
           .filter((i: unknown) => isObj(i))
           .map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: null }));
@@ -352,8 +354,10 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
         const kinds = roomKinds({ status: str((detail as any)?.status) || listStatus.get(x.id) || "", issues, devices });
         x.standing =
           kinds.length === 1 && kinds[0] === "other" && !issues.length && !devices.length
-            ? "needs attention: Warning or Critical health, but no open issue or device fault was found"
-            : `needs attention: ${kinds.join(", ")}`;
+            ? issuesRead
+              ? "needs attention: Warning or Critical health, but no open issue or device fault was found"
+              : "needs attention: Warning or Critical health, no device fault found, and its open issues could not be read"
+            : `needs attention: ${kinds.join(", ")}${issuesRead ? "" : "; its open issues could not be read"}`;
       } catch {
         x.standing = "needs attention; its detail could not be read, so the kind of problem is not known";
       }
