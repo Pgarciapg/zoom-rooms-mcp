@@ -347,6 +347,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
         const issues = (Array.isArray((detail as any)?.issues) ? (detail as any).issues : [])
           .filter((i: unknown) => isObj(i))
           .map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: null }));
+        // An empty or missing device list is no device read, never "no device fault" (Codex review of 3b644fa).
+        const devicesRead = Array.isArray((devs as any)?.devices) && (devs as any).devices.length > 0;
         const devices = (Array.isArray((devs as any)?.devices) ? (devs as any).devices : [])
           .filter((d: unknown) => isObj(d) && !OK_DEVICE.test(str((d as any).status)))
           .map((d: any) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
@@ -354,9 +356,9 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
         const kinds = roomKinds({ status: str((detail as any)?.status) || listStatus.get(x.id) || "", issues, devices });
         x.standing =
           kinds.length === 1 && kinds[0] === "other" && !issues.length && !devices.length
-            ? issuesRead
+            ? issuesRead && devicesRead
               ? "needs attention: Warning or Critical health, but no open issue or device fault was found"
-              : "needs attention: Warning or Critical health, no device fault found, and its open issues could not be read"
+              : `needs attention: Warning or Critical health; ${[issuesRead ? "no open issue found" : "its open issues could not be read", devicesRead ? "no device fault found" : "its devices could not be read"].join(", ")}`
             : `needs attention: ${kinds.join(", ")}${issuesRead ? "" : "; its open issues could not be read"}`;
       } catch {
         x.standing = "needs attention; its detail could not be read, so the kind of problem is not known";

@@ -66,7 +66,8 @@ test("twin names carry their id; id-less rooms say why; health-only problems rea
   const c = fake(rows, { a: { issues: [{ issue: "Camera offline" }] }, b: { issues: [] } });
   const s = (await locationSummary(c as any)).summary;
   assert.match(s, /\n  - Dup \(Zoom room a\): needs attention: camera\./);
-  assert.match(s, /\n  - Dup \(Zoom room b\): needs attention: Warning or Critical health, but no open issue or device fault was found\./);
+  // Zoom listed no devices for it, so its devices were not read: never "no device fault" (Codex review of 3b644fa).
+  assert.match(s, /\n  - Dup \(Zoom room b\): needs attention: Warning or Critical health; no open issue found, its devices could not be read\./);
   assert.match(s, /\n  - Nook: needs attention; Zoom gives it no room id, so its issues and devices could not be read\./);
 });
 

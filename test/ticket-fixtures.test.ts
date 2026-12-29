@@ -51,6 +51,11 @@ test("the room list partly read, then Zoom down: list_zoom_rooms' own signs, and
   const s = await setup();
   (s.zoom.rooms as any).next_page_token = "more";
   saw(await s.call("list_zoom_rooms", {}), "nextPage");
+  // No token but a larger count than the rooms sent is partial too (Codex review of 3b644fa).
+  delete (s.zoom.rooms as any).next_page_token;
+  const rooms = (s.zoom.rooms as any).rooms.length;
+  (s.zoom.rooms as any).total_records = rooms + 1;
+  assert.match(await s.call("list_zoom_rooms", {}), new RegExp(`"total_records": ${rooms + 1}`));
   s.zoom.fail = true;
   const l = await s.call("list_zoom_rooms", {});
   assert.match(l, /^Zoom returned 503 Service Unavailable\.$/);
@@ -59,6 +64,7 @@ test("the room list partly read, then Zoom down: list_zoom_rooms' own signs, and
   assert.match(one, /If the room list was only partly read \(its answer has a "next_page_token" that is not empty, or a "total_records" larger than the rooms it lists\), say so and do not say the room does not exist/);
   // A name match on a partial list could be the wrong room (Codex review of 471c53c).
   assert.match(one, /if you matched the room by name rather than by its id, another room on the unread part could share the name: ask me for its id and draft nothing\./);
+  assert.match(one, /If I give a room id that is not in the part read, use that id for step 2 anyway: the room may be on the unread part\./);
   assert.match(one, /If it fails or returns an error \(such as "Zoom returned 503"\), say the room list could not be read and draft nothing\./);
   assert.match(one, /If the room it lists has no "id", or an empty one, say the room cannot be checked without its Zoom id and draft nothing\./);
 });
@@ -92,12 +98,17 @@ test("issues list missing: a failing camera's finding and the location view say 
   assert.match(d, /^   Its open issues could not be read; the device list shows it is not online\./m);
   const rbl = await s.call("rooms_by_location", {});
   assert.doesNotMatch(rbl, /but no open issue or device fault was found/);
-  assert.match(rbl, /^  - Room 212: needs attention: Warning or Critical health, no device fault found, and its open issues could not be read\.$/m);
+  assert.match(rbl, /^  - Room 212: needs attention: Warning or Critical health; its open issues could not be read, no device fault found\.$/m);
   assert.match(rbl, /^  - Conference 4B: needs attention: [^\n]*; its open issues could not be read\.$/m);
   // Read in full, the plain words stay.
   s.zoom.noIssues = false;
   assert.match(await s.call("diagnose_room", { roomId: "rm-001" }), /Open issue: USB camera disconnected/);
   assert.doesNotMatch(await s.call("rooms_by_location", {}), /its open issues could not be read/);
+  // No device list read is never "no device fault" (Codex review of 3b644fa).
+  const real = s.zoom.getRoomDevices.bind(s.zoom);
+  (s.zoom as any).getRoomDevices = async (id: string) => (id === "rm-003" ? { devices: [] } : real(id));
+  s.zoom.noIssues = true;
+  assert.match(await s.call("rooms_by_location", {}), /^  - Room 212: needs attention: Warning or Critical health; its open issues could not be read, its devices could not be read\.$/m);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
