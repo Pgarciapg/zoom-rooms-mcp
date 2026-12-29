@@ -76,7 +76,8 @@ test("no match on a partial list or with Zoom down: find_room's own words, never
 test("a refused name and a room Zoom cannot find: their own words, and the notice writes nothing", async () => {
   const s = await setup();
   saw(await s.call("find_room", { name: "!!!" }), "giveName");
-  assert.match(step(await notice(), "1"), /If it says "Give part of a room's name", returns any other error or fails, write no notice and say why as it says it\./);
+  // The error rule comes before the no-match rule, so a timeout is never read as no room matching (Codex review of a48151c).
+  assert.match(step(await notice(), "1"), /^1\. Call find_room with name "Conference 4B"\. If it says "Zoom was too slow", says "Give part of a room's name", returns any other error or fails, write no notice and say why as it says it; never call that no room matching\. If it lists several rooms/);
   const d = await s.call("diagnose_room", { roomId: "rm-999" });
   assert.match(d, /^Could not check room rm-999: /);
   saw(d, "cannotRoom", "couldNotCheck");
