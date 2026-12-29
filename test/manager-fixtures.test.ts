@@ -111,7 +111,20 @@ test("the location view reads the whole list, the diagnosis only part: the whole
   assert.doesNotMatch(await s.call("rooms_by_location", {}), /not every room was read/);
   (s.zoom.rooms as any).next_page_token = "more";
   assert.match(await s.call("diagnose_rooms", {}), /Zoom has more pages of rooms than were read/);
-  assert.match(part(await report(), "Overall"), /say that tool's count covers only the rooms it read; when the other tool read the whole list, keep its total as the number of rooms/);
+  const overall = part(await report(), "Overall");
+  assert.match(overall, /say that tool's count covers only the rooms it read; when the other tool read the whole list, keep its total as the number of rooms/);
+  // Never "3 of 32" when only part was diagnosed (Sonnet review of 6382bd1).
+  assert.match(overall, /give diagnose_rooms' count of rooms needing attention only as among the rooms it read \(at least that many\), never as that many of the whole total/);
+});
+
+test("Zoom's reply has no room list: the location view says so, the diagnosis finds no rooms, neither an all-clear", async () => {
+  const s = await setup();
+  (s.zoom as any).rooms = {};
+  assert.match(await s.call("rooms_by_location", {}), /Zoom's reply had no list of rooms in it/);
+  assert.match(await s.call("diagnose_rooms", {}), /The account has no rooms to diagnose\. This is not an all-clear/);
+  const overall = part(await report(), "Overall");
+  assert.match(overall, /so does rooms_by_location when it says Zoom's reply "had no list of rooms"/);
+  assert.match(overall, /if diagnose_rooms says the account "has no rooms to diagnose", say no room was diagnosed, never that none needs attention/);
 });
 
 test("more pages than were read: each tool's own words, and places with no problem found are not an all-clear", async () => {
