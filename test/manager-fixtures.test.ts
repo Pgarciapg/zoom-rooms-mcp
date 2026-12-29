@@ -134,7 +134,8 @@ test("Zoom's reply has no room list: the location view says so, the diagnosis fi
   const overall = part(await report(), "Overall");
   assert.match(overall, /so does rooms_by_location when it says Zoom's reply "had no list of rooms"/);
   // Both replies empty: both count as unread, so the rooms were not checked (Codex review of b0bcfa0).
-  assert.match(overall, /and diagnose_rooms when it says the account "has no rooms to diagnose" \(say no room was diagnosed, never that none needs attention\)\. If both tools did not read it, say the rooms were not checked and give no count\./);
+  assert.match(overall, /and diagnose_rooms when it says the account "has no rooms to diagnose" \(say no room was diagnosed, never that none needs attention\)\./);
+  assert.match(overall, /Otherwise, if both tools did not read it, say the rooms were not checked and give no count\./);
 });
 
 test("more pages than were read: each tool's own words, and places with no problem found are not an all-clear", async () => {
@@ -184,6 +185,16 @@ test("a full read with one room of unknown health: its place is not an all-clear
   assert.match(rbl, /^- [^\n]*: \d+ rooms?, none needs attention: [^\n]* No problems\./m);
   const by = part(await report(), "By building");
   assert.match(by, /how many other places report "No problems\.", counting only places whose line has "No problems\." in it/);
+});
+
+// Sonnet review of 02312ab: a truly empty account is a read, empty list, never a failed read or an all-clear.
+test("an account with no rooms: both tools read an empty list, and the report says Zoom lists no rooms", async () => {
+  const s = await setup();
+  (s.zoom as any).rooms = { rooms: [] };
+  const rbl = await s.call("rooms_by_location", {});
+  assert.equal(rbl, "No rooms are in Zoom's room list.");
+  assert.match(await s.call("diagnose_rooms", {}), /^The account has no rooms to diagnose\./);
+  assert.match(part(await report(), "Overall"), /But if rooms_by_location says "No rooms are in Zoom's room list\." and diagnose_rooms says the account "has no rooms to diagnose", the list was read and is empty: say Zoom lists no rooms for this account, so there is nothing to report on, never that the rooms are fine, and write no other heading\./);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
