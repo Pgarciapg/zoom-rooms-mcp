@@ -4,6 +4,7 @@
 // is what the tool really says then. The report never calls what_changed; the saved checks here are set up for it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { MemorySnapshotStore } from "../src/changes.ts";
@@ -69,6 +70,10 @@ test("saved checks unreadable: both tools say so, and the report gives that reas
   const dr = (r.content as any[]).map((x) => x.text).join("\n");
   assert.match(dr, /^Repeat problems: not checked; the saved checks could not be read /m);
   saw(dr, "repeatUnread");
+  // The location view says it too (Codex review of 5227b56), and the report gives that reason, never too few checks.
+  const r2: any = await c.callTool({ name: "rooms_by_location", arguments: {} });
+  assert.match((r2.content as any[]).map((x) => x.text).join("\n"), /^Repeat problems: not counted; the saved checks could not be read /m);
+  assert.match(part(await report(), "Repeat problems"), /saved checks that "could not be read" means the history could not be read, never that there is too little of it/);
 });
 
 test("Zoom down: both tools say the room list could not be read", async () => {
@@ -86,8 +91,27 @@ test("the room list read once, then Zoom down: the location view counts rooms, t
   saw(await s.call("diagnose_rooms", {}), "listFailed");
   const overall = part(await report(), "Overall");
   // The report must not say the rooms were not checked when rooms_by_location counted them.
-  assert.match(overall, /If only diagnose_rooms says "Could not read the room list", give rooms_by_location's count of rooms and say how many need attention could not be told/);
-  assert.match(overall, /If only rooms_by_location says it, use diagnose_rooms' count and say the places could not be summed up/);
+  assert.match(overall, /If only diagnose_rooms did not, give rooms_by_location's count of rooms and say how many need attention could not be told/);
+  // A timeout is not the room-list words, so the report names it too (Codex review of 5227b56).
+  assert.match(overall, /says "Zoom was too slow", returns an error or fails counts as not reading the room list/);
+  assert.ok(readFileSync(new URL("../src/server.ts", import.meta.url), "utf8").includes("`Zoom was too slow to answer within "));
+});
+
+// The reverse order, run for real (Codex review of 5227b56): the diagnosis reads the list, then the location view cannot.
+test("the diagnosis reads the room list, then Zoom down: the location view could not sum up the places", async () => {
+  const s = await setup();
+  s.zoom.listOk = 1;
+  assert.match(await s.call("diagnose_rooms", {}), /^3 of 32 rooms need attention\./);
+  assert.match(await s.call("rooms_by_location", {}), /^Could not read the room list, so no place can be summed up/);
+  assert.match(part(await report(), "Overall"), /If only rooms_by_location did not, use diagnose_rooms' count and say the places could not be summed up, so leave out By building\./);
+});
+
+test("the location view reads the whole list, the diagnosis only part: the whole list's total is kept", async () => {
+  const s = await setup();
+  assert.doesNotMatch(await s.call("rooms_by_location", {}), /not every room was read/);
+  (s.zoom.rooms as any).next_page_token = "more";
+  assert.match(await s.call("diagnose_rooms", {}), /Zoom has more pages of rooms than were read/);
+  assert.match(part(await report(), "Overall"), /say that tool's count covers only the rooms it read; when the other tool read the whole list, keep its total as the number of rooms/);
 });
 
 test("more pages than were read: each tool's own words, and places with no problem found are not an all-clear", async () => {
@@ -108,6 +132,9 @@ test("room details unreadable: the diagnosis lists rooms under Could not be read
   const dr = await s.call("diagnose_rooms", {});
   assert.match(dr, /^Could not be read:\n- Boardroom East/m);
   saw(dr, "couldNotBeRead", "couldNotCheck");
+  // Boardroom East is in both lists, so the report names it once (Codex review of 5227b56).
+  assert.match(dr, /^- Boardroom East: Room details: /m);
+  assert.match(part(await report(), "Not checked"), /Name each room once, even when it shows up in more than one of these lists/);
   saw(await s.call("rooms_by_location", {}), "kindUnknown");
   const text = await report();
   assert.match(part(text, "Not checked"), /every room under diagnose_rooms' "Could not be read:" heading/);
@@ -123,8 +150,13 @@ test("a full read with one room of unknown health: its place is not an all-clear
   const rbl = await s.call("rooms_by_location", {});
   assert.doesNotMatch(rbl, /not every room was read/);
   saw(rbl, "notAllClear", "healthUnknown", "noProblems");
+  // That room's own place says it, never No problems. (Codex review of 5227b56).
+  const own = rbl.split("\n").find((l) => l.startsWith(`- ${room.location_name ?? ""}`) && l.includes("status or health unknown")) ?? "";
+  assert.match(own, /\(1 more with status or health unknown, not counted as fine\).* not an all-clear\./);
+  assert.doesNotMatch(own, /No problems\./);
+  assert.match(rbl, /^- [^\n]*: \d+ rooms?, none needs attention: [^\n]* No problems\./m);
   const by = part(await report(), "By building");
-  assert.match(by, /how many other places report "No problems\.", counting only places whose line says exactly that/);
+  assert.match(by, /how many other places report "No problems\.", counting only places whose line has "No problems\." in it/);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
