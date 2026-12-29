@@ -170,7 +170,7 @@ test("room_ready_check step 3: exactly one of three outcomes, each scoped to the
   const a = lines.find((l) => l.startsWith("3a. "))!, b = lines.find((l) => l.startsWith("3b. "))!, c = lines.find((l) => l.startsWith("3c. "))!;
   assert.match(lines.find((l) => l.startsWith("3. "))!, /find_free_room with near set to that room's id from step 1 \(not its name, which another room or a place could share\), attendees 10\. Then follow exactly one of these:/);
   // 3a: no search, no verdict either way.
-  assert.match(a, /lists no rooms because it could not search \(the room list could not be read, "Huddle A" was not found or matched more than one room or place, or the room has no Zoom location\): say why, name any rooms it lists as could not be checked, and say nothing about whether another room is ready\./);
+  assert.match(a, /lists no rooms because it could not search \(the room list could not be read, the room was not found or its id matched more than one room or place, or the room has no Zoom location\): say why, name any rooms it lists as could not be checked, and say nothing about whether another room is ready\./);
   assert.doesNotMatch(a, /confirmed ready/);
   // 3b: every candidate gets the full ready test, seats included.
   assert.match(b, /call diagnose_room with that room's id, attendees 10\. A room passes when its diagnosis passes the same ready test as step 2: online, healthy, not in a meeting right now, no open issues or devices that are not online, nothing it could not read, and known seats of at least 10\. A room with no seats read is capacity not compared, never a fit\. Recommend one room only: .* Also name any rooms it lists as could not be checked\./);
