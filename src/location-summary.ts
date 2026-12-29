@@ -112,7 +112,7 @@ interface Room {
   healthText: string;
 }
 
-export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null; history?: CheckHistoryInput; problemsOnly?: boolean; everyRoom?: boolean } = {}): Promise<LocationSummaryAnswer> => {
+export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: string | null; history?: CheckHistoryInput; problemsOnly?: boolean; everyRoom?: boolean; now?: number } = {}): Promise<LocationSummaryAnswer> => {
   const couldNotCheck: string[] = [];
   let rows: Record<string, unknown>[];
   let partial = false;
@@ -465,7 +465,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     // A place whose problem rooms all lack a Zoom id gets no count: none of them could be checked (Codex review of 9c4261d).
     for (const p of places) if (p.problems.some((x) => x.id)) p.repeatProblems = p.problems.filter((x) => streak(x.id) >= REPEAT_MIN).length;
     // When the newest saved check ran, so an old save is never read as live (Sonnet review of 438bce8).
-    const last = ago(H.checks[H.checks.length - 1]!.at, Date.now());
+    // The server's clock, like the other tools, so the age matches diagnose_rooms' (manager harness 12/29).
+    const last = ago(H.checks[H.checks.length - 1]!.at, opts.now ?? Date.now());
     repeatNote = `Repeat problems are counted from the last ${plural(H.checks.length, "saved check")}${last ? `; the newest ran ${last} ago` : ""}.`;
   }
   const repeatWords = (p: PlaceSummary) => {

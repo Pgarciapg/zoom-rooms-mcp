@@ -472,7 +472,7 @@ export const createServer = ({ client, source, cardHtml: cardOption, snapshots, 
     },
     inTime(budget, async ({ place, problems_only, every_room }: { place?: string; problems_only?: boolean; every_room?: boolean }, _late, startedAt) => {
       try {
-        const result = await locationSummary(zoomFor(startedAt), { place, history: await savedHistory(), problemsOnly: problems_only === true, everyRoom: every_room === true });
+        const result = await locationSummary(zoomFor(startedAt), { place, history: await savedHistory(), problemsOnly: problems_only === true, everyRoom: every_room === true, now: now() });
         return { content: [{ type: "text" as const, text: result.summary }], structuredContent: { source, ...result } as Record<string, unknown> };
       } catch (error) {
         return fail(error);
