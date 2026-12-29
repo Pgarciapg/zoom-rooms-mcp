@@ -1,5 +1,6 @@
 // rooms_by_location problems_only (Muse assignment, 12/15): only rooms needing attention, every one named, grouped by
 // place; a place where every read room is fine is one line, clear in what was read; status unknown is never fine.
+// A working device by default: an empty list is no device read (Codex review of 7bd9bb2).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -13,7 +14,7 @@ const TREE = { locations: [{ id: "b1", name: "Building 1", type: "building", par
 const fake = (rooms: unknown[], more = false): ZoomRoomsClient => ({
   listRooms: async () => ({ rooms, ...(more ? { next_page_token: "x" } : {}) }),
   getRoom: async (id) => ({ id, issues: [{ issue: "Camera disconnected", severity: "warning" }] }),
-  getRoomDevices: async () => ({ devices: [] }),
+  getRoomDevices: async () => ({ devices: [{ id: "ok-1", device_type: "Controller", name: "Controller", status: "Online" }] }),
   listLocations: async () => TREE,
 });
 const rows = [

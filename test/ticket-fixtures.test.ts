@@ -61,11 +61,10 @@ test("the room list partly read, then Zoom down: list_zoom_rooms' own signs, and
   assert.match(l, /^Zoom returned 503 Service Unavailable\.$/);
   saw(l, "listError");
   const one = step(await draft(), "1");
-  assert.match(one, /If the room list was only partly read \(its answer has a "next_page_token" that is not empty, or a "total_records" larger than the rooms it lists\), say so and do not say the room does not exist/);
-  // A name match on a partial list could be the wrong room (Codex review of 471c53c).
-  assert.match(one, /if you matched the room by name rather than by its id, another room on the unread part could share the name: ask me for its id and draft nothing\./);
-  assert.match(one, /If I give a room id that is not in the part read, use that id for step 2 anyway: the room may be on the unread part\./);
+  assert.match(one, /The list is only partly read when its answer has a "next_page_token" that is not empty, or a "total_records" larger than the rooms it lists\./);
   assert.match(one, /If it fails or returns an error \(such as "Zoom returned 503"\), say the room list could not be read and draft nothing\./);
+  // One branch per case, so asking and diagnosing never both apply (Codex review of 7bd9bb2).
+  assert.match(one, /If the list was read in full and no room or more than one room matches, ask me which room I mean and draft nothing\. If it was only partly read, say so and never say the room does not exist; then: if .* matches a room's id, use that room; if .* looks like a room id \(such as rm-042\) and is not in the part read, use it as the id for step 2 anyway, since the room may be on the unread part; otherwise \(a name\), another room on the unread part could share it, so ask me for its id and draft nothing\./);
   assert.match(one, /If the room it lists has no "id", or an empty one, say the room cannot be checked without its Zoom id and draft nothing\./);
 });
 
@@ -104,6 +103,11 @@ test("issues list missing: a failing camera's finding and the location view say 
   s.zoom.noIssues = false;
   assert.match(await s.call("diagnose_room", { roomId: "rm-001" }), /Open issue: USB camera disconnected/);
   assert.doesNotMatch(await s.call("rooms_by_location", {}), /its open issues could not be read/);
+  // A camera alert with no device list read says the devices were not read too (Codex review of 7bd9bb2).
+  const real0 = s.zoom.getRoomDevices.bind(s.zoom);
+  (s.zoom as any).getRoomDevices = async (id: string) => (id === "rm-001" ? { devices: [] } : real0(id));
+  assert.match(await s.call("rooms_by_location", {}), /^  - Conference 4B: needs attention: [^\n]*camera[^\n]*; its devices could not be read\.$/m);
+  (s.zoom as any).getRoomDevices = real0;
   // No device list read is never "no device fault" (Codex review of 3b644fa).
   const real = s.zoom.getRoomDevices.bind(s.zoom);
   (s.zoom as any).getRoomDevices = async (id: string) => (id === "rm-003" ? { devices: [] } : real(id));

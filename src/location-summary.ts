@@ -359,7 +359,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
             ? issuesRead && devicesRead
               ? "needs attention: Warning or Critical health, but no open issue or device fault was found"
               : `needs attention: Warning or Critical health; ${[issuesRead ? "no open issue found" : "its open issues could not be read", devicesRead ? "no device fault found" : "its devices could not be read"].join(", ")}`
-            : `needs attention: ${kinds.join(", ")}${issuesRead ? "" : "; its open issues could not be read"}`;
+            : `needs attention: ${kinds.join(", ")}${issuesRead ? "" : "; its open issues could not be read"}${devicesRead ? "" : "; its devices could not be read"}`;
       } catch {
         x.standing = "needs attention; its detail could not be read, so the kind of problem is not known";
       }

@@ -1,5 +1,6 @@
 // rooms_by_location: each named problem room's standing on its own line (Muse assignment, 12/14): needs attention with
 // the kind of problem from its open issues and devices, or that its detail could not be read; counts never change.
+// A working device by default: an empty list is no device read (Codex review of 7bd9bb2).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { locationSummary, KIND_LOOKUP_TOTAL } from "../src/location-summary.ts";
@@ -13,7 +14,7 @@ const fake = (rooms: any[], detail: Record<string, any>, devices: Record<string,
     if (fail.has(id)) throw new Error("Zoom said 503");
     return { id, ...(detail[id] ?? { issues: [] }) };
   },
-  getRoomDevices: async (id: string) => ({ devices: devices[id] ?? [] }),
+  getRoomDevices: async (id: string) => ({ devices: devices[id] ?? [{ id: "ok-1", device_type: "Controller", name: "Controller", status: "Online" }] }),
   listLocations: async () => TREE,
 });
 
@@ -51,7 +52,7 @@ test("with a place, standings are read only for rooms in it (Sonnet review)", as
   const tree = { locations: [{ id: "b1", name: "Building 1", type: "building", parent_location_id: "" }, ...Array.from({ length: 40 }, (_, i) => ({ id: `o${i}`, name: `Other ${i}`, type: "building", parent_location_id: "" }))] };
   const rooms = [...Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, name: `X${i}`, status: "Offline", health: "Critical", location_id: `o${i}` })), { id: "z", name: "Z", status: "Offline", health: "Critical", location_id: "b1" }];
   const read: string[] = [];
-  const c: any = { listRooms: async () => ({ rooms }), getRoom: async (id: string) => (read.push(id), { id, issues: [] }), getRoomDevices: async () => ({ devices: [] }), listLocations: async () => tree };
+  const c: any = { listRooms: async () => ({ rooms }), getRoom: async (id: string) => (read.push(id), { id, issues: [] }), getRoomDevices: async () => ({ devices: [{ id: "ok-1", device_type: "Controller", name: "Controller", status: "Online" }] }), listLocations: async () => tree };
   const a = await locationSummary(c, { place: "Building 1" });
   assert.deepEqual(read, ["z"]);
   assert.match(a.summary, /\n  - Z: needs attention: offline\./);
@@ -66,8 +67,7 @@ test("twin names carry their id; id-less rooms say why; health-only problems rea
   const c = fake(rows, { a: { issues: [{ issue: "Camera offline" }] }, b: { issues: [] } });
   const s = (await locationSummary(c as any)).summary;
   assert.match(s, /\n  - Dup \(Zoom room a\): needs attention: camera\./);
-  // Zoom listed no devices for it, so its devices were not read: never "no device fault" (Codex review of 3b644fa).
-  assert.match(s, /\n  - Dup \(Zoom room b\): needs attention: Warning or Critical health; no open issue found, its devices could not be read\./);
+  assert.match(s, /\n  - Dup \(Zoom room b\): needs attention: Warning or Critical health, but no open issue or device fault was found\./);
   assert.match(s, /\n  - Nook: needs attention; Zoom gives it no room id, so its issues and devices could not be read\./);
 });
 
