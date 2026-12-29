@@ -120,6 +120,14 @@ test("issues list missing: a failing camera's finding and the location view say 
   assert.doesNotMatch(kept2, /^  - Conference 4B: needs attention; its detail could not be read/m);
   // The room computer is offline, so a camera down beside it with no issue of its own is a side effect (roomKinds).
   assert.match(kept2, /^  - Conference 4B: needs attention: offline; its open issues could not be read\.$/m);
+  // An Available room, so the kind can only come from its device list: the offline microphone (Codex review of 56bfc8b).
+  (s.zoom as any).getRoom = async (id: string) => { if (id === "rm-002") throw new Error("Zoom returned 503 Service Unavailable."); return realRoom(id); };
+  assert.match(await s.call("rooms_by_location", {}), /^  - Boardroom East: needs attention: audio; its open issues could not be read\.$/m);
+  // A device list of only unusable rows is none read, never "no device fault found".
+  const realDev = s.zoom.getRoomDevices.bind(s.zoom);
+  (s.zoom as any).getRoomDevices = async (id: string) => (id === "rm-002" ? { devices: [null] } : realDev(id));
+  assert.match(await s.call("rooms_by_location", {}), /^  - Boardroom East: needs attention: Warning or Critical health; its open issues could not be read, its devices could not be read\.$/m);
+  (s.zoom as any).getRoomDevices = realDev;
   (s.zoom as any).getRoom = realRoom;
   // No device list read is never "no device fault" (Codex review of 3b644fa).
   const real = s.zoom.getRoomDevices.bind(s.zoom);

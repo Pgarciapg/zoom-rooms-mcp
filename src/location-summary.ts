@@ -353,7 +353,8 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
           .filter((i: unknown) => isObj(i))
           .map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: null }));
         // An empty or missing device list is no device read, never "no device fault" (Codex review of 3b644fa).
-        const devicesRead = Array.isArray((devs as any)?.devices) && (devs as any).devices.length > 0;
+        // A list of only unusable rows is none read too (Codex reviews of 7bd9bb2 and 56bfc8b).
+        const devicesRead = Array.isArray((devs as any)?.devices) && (devs as any).devices.some((d: unknown) => isObj(d));
         const devices = (Array.isArray((devs as any)?.devices) ? (devs as any).devices : [])
           .filter((d: unknown) => isObj(d) && !OK_DEVICE.test(str((d as any).status)))
           .map((d: any) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
