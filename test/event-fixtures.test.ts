@@ -25,6 +25,7 @@ const PH = {
   itselfFree: "itself is free",
   listFailed: "Could not read the room list",
   renamed: "(Zoom now names it ",
+  giveName: "Give part of a room's name",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -63,7 +64,12 @@ test("a room in a meeting now is still all clear: the meeting does not make it n
 
 test("a room by id with findings: Found by its id, Findings, worst first, and a free room nearby named with its Zoom id", async () => {
   const s = await setup();
-  saw(await s.call("find_room", { name: "rm-002" }), "found", "byId");
+  const f = await s.call("find_room", { name: "rm-002" });
+  assert.match(f, /Found Boardroom East by its id \(id rm-002\)/);
+  saw(f, "found", "byId");
+  // The id find_room gives carries through (Codex review of bce3f77): diagnose_room and find_free_room on rm-002.
+  assert.match(await s.call("diagnose_room", { roomId: "rm-002" }), /^Boardroom East \(Building 1, 2nd Floor\): 1 warning\./);
+  assert.match(await s.call("find_free_room", { near: "rm-002" }), /^- Boardroom West \(Zoom room rm-010\): /m);
   const d = await s.call("diagnose_room", { roomId: "rm-001" });
   assert.match(d, /^Findings, worst first:\n1\. \[critical\] Room computer offline$/m);
   saw(d, "findings");
@@ -87,8 +93,12 @@ test("more pages than were read: an exact name match says the list was not read 
   assert.match(f, /Found Huddle A by its exact name \(id rm-004\)/);
   assert.match(f, /Zoom's room list was not read in full: it has more pages than were read, so another room could match too\.$/m);
   saw(f, "notInFull");
-  // The free-room list then says what it could not check, and the check writes could not check nearby rooms.
-  saw(await s.call("find_free_room", { near: "rm-001" }), "couldNotCheck");
+  // The free-room list still lists rooms and says the room list was partial under Could not check: the check gives the
+  // first listed room (a Could not check line does not stop it), and the partial read is said (Codex review of bce3f77).
+  const free = await s.call("find_free_room", { near: "rm-001" });
+  assert.match(free, /^- Room 401 \(Zoom room rm-016\): /m);
+  assert.match(free, /^Could not check:\n- Room list: Zoom has more pages of rooms than were read/m);
+  saw(free, "couldNotCheck");
 });
 
 test("details unreadable: diagnose_room is not an all-clear and lists what it could not check", async () => {
@@ -116,7 +126,7 @@ test("several matches and no match: find_room never says Found, so the check mar
 });
 
 // find_free_room speaks of the named room itself when the room list calls it free; the check ignores that sentence,
-// since diagnose_room's answer wins (a room can be free in the list and still have a finding).
+// since diagnose_room's answer wins. This pins the sentence's words only, on a healthy room (Codex review of bce3f77).
 test("near a room the list calls free: find_free_room says it itself is free, then lists the others", async () => {
   const s = await setup();
   const free = await s.call("find_free_room", { near: "rm-004" });
@@ -132,7 +142,12 @@ test("Zoom down, then a renamed room: find_room's own words, as the check quotes
   const f = await s.call("find_room", { name: "Huddle A" });
   assert.match(f, /^Could not read the room list: /);
   saw(f, "listFailed");
-  assert.match(step(await check(), 1), /If it says "Could not read the room list", returns an error or fails, mark the room could not check: the room list could not be read\./);
+  assert.match(step(await check(), 1), /If it says "Could not read the room list", mark the room could not check: the room list could not be read\./);
+  // A name with no letters is refused before Zoom is read: its own reason, never the room list (Codex review of bce3f77).
+  const bad = await s.call("find_room", { name: "!!!" });
+  assert.match(bad, /^Give part of a room's name to look for\.$/);
+  saw(bad, "giveName");
+  assert.match(step(await check(), 1), /If it says "Give part of a room's name", returns any other error or fails, mark the room could not check and give its reason as it says it\./);
   s.zoom.fail = false;
   const room = (s.zoom.rooms as any).rooms.find((x: any) => x.id === "rm-004");
   const real = s.zoom.getRoom.bind(s.zoom);
