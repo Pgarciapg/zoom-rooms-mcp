@@ -23,6 +23,8 @@ const PH = {
   zoomRoom: "(Zoom room ",
   noLocation: "has no Zoom location",
   itselfFree: "itself is free",
+  listFailed: "Could not read the room list",
+  renamed: "(Zoom now names it ",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -121,6 +123,24 @@ test("near a room the list calls free: find_free_room says it itself is free, th
   assert.match(free, /^Huddle A itself is free and healthy right now\. \d+ rooms are free and healthy in the same Zoom location as Huddle A right now\./);
   saw(free, "itselfFree", "zoomRoom");
   assert.match(step(await check(), 3), /Ignore any sentence it writes about the not-ready room itself \("itself is free"\): diagnose_room's answer wins\./);
+});
+
+// Sonnet review of 77ed84f: a failed room list and a renamed room, each as find_room says it.
+test("Zoom down, then a renamed room: find_room's own words, as the check quotes them", async () => {
+  const s = await setup();
+  s.zoom.fail = true;
+  const f = await s.call("find_room", { name: "Huddle A" });
+  assert.match(f, /^Could not read the room list: /);
+  saw(f, "listFailed");
+  assert.match(step(await check(), 1), /If it says "Could not read the room list", returns an error or fails, mark the room could not check: the room list could not be read\./);
+  s.zoom.fail = false;
+  const room = (s.zoom.rooms as any).rooms.find((x: any) => x.id === "rm-004");
+  const real = s.zoom.getRoom.bind(s.zoom);
+  room.name = "Old Huddle";
+  (s.zoom as any).getRoom = async (id: string) => { const d: any = await real(id); return id === "rm-004" ? { ...d, basic: { ...(d.basic ?? {}), name: "Huddle A" }, name: "Huddle A" } : d; };
+  const r = await s.call("find_room", { name: "Old Huddle" });
+  assert.match(r, /Found Old Huddle by its exact name \(Zoom now names it Huddle A\) \(id rm-004\)/);
+  saw(r, "renamed");
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
