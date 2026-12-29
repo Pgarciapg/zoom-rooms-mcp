@@ -341,10 +341,11 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     const queue = work.slice(0, KIND_LOOKUP_TOTAL);
     const one = async (x: (typeof queue)[number]) => {
       try {
-        // The two reads apart: a failed device read keeps the issues the profile gave (Codex review of 992ca85).
+        // The two reads apart: either one failing keeps what the other gave (Codex reviews of 992ca85 and 70ff045);
+        // only both failing leaves the kind unknown.
         const [detailR, devsR] = await Promise.allSettled([client.getRoom(x.id), client.getRoomDevices(x.id)]);
-        if (detailR.status === "rejected") throw detailR.reason;
-        const detail = detailR.value;
+        if (detailR.status === "rejected" && devsR.status === "rejected") throw detailR.reason;
+        const detail = detailR.status === "fulfilled" ? detailR.value : null;
         const devs = devsR.status === "fulfilled" ? devsR.value : null;
         // No issues list read is never "no open issue" (Codex review of 471c53c, as diagnose_room).
         const issuesRead = isObj(detail) && Array.isArray((detail as any).issues) && (detail as any).issues.every((i: unknown) => isObj(i));

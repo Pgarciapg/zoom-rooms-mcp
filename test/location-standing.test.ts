@@ -14,7 +14,10 @@ const fake = (rooms: any[], detail: Record<string, any>, devices: Record<string,
     if (fail.has(id)) throw new Error("Zoom said 503");
     return { id, ...(detail[id] ?? { issues: [] }) };
   },
-  getRoomDevices: async (id: string) => ({ devices: devices[id] ?? [{ id: "ok-1", device_type: "Controller", name: "Controller", status: "Online" }] }),
+  getRoomDevices: async (id: string) => {
+    if (fail.has(`${id}:devices`)) throw new Error("Zoom said 503");
+    return { devices: devices[id] ?? [{ id: "ok-1", device_type: "Controller", name: "Controller", status: "Online" }] };
+  },
   listLocations: async () => TREE,
 });
 
@@ -30,9 +33,12 @@ test("an offline room's side-effect device outages add no kind", async () => {
   assert.equal((await locationSummary(c as any)).places[0]!.problems[0]!.standing, "needs attention: offline");
 });
 
-test("a room whose detail could not be read says so, never a guessed kind", async () => {
-  const c = fake([room("a")], {}, {}, new Set(["a"]));
+test("a room whose detail and devices could not be read says so, never a guessed kind", async () => {
+  const c = fake([room("a")], {}, {}, new Set(["a", "a:devices"]));
   assert.match((await locationSummary(c as any)).summary, /\n  - Room a: needs attention; its detail could not be read, so the kind of problem is not known\./);
+  // Only the profile unread: the device list still read, its issues said as not read (Codex review of 70ff045).
+  const d = fake([room("a")], {}, {}, new Set(["a"]));
+  assert.match((await locationSummary(d as any)).summary, /\n  - Room a: needs attention: Warning or Critical health; its open issues could not be read, no device fault found\./);
 });
 
 test("past the lookup limit the kind is said as not read", async () => {
