@@ -25,6 +25,8 @@ const PH = {
   notAllClear: "not an all-clear",
   mayBeMissing: "some rooms here may be missing",
   kindUnknown: "the kind of problem is not known",
+  noProblems: "No problems.",
+  healthUnknown: "with status or health unknown, not counted as fine",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -97,7 +99,7 @@ test("more pages than were read: each tool's own words, and places with no probl
   saw(await s.call("diagnose_rooms", {}), "morePages", "sharedRead");
   const by = part(await report(), "By building");
   // A place the tool calls "not an all-clear" was never counted as reporting no problem.
-  assert.match(by, /If its lines say "not an all-clear" or "some rooms here may be missing", say those places found no problem in the rooms read, never that they have no problem/);
+  assert.match(by, /A place whose line says "not an all-clear" is never in that count/);
 });
 
 test("room details unreadable: the diagnosis lists rooms under Could not be read, the location view says the kind is not known", async () => {
@@ -110,6 +112,19 @@ test("room details unreadable: the diagnosis lists rooms under Could not be read
   const text = await report();
   assert.match(part(text, "Not checked"), /every room under diagnose_rooms' "Could not be read:" heading/);
   assert.match(part(text, "By building"), /"the kind of problem is not known"/);
+});
+
+// Sonnet review of 5a2fd62: a full read can also give "not an all-clear", for a room Zoom gives no health or status.
+test("a full read with one room of unknown health: its place is not an all-clear, the others say No problems.", async () => {
+  const s = await setup();
+  const room = (s.zoom.rooms as any).rooms.find((x: any) => x.health === "Healthy" && x.status === "Available");
+  delete room.health;
+  room.status = "Unknown";
+  const rbl = await s.call("rooms_by_location", {});
+  assert.doesNotMatch(rbl, /not every room was read/);
+  saw(rbl, "notAllClear", "healthUnknown", "noProblems");
+  const by = part(await report(), "By building");
+  assert.match(by, /how many other places report "No problems\.", counting only places whose line says exactly that/);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
