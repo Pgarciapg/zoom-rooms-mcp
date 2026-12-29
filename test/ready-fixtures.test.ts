@@ -109,16 +109,17 @@ test("a not-ready room with no Zoom location: find_free_room says so, a could-no
   saw(free, "noLocation");
 });
 
-// Sonnet review of 786baac: a room with no Zoom id would send an empty near, which find_free_room skips, listing free
-// rooms anywhere as if nearby; step 1 stops instead.
-test("a room with no Zoom id: list_zoom_rooms shows no id, an empty near searches everywhere, so step 1 stops", async () => {
+// Sonnet review of 786baac: a room with no Zoom id would leave step 2 and step 3 with an empty id, which the tools
+// refuse as bad input; step 1 stops first and says why.
+test("a room with no Zoom id: list_zoom_rooms shows no id, an empty near is refused, so step 1 stops", async () => {
   const s = await setup();
   const r = (s.zoom.rooms as any).rooms.find((x: any) => x.id === "rm-004");
   delete r.id;
   assert.doesNotMatch(await s.call("list_zoom_rooms", {}), /"id": "rm-004"/);
-  assert.doesNotMatch(await s.call("find_free_room", { near: "" }), /same Zoom location/);
+  // An empty near is refused as bad input, never a search (Codex review of 52fb182 checked this run's shape).
+  assert.match(await s.call("find_free_room", { near: "" }), /^MCP error -32602: Input validation error: .* at near$/);
   const one = step(await ready(), "1");
-  assert.match(one, /If the room it lists has no "id", say the room cannot be checked without its Zoom id, and stop: never call a tool with an empty id\./);
+  assert.match(one, /If the room it lists has no "id", or an empty one, say the room cannot be checked without its Zoom id, and stop: never call a tool with an empty id\./);
   assert.match(step(await ready(), "3a"), /the room was not found or its id matched more than one room or place/);
 });
 
