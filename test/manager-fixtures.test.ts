@@ -100,21 +100,30 @@ test("the room list read once, then Zoom down: the location view counts rooms, t
 // The reverse order, run for real (Codex review of 5227b56): the diagnosis reads the list, then the location view cannot.
 test("the diagnosis reads the room list, then Zoom down: the location view could not sum up the places", async () => {
   const s = await setup();
-  s.zoom.listOk = 1;
-  assert.match(await s.call("diagnose_rooms", {}), /^3 of 32 rooms need attention\./);
+  // The report's own order (Codex review of b0bcfa0): the location view first, failing, then the diagnosis, reading.
+  s.zoom.fail = true;
   assert.match(await s.call("rooms_by_location", {}), /^Could not read the room list, so no place can be summed up/);
+  s.zoom.fail = false;
+  assert.match(await s.call("diagnose_rooms", {}), /^3 of 32 rooms need attention\./);
   assert.match(part(await report(), "Overall"), /If only rooms_by_location did not, use diagnose_rooms' count and say the places could not be summed up, so leave out By building\./);
 });
 
 test("the location view reads the whole list, the diagnosis only part: the whole list's total is kept", async () => {
   const s = await setup();
+  assert.match(await s.call("rooms_by_location", {}), /^32 rooms in 9 places\./);
   assert.doesNotMatch(await s.call("rooms_by_location", {}), /not every room was read/);
+  // The diagnosis really reads fewer rooms (Codex review of b0bcfa0): 20 of the 32, with more pages left.
+  (s.zoom.rooms as any).rooms = (s.zoom.rooms as any).rooms.slice(0, 20);
   (s.zoom.rooms as any).next_page_token = "more";
-  assert.match(await s.call("diagnose_rooms", {}), /Zoom has more pages of rooms than were read/);
+  const dr = await s.call("diagnose_rooms", {});
+  assert.match(dr, /^\d+ of 20 rooms need attention\./);
+  assert.match(dr, /Zoom has more pages of rooms than were read/);
   const overall = part(await report(), "Overall");
-  assert.match(overall, /say that tool's count covers only the rooms it read; when the other tool read the whole list, keep its total as the number of rooms/);
+  assert.match(overall, /when rooms_by_location read the whole list \(it does not say "not every room was read"\), keep its total as the number of rooms/);
   // Never "3 of 32" when only part was diagnosed (Sonnet review of 6382bd1).
-  assert.match(overall, /give diagnose_rooms' count of rooms needing attention only as among the rooms it read \(at least that many\), never as that many of the whole total/);
+  assert.match(overall, /If diagnose_rooms says Zoom has "more pages of rooms than were read", its count of rooms needing attention covers only the rooms it read: give it as at least that many, never as that many of a whole total/);
+  // Only the diagnosis's own partial read makes its count a floor (Codex review of b0bcfa0).
+  assert.match(overall, /If only rooms_by_location says "not every room was read", its place counts cover only the rooms it read, and diagnose_rooms' counts stand as it gives them\./);
 });
 
 test("Zoom's reply has no room list: the location view says so, the diagnosis finds no rooms, neither an all-clear", async () => {
@@ -124,7 +133,8 @@ test("Zoom's reply has no room list: the location view says so, the diagnosis fi
   assert.match(await s.call("diagnose_rooms", {}), /The account has no rooms to diagnose\. This is not an all-clear/);
   const overall = part(await report(), "Overall");
   assert.match(overall, /so does rooms_by_location when it says Zoom's reply "had no list of rooms"/);
-  assert.match(overall, /if diagnose_rooms says the account "has no rooms to diagnose", say no room was diagnosed, never that none needs attention/);
+  // Both replies empty: both count as unread, so the rooms were not checked (Codex review of b0bcfa0).
+  assert.match(overall, /and diagnose_rooms when it says the account "has no rooms to diagnose" \(say no room was diagnosed, never that none needs attention\)\. If both tools did not read it, say the rooms were not checked and give no count\./);
 });
 
 test("more pages than were read: each tool's own words, and places with no problem found are not an all-clear", async () => {
@@ -158,13 +168,17 @@ test("room details unreadable: the diagnosis lists rooms under Could not be read
 test("a full read with one room of unknown health: its place is not an all-clear, the others say No problems.", async () => {
   const s = await setup();
   const room = (s.zoom.rooms as any).rooms.find((x: any) => x.health === "Healthy" && x.status === "Available");
+  // The one place line that changes is that room's own place (Codex review of b0bcfa0).
+  const before = new Set((await s.call("rooms_by_location", {})).split("\n"));
   delete room.health;
   room.status = "Unknown";
   const rbl = await s.call("rooms_by_location", {});
+  const changed = rbl.split("\n").filter((l) => l.startsWith("- ") && !before.has(l));
+  assert.equal(changed.length, 1, `one place line changed: ${changed.join(" | ")}`);
   assert.doesNotMatch(rbl, /not every room was read/);
   saw(rbl, "notAllClear", "healthUnknown", "noProblems");
   // That room's own place says it, never No problems. (Codex review of 5227b56).
-  const own = rbl.split("\n").find((l) => l.startsWith(`- ${room.location_name ?? ""}`) && l.includes("status or health unknown")) ?? "";
+  const own = changed[0]!;
   assert.match(own, /\(1 more with status or health unknown, not counted as fine\).* not an all-clear\./);
   assert.doesNotMatch(own, /No problems\./);
   assert.match(rbl, /^- [^\n]*: \d+ rooms?, none needs attention: [^\n]* No problems\./m);
