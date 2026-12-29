@@ -119,7 +119,7 @@ test("the location view reads the whole list, the diagnosis only part: the whole
   assert.match(dr, /^\d+ of 20 rooms need attention\./);
   assert.match(dr, /Zoom has more pages of rooms than were read/);
   const overall = part(await report(), "Overall");
-  assert.match(overall, /when rooms_by_location read the whole list \(it does not say "not every room was read"\), keep its total as the number of rooms/);
+  assert.match(overall, /when rooms_by_location read the whole list \(it does not say "not every room was read" and [^)]*\), keep its total as the number of rooms/);
   // Never "3 of 32" when only part was diagnosed (Sonnet review of 6382bd1).
   assert.match(overall, /If diagnose_rooms says Zoom has "more pages of rooms than were read", its count of rooms needing attention covers only the rooms it read: give it as at least that many, never as that many of a whole total/);
   // Only the diagnosis's own partial read makes its count a floor (Codex review of b0bcfa0).
@@ -194,7 +194,22 @@ test("an account with no rooms: both tools read an empty list, and the report sa
   const rbl = await s.call("rooms_by_location", {});
   assert.equal(rbl, "No rooms are in Zoom's room list.");
   assert.match(await s.call("diagnose_rooms", {}), /^The account has no rooms to diagnose\./);
-  assert.match(part(await report(), "Overall"), /But if rooms_by_location says "No rooms are in Zoom's room list\." and diagnose_rooms says the account "has no rooms to diagnose", the list was read and is empty: say Zoom lists no rooms for this account, so there is nothing to report on, never that the rooms are fine, and write no other heading\./);
+  assert.match(part(await report(), "Overall"), /But if rooms_by_location says "No rooms are in Zoom's room list\." and diagnose_rooms says the account "has no rooms to diagnose", and neither says [^:]*, the list was read and is empty: say Zoom lists no rooms for this account, so there is nothing to report on, never that the rooms are fine, and write no other heading\./);
+});
+
+// Codex review of 9f0ca76: one rule for every branch, so a partial read is never dropped, and the reverse order run for real.
+test("the location view reads part, the diagnosis all: its counts stand, and Overall says rooms may be missing", async () => {
+  const s = await setup();
+  (s.zoom.rooms as any).next_page_token = "more";
+  assert.match(await s.call("rooms_by_location", {}), /not every room was read/);
+  delete (s.zoom.rooms as any).next_page_token;
+  const dr = await s.call("diagnose_rooms", {});
+  assert.match(dr, /^3 of 32 rooms need attention\./);
+  assert.doesNotMatch(dr, /more pages/);
+  const overall = part(await report(), "Overall");
+  assert.match(overall, /Whichever of these applies, if either tool says "more pages of rooms than were read" or "not every room was read", or lists the room list under "Could not check:", end Overall by saying some rooms may be missing from these counts\./);
+  assert.match(overall, /and neither says "more pages of rooms than were read" or "not every room was read", the list was read and is empty/);
+  assert.match(overall, /lists nothing about the room list under "Could not check:"\), keep its total/);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
