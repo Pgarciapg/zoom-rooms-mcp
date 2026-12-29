@@ -26,6 +26,7 @@ const PH = {
   listFailed: "Could not read the room list",
   renamed: "(Zoom now names it ",
   giveName: "Give part of a room's name",
+  noMatch: "No room matches",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -68,8 +69,11 @@ test("a room by id with findings: Found by its id, Findings, worst first, and a 
   assert.match(f, /Found Boardroom East by its id \(id rm-002\)/);
   saw(f, "found", "byId");
   // The id find_room gives carries through (Codex review of bce3f77): diagnose_room and find_free_room on rm-002.
-  assert.match(await s.call("diagnose_room", { roomId: "rm-002" }), /^Boardroom East \(Building 1, 2nd Floor\): 1 warning\./);
-  assert.match(await s.call("find_free_room", { near: "rm-002" }), /^- Boardroom West \(Zoom room rm-010\): /m);
+  const d2 = await s.call("diagnose_room", { roomId: "rm-002" });
+  assert.match(d2, /^Boardroom East \(Building 1, 2nd Floor\): 1 warning\./);
+  assert.match(d2, /^Findings, worst first:\n1\. \[warning\] Shure MXA920 \(Microphone\): Offline$/m);
+  // The first listed room is the one the check gives (Codex review of 292692a).
+  assert.match((await s.call("find_free_room", { near: "rm-002" })).split("\n").find((l) => l.startsWith("- ")) ?? "", /^- Boardroom West \(Zoom room rm-010\): /);
   const d = await s.call("diagnose_room", { roomId: "rm-001" });
   assert.match(d, /^Findings, worst first:\n1\. \[critical\] Room computer offline$/m);
   saw(d, "findings");
@@ -96,7 +100,7 @@ test("more pages than were read: an exact name match says the list was not read 
   // The free-room list still lists rooms and says the room list was partial under Could not check: the check gives the
   // first listed room (a Could not check line does not stop it), and the partial read is said (Codex review of bce3f77).
   const free = await s.call("find_free_room", { near: "rm-001" });
-  assert.match(free, /^- Room 401 \(Zoom room rm-016\): /m);
+  assert.match(free.split("\n").find((l) => l.startsWith("- ")) ?? "", /^- Room 401 \(Zoom room rm-016\): /);
   assert.match(free, /^Could not check:\n- Room list: Zoom has more pages of rooms than were read/m);
   saw(free, "couldNotCheck");
 });
@@ -121,7 +125,12 @@ test("a not-ready room with no Zoom location: find_free_room says so, and the ch
 test("several matches and no match: find_room never says Found, so the check marks could not be checked", async () => {
   const s = await setup();
   assert.match(await s.call("find_room", { name: "Huddle" }), /^4 rooms match "Huddle": .* Say which one/);
-  assert.match(await s.call("find_room", { name: "Nowhere" }), /^No room matches "Nowhere" among 32 rooms\./);
+  const none = await s.call("find_room", { name: "Nowhere" });
+  assert.match(none, /^No room matches "Nowhere" among 32 rooms\./);
+  saw(none, "noMatch");
+  // Only "No room matches" is not found; a refused name never is (Codex review of 292692a).
+  assert.match(step(await check(), 1), /or says "No room matches", mark the room could not be checked/);
+  assert.doesNotMatch(step(await check(), 1), /or finds none/);
   for (const q of ["Huddle", "Nowhere"]) assert.doesNotMatch(await s.call("find_room", { name: q }), /Found/);
 });
 
