@@ -54,16 +54,17 @@ test("morning_room_check names only real tools and never asks for an all clear i
 test("room_ready_check carries the room and meeting size into the steps", async () => {
   const client = await connect();
   const text = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "6" } }));
-  for (const t of namedTools(text)) assert.ok((TOOL_NAMES as readonly string[]).includes(t), `unknown tool ${t}`);
+  // next_page_token is the list's own field, named so a partly read list is told (ready harness 12/29), not a tool.
+  for (const t of namedTools(text).filter((x) => x !== "next_page_token")) assert.ok((TOOL_NAMES as readonly string[]).includes(t), `unknown tool ${t}`);
   assert.ok(namedTools(text).includes("diagnose_room"));
   assert.ok(namedTools(text).includes("find_free_room"));
   assert.match(text, /"Huddle A"/);
   assert.match(text, /attendees 6\b/);
   assert.match(text, /list_zoom_rooms and find the room whose id or name is "Huddle A", ignoring capitals/);
   assert.match(text, /ask me which room/);
-  assert.match(text, /only partly read, say so/);
+  assert.match(text, /only partly read \(its answer has a "next_page_token" that is not empty\), say so/);
   assert.match(text, /could not read, say the room is not confirmed ready/);
-  assert.match(text, /find_free_room with near "Huddle A", attendees 6/);
+  assert.match(text, /find_free_room with near set to that room's id from step 1 \(not its name, which another room or a place could share\), attendees 6/);
   assert.match(text, /could not be read/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
@@ -167,7 +168,7 @@ test("room_ready_check step 3: exactly one of three outcomes, each scoped to the
   const sized = textOf(await client.getPrompt({ name: "room_ready_check", arguments: { room: "Huddle A", attendees: "10" } }));
   const lines = sized.split("\n");
   const a = lines.find((l) => l.startsWith("3a. "))!, b = lines.find((l) => l.startsWith("3b. "))!, c = lines.find((l) => l.startsWith("3c. "))!;
-  assert.match(lines.find((l) => l.startsWith("3. "))!, /find_free_room with near "Huddle A", attendees 10\. Then follow exactly one of these:/);
+  assert.match(lines.find((l) => l.startsWith("3. "))!, /find_free_room with near set to that room's id from step 1 \(not its name, which another room or a place could share\), attendees 10\. Then follow exactly one of these:/);
   // 3a: no search, no verdict either way.
   assert.match(a, /lists no rooms because it could not search \(the room list could not be read, "Huddle A" was not found or matched more than one room or place, or the room has no Zoom location\): say why, name any rooms it lists as could not be checked, and say nothing about whether another room is ready\./);
   assert.doesNotMatch(a, /confirmed ready/);

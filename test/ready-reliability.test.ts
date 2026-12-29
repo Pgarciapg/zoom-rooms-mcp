@@ -49,7 +49,7 @@ test("the prompt reads the free room's reliability from find_free_room, by the t
   assert.match(prompt, /Its first line names the room as find_free_room writes it, followed by "itself is free" \(the room you found in step 1, whatever spelling I used\)\. If that line has a "reliability:" note, say it plainly/);
   assert.doesNotMatch(prompt, /"Huddle A itself is free"/);
   assert.match(prompt, /saved checks could not be read, say reliability could not be checked because the saved history could not be read/);
-  assert.match(prompt, /only some saved checks exist, say there is too little saved history to judge/);
+  assert.match(prompt, /only some saved checks exist \("3 are needed"\), say there is too little saved history to judge/);
   assert.match(prompt, /Otherwise say nothing about reliability/);
   // One recommendation rule, never two (Codex review of 7376acf).
   assert.match(prompt, /Recommend one room only: the first passing room with no "reliability:" note in find_free_room's list, or, if every passing room has one, the first passing room with its note said\./);

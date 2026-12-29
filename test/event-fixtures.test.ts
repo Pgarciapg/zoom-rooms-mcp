@@ -72,7 +72,8 @@ test("a room by id with findings: Found by its id, Findings, worst first, and a 
   const d2 = await s.call("diagnose_room", { roomId: "rm-002" });
   assert.match(d2, /^Boardroom East \(Building 1, 2nd Floor\): 1 warning\./);
   assert.match(d2, /^Findings, worst first:\n1\. \[warning\] Shure MXA920 \(Microphone\): Offline$/m);
-  // The first listed room is the one the check gives (Codex review of 292692a).
+  // The first listed room is the one the check gives (Codex review of 292692a), as step 3 says (Codex review of 73ef225).
+  assert.match(step(await check(), 3), /If it lists free rooms, give the first room it lists/);
   assert.match((await s.call("find_free_room", { near: "rm-002" })).split("\n").find((l) => l.startsWith("- ")) ?? "", /^- Boardroom West \(Zoom room rm-010\): /);
   const d = await s.call("diagnose_room", { roomId: "rm-001" });
   assert.match(d, /^Findings, worst first:\n1\. \[critical\] Room computer offline$/m);
