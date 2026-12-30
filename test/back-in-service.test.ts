@@ -101,7 +101,7 @@ test("room_back_in_service_notice: works again only after a recorded problem, al
   assert.match(text, /followed by ": all clear" and nothing is listed under "Could not check:"/);
   assert.match(text, /still has a problem: write no back-in-service notice/);
   assert.match(text, /room_out_of_order_notice/);
-  assert.match(text, /could not check the room at all, write no notice/);
+  assert.match(text, /\(it could not check the room at all\), says "Zoom was too slow", returns any other error or fails, write no notice/);
   assert.match(text, /could not be fully read.*write no notice/);
   assert.match(text, /never say the room is fine/);
   // Muse condition (12/23): "works again" only when the data shows the room had a problem before.
