@@ -25,6 +25,7 @@ const PH = {
   backOnline: "Back online (now ",
   healthBetter: "Health better: ",
   notFixed: "; not fixed: ",
+  tooSlow: "Zoom was too slow",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -68,7 +69,46 @@ test("a room back from out: Found by exact name or id, all clear, and what_chang
   assert.match(kase(await notice(), "A"), /starts "Back online \(now " or "Health better: Healthy" \(any capitals\) with nothing after its closing bracket but the full stop/);
 });
 
-test("back online with a camera still down in its details: what_changed says not fixed, which is case W", async () => {
+// Codex review of 8d1d777: the camera case below stops at step 2, so case W needs the two reads to disagree. The room
+// reads all clear at diagnose_room, then its health drops before what_changed reads it.
+test("all clear at diagnose_room, health Warning by what_changed: back online but not fixed, which is case W", async () => {
+  const s = await recovered();
+  const d = await s.call("diagnose_room", { roomId: "rm-004" });
+  assert.match(d.split("\n")[0]!, /^Huddle A \(Building 1, 1st Floor\): all clear\./);
+  assert.ok(!d.includes(PH.couldNotCheck));
+  s.zoom.set("rm-004", "Available", "Warning");
+  const wc = await s.call("what_changed", { save: false });
+  assert.match(wc, /^- \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
+  assert.ok(!/^- \[better\] Back online \(now Available; was Offline\)\.$/m.test(wc), "no plain back-online line for case A");
+  saw(wc, "backOnline", "notFixed");
+  assert.match(kase(await notice(), "W"), /^W\. .*any "Health better: " or "Back online \(now " line that goes on "; not fixed: " .*Write no notice, and tell me to run diagnose_room again in a few minutes\./);
+});
+
+// Codex review of 8d1d777: a slow Zoom really makes find_room and diagnose_room say the phrase steps 1 and 2 quote.
+test("a Zoom slower than the answer budget: find_room and diagnose_room say Zoom was too slow, and the notice writes nothing", async () => {
+  const nap = () => new Promise((r) => setTimeout(r, 300));
+  class Slow extends FakeAccount {
+    override async listRooms() { await nap(); return super.listRooms(); }
+    override async getRoom(id: string) { await nap(); return super.getRoom(id); }
+    override async getRoomDevices(id: string) { await nap(); return super.getRoomDevices(id); }
+  }
+  const server = createServer({ client: new Slow(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW, answerBudgetMs: 50 });
+  const c = new Client({ name: "t", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  const say = async (name: string, args: Record<string, unknown>) => ((await c.callTool({ name, arguments: args })) as any).content[0].text as string;
+  const f = await say("find_room", { name: "Huddle A" });
+  assert.match(f, /^Zoom was too slow to answer within /);
+  saw(f, "tooSlow");
+  const d = await say("diagnose_room", { roomId: "rm-004" });
+  assert.match(d, /^Zoom was too slow to answer within /);
+  saw(d, "tooSlow");
+  const text = await notice();
+  assert.match(step(text, "1"), /If it says "Zoom was too slow", .*write no notice and say why as it says it/);
+  assert.match(step(text, "2"), /says "Zoom was too slow", returns any other error or fails, write no notice and say why\./);
+});
+
+test("back online with a camera still down in its details: what_changed says not fixed, but step 2 stops first", async () => {
   const s = await setup();
   await s.call("what_changed", { save: true });
   s.later(3_600_000);
