@@ -72,14 +72,21 @@ test("a room back from out: Found by exact name or id, all clear, and what_chang
 // Codex review of 8d1d777: the camera case below stops at step 2, so case W needs the two reads to disagree. The room
 // reads all clear at diagnose_room, then its health drops before what_changed reads it.
 test("all clear at diagnose_room, health Warning by what_changed: back online but not fixed, which is case W", async () => {
-  const s = await recovered();
+  // Codex review of 0a85415: saved as Warning, so health does not change and only the "; not fixed: " rule makes it W.
+  const s = await setup();
+  s.zoom.set("rm-004", "Offline", "Warning");
+  await s.call("what_changed", { save: true });
+  s.later(3_600_000);
+  s.zoom.set("rm-004", "Available", "Healthy");
   const d = await s.call("diagnose_room", { roomId: "rm-004" });
   assert.match(d.split("\n")[0]!, /^Huddle A \(Building 1, 1st Floor\): all clear\./);
   assert.ok(!d.includes(PH.couldNotCheck));
   s.zoom.set("rm-004", "Available", "Warning");
   const wc = await s.call("what_changed", { save: false });
-  assert.match(wc, /^- \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.$/m);
-  assert.ok(!/^- \[better\] Back online \(now Available; was Offline\)\.$/m.test(wc), "no plain back-online line for case A");
+  // The line sits under Huddle A's own heading, the only one in the answer (Codex review of 0a85415).
+  assert.match(wc, /^1 room changed since the last check/);
+  assert.match(wc, /\n\nHuddle A:\n- \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.\n\n/);
+  assert.ok(!wc.includes(PH.healthBetter), "no health line, so only the not-fixed rule applies");
   saw(wc, "backOnline", "notFixed");
   assert.match(kase(await notice(), "W"), /^W\. .*any "Health better: " or "Back online \(now " line that goes on "; not fixed: " .*Write no notice, and tell me to run diagnose_room again in a few minutes\./);
 });
