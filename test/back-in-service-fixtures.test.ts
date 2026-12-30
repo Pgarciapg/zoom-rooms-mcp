@@ -131,6 +131,10 @@ test("no saved check yet, or nothing changed: case C or B, never works again", a
   const text = await notice();
   assert.match(kase(text, "C"), /it says "No previous check to compare against\." \(there is no earlier saved check, so tell me that\)/);
   assert.match(kase(text, "B"), /^B\. Otherwise \(what_changed compared, and the room has no such line\)/);
+  // Codex review of 8d1d777: what C and B tell the model to write, not only when they apply.
+  assert.match(kase(text, "C"), /Write the notice as working now, not as back, and tell me why it could not be checked\.$/);
+  assert.match(kase(text, "B"), /Write the notice as working now, not as back/);
+  assert.match(text, /^Never write "back in service", "fixed", "working again", "works again" or "repaired" in case B or C\./m);
 });
 
 test("no match on a partial list or with Zoom down: find_room's own words, never that the room is missing", async () => {
@@ -141,6 +145,8 @@ test("no match on a partial list or with Zoom down: find_room's own words, never
   saw(none, "thatWereRead", "notInFull");
   s.zoom.fail = true;
   saw(await s.call("find_room", { name: "Nowhere" }), "listFailed");
+  // Codex review of 8d1d777: on those words the notice says the room could not be checked, never that it is missing.
+  assert.match(step(await notice(), "1"), /when its answer says "that were read", "could not be read" or "Could not read the room list", say the room could not be checked in the room list, not that it is missing; otherwise say no room matches\. Write no notice either way\./);
 });
 
 test("a refused name or a find_room error: the notice writes nothing and says why, never no room matching", async () => {
