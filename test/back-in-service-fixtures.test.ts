@@ -88,7 +88,13 @@ test("all clear at diagnose_room, health Warning by what_changed: back online bu
   assert.match(wc, /\n\nHuddle A:\n- \[better\] Back online \(now Available; was Offline\); not fixed: its health reads Warning\.\n\n/);
   assert.ok(!wc.includes(PH.healthBetter), "no health line, so only the not-fixed rule applies");
   saw(wc, "backOnline", "notFixed");
-  assert.match(kase(await notice(), "W"), /^W\. .*any "Health better: " or "Back online \(now " line that goes on "; not fixed: " .*Write no notice, and tell me to run diagnose_room again in a few minutes\./);
+  const text = await notice();
+  assert.match(kase(text, "W"), /^W\. .*any "Health better: " or "Back online \(now " line that goes on "; not fixed: " .*Write no notice, and tell me to run diagnose_room again in a few minutes\./);
+  // The cases are followed in order, first fit wins: W must come before C, A and B, or B would catch this room
+  // (Codex review of f8c89e0).
+  assert.match(step(text, "3"), /check these in order and follow the first that fits:$/);
+  const at = (k: string) => text.split("\n").findIndex((l) => l.startsWith(`${k}. `));
+  assert.ok(at("3") < at("W") && at("W") < at("C") && at("C") < at("A") && at("A") < at("B"), "step 3, then W, C, A, B");
 });
 
 // Codex review of 8d1d777: a slow Zoom really makes find_room and diagnose_room say the phrase steps 1 and 2 quote.
