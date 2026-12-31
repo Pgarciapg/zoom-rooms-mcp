@@ -101,10 +101,10 @@ test("room_swap_note: fits only on read seats, a fresh all-clear read, nothing b
   assert.match(text, /write that no free room nearby seats 8 only if/);
   // Sonnet review of e7d4181: the tool's own none-fits and none-free words; the all-clear line with its period.
   assert.match(text, /"that was read seats at least 8 " \(then "people" or "person"\)/);
-  assert.match(text, /no room "is free and healthy" in the same Zoom location right now without "Not everything could be read" and without " with a Zoom id"/);
+  assert.match(text, /"No room is free and healthy in the same Zoom location" or "No other room is free and healthy in the same Zoom location", without "Not everything could be read" and without " with a Zoom id"/);
   assert.match(text, /followed by ": all clear\." with that period/);
   assert.match(text, /tell me how many fitting rooms were not read fresh/);
-  assert.match(text, /otherwise write could not check for a free room that fits/);
+  assert.match(text, /In every other case, write could not check for a free room that fits/);
   // Note shape and honesty.
   assert.match(text, /calendar not checked, so confirm it is free before moving/);
   // Codex review of 705aca4: the note never says why the first room is out (it is not checked); same names told apart.

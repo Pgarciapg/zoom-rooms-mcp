@@ -23,6 +23,7 @@ const PH = {
   noFree: "No free room",
   readSeats: "that was read seats at least ",
   noKnown: "no known capacity",
+  noneFree: "No room is free and healthy in the same Zoom location",
   allClearDot: ": all clear.",
   tooSmall: ": all clear for health and devices, but not for this meeting size",
   meeting: "A meeting is running in it right now",
@@ -84,6 +85,21 @@ test("no free room seats 50: the clean none form step 4 quotes", async () => {
   assert.ok(!free.includes(PH.noKnown) && !free.includes("Could not check:"));
   saw(free, "noFree", "readSeats");
   assert.match(step(await note("Conference 4B", "50"), "4"), /it says "No free room" \.\.\. "that was read seats at least 50 " \(then "people" or "person"\)/);
+});
+
+// Sonnet review of 7429853: the none-free form, run for real, as the tool words it; and could-not-check as every case
+// that is not clean, so read rooms that did not pass never turn into "no free room".
+test("every room near it busy: No room is free and healthy, as step 4 quotes it; any other case is could not check", async () => {
+  const s = await setup();
+  s.zoom.set("rm-016", "In Meeting", "Healthy");
+  s.zoom.set("rm-017", "In Meeting", "Healthy");
+  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 6 });
+  assert.match(free, /^No room is free and healthy in the same Zoom location as Conference 4B right now in Zoom's room list\./);
+  saw(free, "noneFree");
+  const s4 = step(await note(), "4");
+  assert.match(s4, /it says "No room is free and healthy in the same Zoom location" or "No other room is free and healthy in the same Zoom location", without "Not everything could be read"/);
+  assert.match(s4, /In every other case, write could not check for a free room that fits, and name the rooms whose seats were not read: that is when it failed, .* or the fitting rooms you read did not pass\.$/);
+  assert.doesNotMatch(s4, /, otherwise write could not check/);
 });
 
 test("free rooms with no known capacity, and the problem room itself free: never a fit, never clean none", async () => {
