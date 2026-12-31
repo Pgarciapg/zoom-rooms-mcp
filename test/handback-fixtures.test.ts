@@ -98,12 +98,37 @@ test("a finding that names the controller by type: every device of that type is 
   assert.match(fine, /and "Controller high CPU" leaves out every \(Controller\)\./);
   // Sonnet review of de66d41: findings also say audio, mic, video or HDMI, and Zoom types can be longer, like
   // "Scheduling Display" or "Touch Panel"; when it is unclear, the safe side is to call the device not fine.
-  assert.match(fine, /"audio", "sound", "mic" or "microphone" for \(Microphone\) and \(Speaker\)/);
+  // Codex review of 4014e3e: a microphone finding must not hide a working speaker; only "audio" or "sound" covers both.
+  assert.match(fine, /"mic" or "microphone" for \(Microphone\); "speaker" for \(Speaker\); "audio" or "sound" for both \(Microphone\) and \(Speaker\)\./);
+  assert.doesNotMatch(fine, /"microphone" for \(Microphone\) and \(Speaker\)/);
   assert.match(fine, /"video", "webcam" or "camera" for \(Camera\)/);
   assert.match(fine, /"screen", "TV", "projector", "HDMI" or "no signal" for \(Display\)/);
   assert.match(fine, /"touch panel", "tablet" or "scheduler" for \(Controller\)/);
   assert.match(fine, /A type counts when the kind word is anywhere in its brackets, so "Display" also covers \(Scheduling Display\)/);
   assert.match(fine, /If you cannot tell whether a finding covers a device, leave that device out\./);
+});
+
+// Codex review of 4014e3e: with two controllers both Online, the one CPU finding still covers both, and the room's
+// Devices list shows both, so every (Controller) has to go.
+test("two controllers, both Online, under one Controller high CPU finding: diagnose_room lists both, and the rule says every", async () => {
+  class Two extends FakeAccount {
+    override async getRoomDevices(id: string) {
+      const d: any = await super.getRoomDevices(id);
+      if (id !== "rm-003") return d;
+      return { ...d, devices: [...d.devices, { id: "dev-c2", device_type: "Controller", name: "Scheduler Panel", status: "Online", firmware: "5.17.0" }] };
+    }
+  }
+  const server = createServer({ client: new Two(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW });
+  const c = new Client({ name: "t", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  const d = ((await c.callTool({ name: "diagnose_room", arguments: { roomId: "rm-003" } })) as any).content[0].text as string;
+  assert.match(d, /^1\. \[warning\] Controller high CPU \(92%\)$/m);
+  assert.match(d, /^- Zoom Rooms Controller \(Controller\): Online, firmware 5\.17\.0$/m);
+  assert.match(d, /^- Scheduler Panel \(Controller\): Online, firmware 5\.17\.0$/m);
+  // The finding names neither device, so only the kind rule keeps them out; it covers every device of the type.
+  assert.ok(!/^1\. .*(Zoom Rooms Controller|Scheduler Panel)/m.test(d));
+  assert.match(part(await summary(), "Reads fine now"), /leave out every device of that kind, even if it also names a device; .*"Controller high CPU" leaves out every \(Controller\)\./);
 });
 
 test("a device with no status: diagnose_room says no status, and the summary keeps it under Still a problem", async () => {
