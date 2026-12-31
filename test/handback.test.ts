@@ -65,7 +65,7 @@ test("room_handback_summary uses only find_room and diagnose_room, quoting their
     ["Devices:", '"Devices:"'],
     ["Room computer offline", 'subject: "Room computer offline"'],
     ["In use", "online|connected|available|in ?use"],
-    ["a meeting is running in", "A meeting is running in it right now"],
+    ["\"A meeting is running in it right now\"", "A meeting is running in it right now"],
     ["Check:", "`   Check: ${f.check}`"],
     ["Health is ", "Health is ${room.health}, the room computer is ${room.status}"],
     ["no problems found in what could be read", "no problems found in what could be read, but not everything could be checked"],
@@ -112,7 +112,7 @@ test("room_handback_summary: fixed only on a clean all-clear, fine only from wha
   assert.match(text, /the three worst findings with their next steps, then how many more findings there are/);
   assert.match(text, /mixed firmware on some devices/);
   assert.match(text, /If two devices share a name and type, call neither fine unless both are listed online/);
-  assert.match(text, /a meeting is running in the room right now/);
+  assert.match(text, /If its first line says "A meeting is running in it right now"/);
   assert.match(text, /anything it says about other rooms with the same problem/);
   assert.match(text, /mixed firmware/);
   // Plain words, nothing sent.
