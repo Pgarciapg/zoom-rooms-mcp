@@ -121,7 +121,28 @@ test("no match on a partial list or with Zoom down: find_room's own words, never
   saw(await s.call("find_room", { name: "Nowhere" }), "thatWereRead", "notInFull");
   s.zoom.fail = true;
   saw(await s.call("find_room", { name: "Nowhere" }), "listFailed");
-  assert.match(step(await note(), "1"), /when its answer says "that were read", "could not be read" or "Could not read the room list", say the room could not be checked in the room list, not that it is missing/);
+  assert.match(step(await note(), "1"), /when its answer says "that were read", "was not read in full", "could not be read" or "Could not read the room list", say the room could not be checked in the room list, not that it is missing/);
+});
+
+// Codex review of 6f02b6d: zero rooms read from a list with more pages says neither "that were read" nor "could not
+// be read", only "was not read in full"; and a room that fits but reads Warning makes the none-free form, which is not
+// "none seats 6".
+test("zero rooms read on a partial list, and a fitting room with Warning health: neither is no room or none seats", async () => {
+  const s = await setup();
+  (s.zoom.rooms as any).rooms = [];
+  (s.zoom.rooms as any).next_page_token = "more";
+  const none = await s.call("find_room", { name: "Conference 4B" });
+  assert.match(none, /^No room matches "Conference 4B"\. Zoom's room list was not read in full/);
+  assert.ok(!none.includes(PH.thatWereRead));
+  saw(none, "notInFull");
+  const t2 = await setup();
+  t2.zoom.set("rm-017", "In Meeting", "Healthy");
+  t2.zoom.set("rm-016", "Available", "Warning");
+  const free = await t2.call("find_free_room", { near: "rm-001", min_seats: 6 });
+  assert.match(free, /^No room is free and healthy in the same Zoom location as Conference 4B right now/);
+  const text = await note();
+  assert.match(step(text, "1"), /when its answer says "that were read", "was not read in full", "could not be read" or "Could not read the room list", say the room could not be checked in the room list/);
+  assert.match(step(text, "4"), /With the "is free and healthy" form, write that no room nearby is free and healthy in Zoom right now, never that none seats 6/);
 });
 
 // Found by this harness (12/31), as in the setup check: a refused name is neither an error nor a no-match, so step 1
