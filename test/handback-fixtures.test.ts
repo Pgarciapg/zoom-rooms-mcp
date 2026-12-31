@@ -94,8 +94,16 @@ test("a finding that names the controller by type: every device of that type is 
   saw(cpu, "findings");
   const fine = part(await summary(), "Reads fine now");
   assert.match(fine, /when a finding names a kind of device in general, leave out every device of that kind, even if it also names a device/);
-  assert.match(fine, /a kind is named by the type word in a device's brackets or a plain word for it, any capitals: "Controller" or "controller" for \(Controller\), "Display" or "the screen" for \(Display\), "camera" for \(Camera\), "microphone" for \(Microphone\), "speaker" for \(Speaker\)/);
-  assert.match(fine, /"Controller high CPU" leaves out every \(Controller\)/);
+  assert.match(fine, /a kind is named by the type word in a device's brackets or a plain word for it, any capitals, singular or plural: "Controller", /);
+  assert.match(fine, /and "Controller high CPU" leaves out every \(Controller\)\./);
+  // Sonnet review of de66d41: findings also say audio, mic, video or HDMI, and Zoom types can be longer, like
+  // "Scheduling Display" or "Touch Panel"; when it is unclear, the safe side is to call the device not fine.
+  assert.match(fine, /"audio", "sound", "mic" or "microphone" for \(Microphone\) and \(Speaker\)/);
+  assert.match(fine, /"video", "webcam" or "camera" for \(Camera\)/);
+  assert.match(fine, /"screen", "TV", "projector", "HDMI" or "no signal" for \(Display\)/);
+  assert.match(fine, /"touch panel", "tablet" or "scheduler" for \(Controller\)/);
+  assert.match(fine, /A type counts when the kind word is anywhere in its brackets, so "Display" also covers \(Scheduling Display\)/);
+  assert.match(fine, /If you cannot tell whether a finding covers a device, leave that device out\./);
 });
 
 test("a device with no status: diagnose_room says no status, and the summary keeps it under Still a problem", async () => {
