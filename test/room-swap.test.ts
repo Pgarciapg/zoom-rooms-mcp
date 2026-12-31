@@ -114,7 +114,7 @@ test("room_swap_note: fits only on read seats, a fresh all-clear read, nothing b
   assert.match(text, /share the picked room's name, add its place/);
   assert.match(text, /no device model names, firmware numbers, room ids or error codes/);
   assert.match(text, /Do not send, post or email it, and book nothing/);
-  assert.match(text, /say the room lookup failed, never that no room matches/);
+  assert.match(text, /say the room lookup failed and why as it says it, never that no room matches/);
   assert.match(text, /Never say all clear/);
   assert.match(text, /demo mode/);
 });

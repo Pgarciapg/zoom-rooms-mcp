@@ -1,0 +1,137 @@
+// Meeting-day room swap note, run on fake data (12/31, after the setup check harness): room_swap_note branches on
+// exact phrases from find_room, find_free_room and diagnose_room. These tests call the real tools through the MCP server
+// on a fake account, in the cases the note names, and check each phrase it quotes is what the tool says.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { MemorySnapshotStore } from "../src/changes.ts";
+import { createServer } from "../src/server.ts";
+import { FakeAccount, NOW, setup } from "./fake-account.ts";
+
+const PH = {
+  found: "Found",
+  byExact: "by its exact name",
+  byId: "by its id",
+  giveName: "Give part of a room's name",
+  listFailed: "Could not read the room list",
+  thatWereRead: "that were read",
+  notInFull: "was not read in full",
+  itselfFree: "itself is free",
+  seatsLine: "(Zoom room ",
+  unknownCap: "capacity unknown, not counted as seating ",
+  noFree: "No free room",
+  readSeats: "that was read seats at least ",
+  noKnown: "no known capacity",
+  allClearDot: ": all clear.",
+  tooSmall: ": all clear for health and devices, but not for this meeting size",
+  meeting: "A meeting is running in it right now",
+  fits: ", fits a meeting of ",
+} as const;
+const seen = new Set<keyof typeof PH>();
+const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
+  for (const k of keys) {
+    assert.ok(t.includes(PH[k]), `the tool said ${JSON.stringify(PH[k])}`);
+    seen.add(k);
+  }
+};
+const note = async (room = "Conference 4B", attendees = "6") => {
+  const server = createServer({ client: new FakeAccount(), source: "zoom", cardHtml: null, snapshots: new MemorySnapshotStore(), account: "fake", now: () => NOW });
+  const c = new Client({ name: "p", version: "0" });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([c.connect(a), server.connect(b)]);
+  const r: any = await c.getPrompt({ name: "room_swap_note", arguments: { room, attendees } });
+  return r.messages[0].content.text as string;
+};
+const step = (text: string, n: string) => text.split("\n").find((l) => l.startsWith(`${n}. `)) ?? "";
+const first = (t: string) => t.split("\n")[0]!;
+
+test("a problem room with two free rooms that seat 6: Found, seats lines, and the bigger one all clear for 6", async () => {
+  const s = await setup();
+  saw(await s.call("find_room", { name: "Conference 4B" }), "found", "byExact");
+  saw(await s.call("find_room", { name: "rm-001" }), "byId");
+  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 6 });
+  assert.match(free, /^- Room 401 \(Zoom room rm-016\): seats 6$/m);
+  assert.match(free, /^- Room 402 \(Zoom room rm-017\): seats 12$/m);
+  saw(free, "seatsLine");
+  const d = await s.call("diagnose_room", { roomId: "rm-017", attendees: 6 });
+  assert.match(first(d), /^Room 402 \(Building 1, 4th Floor\): all clear\. .* Room 402 seats 12, fits a meeting of 6\.$/);
+  saw(d, "allClearDot", "fits");
+  const text = await note();
+  assert.match(step(text, "2"), /Its rooms are listed as "- <name> \(Zoom room <id>\): <text>"\. Only a line whose text starts "seats " is a room that fits\./);
+  assert.match(step(text, "3"), /and it says "seats <n>, fits a meeting of 6"/);
+});
+
+test("a fitting room too small at diagnose: all clear for health and devices but not this size, never used", async () => {
+  const s = await setup();
+  const d = await s.call("diagnose_room", { roomId: "rm-016", attendees: 8 });
+  assert.match(first(d), /^Room 401 \(Building 1, 4th Floor\): all clear for health and devices, but not for this meeting size\. .* too small for a meeting of 8\.$/);
+  saw(d, "tooSmall");
+  assert.match(step(await note("Conference 4B", "8"), "3"), /": all clear\." with that period \(": all clear for health and devices, but not for this meeting size" does not pass\)/);
+});
+
+test("a fitting room with a meeting running: diagnose_room's own words, and that room is skipped", async () => {
+  const s = await setup();
+  const d = await s.call("diagnose_room", { roomId: "rm-005", attendees: 2 });
+  saw(d, "meeting");
+  assert.match(step(await note(), "3"), /it does not say "A meeting is running in it right now"/);
+});
+
+test("no free room seats 50: the clean none form step 4 quotes", async () => {
+  const s = await setup();
+  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 50 });
+  assert.match(free, /^No free room in the same Zoom location as Conference 4B that was read seats at least 50 people\./);
+  assert.ok(!free.includes(PH.noKnown) && !free.includes("Could not check:"));
+  saw(free, "noFree", "readSeats");
+  assert.match(step(await note("Conference 4B", "50"), "4"), /it says "No free room" \.\.\. "that was read seats at least 50 " \(then "people" or "person"\)/);
+});
+
+test("free rooms with no known capacity, and the problem room itself free: never a fit, never clean none", async () => {
+  const s = await setup();
+  const free = await s.call("find_free_room", { near: "rm-004", min_seats: 2 });
+  assert.match(free, /^Huddle A itself is free and healthy right now/);
+  assert.match(free, /4 free rooms have no known capacity/);
+  assert.match(free, /^- All Hands \(Zoom room rm-009\): capacity unknown, not counted as seating 2 /m);
+  saw(free, "itselfFree", "noKnown", "unknownCap", "noFree");
+  const text = await note("Huddle A", "2");
+  assert.match(step(text, "2"), /Ignore any sentence it writes about the problem room itself \("itself is free"\)\./);
+  assert.match(step(text, "2"), /A line whose text starts "capacity unknown, not counted as seating " had no seats read: never present it as a fit/);
+  assert.match(step(text, "4"), /and it says nothing about rooms with "no known capacity"/);
+});
+
+test("no match on a partial list or with Zoom down: find_room's own words, never that the room is missing", async () => {
+  const s = await setup();
+  (s.zoom.rooms as any).next_page_token = "more";
+  saw(await s.call("find_room", { name: "Nowhere" }), "thatWereRead", "notInFull");
+  s.zoom.fail = true;
+  saw(await s.call("find_room", { name: "Nowhere" }), "listFailed");
+  assert.match(step(await note(), "1"), /when its answer says "that were read", "could not be read" or "Could not read the room list", say the room could not be checked in the room list, not that it is missing/);
+});
+
+// Found by this harness (12/31), as in the setup check: a refused name is neither an error nor a no-match, so step 1
+// had no rule for it, and "Found" sits on its own line under a "Standing:" line, not at the start of the answer.
+test("a refused name: the note stops and says why; Found is read from its own line", async () => {
+  const s = await setup();
+  const refused = await s.call("find_room", { name: "!!!" });
+  assert.match(refused, /^Give part of a room's name/);
+  saw(refused, "giveName");
+  const f = await s.call("find_room", { name: "Conference 4B" });
+  assert.ok(!f.startsWith("Found") && /^Found Conference 4B by its exact name \(id rm-001\)/m.test(f), "Found starts its own line, not the answer");
+  const s1 = step(await note(), "1");
+  assert.match(s1, /^1\. Call find_room with name "Conference 4B"\. If it says "Zoom was too slow", says "Give part of a room's name", returns any other error or fails, say the room lookup failed and why as it says it, never that no room matches, and write no note\./);
+  assert.match(s1, /If a line of its answer starts "Found ", use that room's id/);
+});
+
+// Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
+test("the note quotes the phrases these tool runs produce", async (t) => {
+  const text = await note();
+  if (seen.size === 0) {
+    for (const k of Object.keys(PH) as (keyof typeof PH)[]) assert.ok(text.includes(PH[k]), `the note quotes ${JSON.stringify(PH[k])}`);
+    t.skip("run with the whole file: no tool run above filled the phrases it saw");
+    return;
+  }
+  for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
+    assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
+    assert.ok(text.includes(PH[k]), `the note quotes ${JSON.stringify(PH[k])}`);
+  }
+});
