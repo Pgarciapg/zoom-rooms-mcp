@@ -11,6 +11,8 @@ import { FakeAccount, NOW, setup } from "./fake-account.ts";
 
 const PH = {
   found: "Found",
+  byExact: "by its exact name",
+  notInFull: "was not read in full",
   couldNotCheck: "Could not check:",
   listFailed: "Could not read the room list",
   giveName: "Give part of a room's name",
@@ -128,6 +130,24 @@ test("no match on a partial list: find_room adds Could not check, so the room is
   assert.match(step(await check(), "1"), /If it finds none and adds anything under "Could not check:" \(more pages, or rooms that could not be read\), say the room could not be found in the part that was read, not that it is missing, and stop\./);
 });
 
+// Sonnet review of 8b9ef06: a part-name match on a list not read in full can be the wrong room (the exact one may be
+// on an unread page), and "Found" sits on its own line under a "Standing:" line, not at the start of the answer.
+test("a part-name match on a partial list: Found on its own line, not read in full, so the check asks first", async () => {
+  const s = await setup();
+  (s.zoom.rooms as any).next_page_token = "more";
+  const f = await s.call("find_room", { name: "Boardroom E" });
+  assert.match(f, /^Found Boardroom East \(id rm-002\): /m);
+  assert.ok(!f.startsWith("Found"), "a Standing line comes first");
+  assert.match(f, /was not read in full/);
+  saw(f, "found", "notInFull");
+  const exact = await s.call("find_room", { name: "Huddle A" });
+  assert.match(exact, /^Found Huddle A by its exact name \(id rm-004\)/m);
+  saw(exact, "byExact");
+  const s1 = step(await check(), "1");
+  assert.match(s1, /If a line of its answer starts "Found ", use that room, even if it also names other matching rooms\./);
+  assert.match(s1, /If it found the room "by its id", or "by its exact name" and does not say the room list "was not read in full", go on\. Otherwise \(only part of a name matched, or that partial list\) tell me the room it found and ask me to confirm before checking it\./);
+});
+
 // Found by this harness (12/31): a refused name and a slow Zoom add nothing under "Could not check:", so step 1 sent
 // them to "say the room is not listed in Zoom". A list that failed outright was said as "the part that was read".
 test("a refused name, a slow Zoom or a failed room list: the check stops and says why, never not listed", async () => {
@@ -140,7 +160,7 @@ test("a refused name, a slow Zoom or a failed room list: the check stops and say
   assert.match(down, /^Could not read the room list: Zoom returned 503/);
   saw(down, "listFailed");
   const s1 = step(await check(), "1");
-  assert.match(s1, /^1\. Call find_room with name "Huddle A"\. If it says "Zoom was too slow", says "Give part of a room's name", says "Could not read the room list", returns any other error or fails, say why as it says it and stop: the room was not checked, so never say it is not listed or missing\. If it says "Found" a room/);
+  assert.match(s1, /^1\. Call find_room with name "Huddle A"\. If it says "Zoom was too slow", says "Give part of a room's name", says "Could not read the room list", returns any other error or fails, say why as it says it and stop: the room was not checked, so never say it is not listed or missing\. If a line of its answer starts "Found "/);
 });
 
 test("a Zoom slower than the answer budget: both tools say Zoom was too slow, and the check stops", async () => {

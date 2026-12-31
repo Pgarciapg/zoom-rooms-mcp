@@ -83,7 +83,7 @@ test("room_setup_check: a pass only when every item was read and fine; unread it
   assert.match(text, /Ignore any free rooms, "too small" or meeting-size wording/);
   // Codex review of ba4a5d4: a found room is used; a partial list never says missing; details unread never become
   // to-dos; no status is unread, not failed; a same-type firmware difference Zoom cannot pin to a model is unread.
-  assert.match(text, /If it says "Found" a room, use that room, even if it also names other matching rooms/);
+  assert.match(text, /If a line of its answer starts "Found ", use that room, even if it also names other matching rooms/);
   assert.match(text, /could not be found in the part that was read, not that it is missing/);
   // Sonnet review of 16442b8: find_room's none answer puts a partial list under "Could not check:"; a no-status device's
   // finding is unread, not a to-do.
