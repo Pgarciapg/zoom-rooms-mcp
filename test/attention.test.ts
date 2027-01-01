@@ -186,4 +186,6 @@ test("a meeting is never told to move to a room the same answer lists as needing
   const t = await s.call("get_rooms_needing_attention", {});
   assert.match(t, /\[Warning\] Room 402 /);
   assert.doesNotMatch(t, /move it to Room 402/);
+  // Not a backup pick either: its own listing is the only place the answer names it (Codex review of d5e1e03).
+  assert.equal(t.split("Room 402").length - 1, 1, t);
 });

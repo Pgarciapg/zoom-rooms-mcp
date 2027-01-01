@@ -329,7 +329,14 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   // An issue that names one failing device by name is kept for that device, not given to another of the same kind.
   // Any other device in the room counts, online ones too: "Front Camera disconnected" is never the Rear Camera's (1/1).
   // A longer name that holds this one wins: "Front Camera disconnected" names the Front Camera, not a device named "Camera".
-  const shadowed = (issue: string, device: DeviceRow) => devices.some((d) => d !== device && d.name.length > device.name.length && namesDevice(d.name, device) && namesDevice(issue, d));
+  // Only when every mention is inside the longer name: "Rally disconnected while Front Rally is online" still names Rally
+  // (Codex review of d5e1e03).
+  const shadowed = (issue: string, device: DeviceRow) => {
+    const longer = devices.filter((d) => d !== device && d.name.length > device.name.length && namesDevice(d.name, device) && namesDevice(issue, d));
+    if (!longer.length) return false;
+    const rest = longer.reduce((text, d) => text.replace(new RegExp(`(^|\\W)${escape(d.name)}(?=$|\\W)`, "gi"), "$1 "), issue);
+    return !namesDevice(rest, device);
+  };
   const failingNamedElsewhere = (issue: string, device: DeviceRow) => devices.some((d) => d !== device && (!d.ok || !GENERIC_DEVICE.test(d.name.trim())) && namesDevice(issue, d) && (!namesDevice(issue, device) || shadowed(issue, device)));
   for (const device of failing) {
     // Pass 1: an issue that names this device. Pass 2: an issue that says this kind of device stopped working.

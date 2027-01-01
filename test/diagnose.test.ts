@@ -393,3 +393,15 @@ test("a longer device name the issue names wins over a failing device named only
   const spk = b.findings.find((f: any) => f.subject === "Jabra Speak (Speaker): Offline");
   assert.match(spk.detail, /Open issue: Audio disconnected\./);
 });
+
+test("a shorter name mentioned on its own still claims the issue, even next to a longer name that holds it", async () => {
+  const { diagnoseRoom } = await import("../src/diagnose.ts");
+  const client: any = {
+    listRooms: async () => ({ rooms: [{ id: "r", name: "R", status: "Available", health: "Warning", location_id: "L" }] }),
+    getRoom: async (id: string) => ({ id, status: "Available", health: "Warning", issues: [{ issue: "Rally disconnected while Front Rally is online", severity: "warning" }] }),
+    getRoomDevices: async () => ({ devices: [{ id: "d1", device_type: "Camera", name: "Rally", status: "Offline" }, { id: "d2", device_type: "Camera", name: "Front Rally", status: "Online" }] }),
+  };
+  const a: any = await diagnoseRoom(client, "r");
+  const cam = a.findings.find((f: any) => f.subject === "Rally (Camera): Offline");
+  assert.match(cam.detail, /Open issue: Rally disconnected while Front Rally is online\./);
+});
