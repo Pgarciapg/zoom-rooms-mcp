@@ -148,6 +148,8 @@ test("one failing and one working unit in two rooms make a shape C group, which 
   const t = await run({ ra: [dev("c1", "Rally Bar", "1.2", "Offline")], rb: [dev("c2", "Rally Bar", "1.3", "Online")] });
   assert.match(t, /^1\. \[warning\] Rally Bar \(Camera\): the 1 failing unit runs firmware 1\.2; the 1 working unit runs 1\.3$/m);
   assert.match(await plan(), /a failing device that no firmware or model group above names \(shapes A, B, C or "Same model failing, firmware not shared"\) is not part of this plan, even if another shared cause names it/);
+  // Codex review of 37845f9: the per-room list shows a room's first finding only, so other failing devices go to diagnose_room.
+  assert.match(await plan(), /a room's line in the per-room list may show only its first finding, so a room in a plan item may have other failing devices: say to use diagnose_room for that room\./);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.

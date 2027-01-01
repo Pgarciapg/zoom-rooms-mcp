@@ -23,7 +23,7 @@ const walk = async (s: S, near: string, n: number) => {
     tried.push(r.name);
     const d = await s.call("diagnose_room", { roomId: r.id, attendees: n });
     const first = d.split("\n")[0]!;
-    const pass = new RegExp(`^${esc(r.name)}( \\([^)]*\\))?: all clear\\. `).test(first) && !d.includes("Could not check:") && !d.includes("A meeting is running in it right now") && d.includes(`seats ${r.seats}, fits a meeting of ${n}`);
+    const pass = new RegExp(`^${esc(r.name)}( \\([^)]*\\))?: all clear\\. `).test(first) && !d.includes("Could not check:") && !d.includes("A meeting is running in it right now") && new RegExp(`seats \\d+, fits a meeting of ${n}\\.`).test(d);
     if (pass) return { free, tried, picked: r.name, form: "room" as const, testFirst: r.note, notRead: 0 };
   }
   // Stopped at 3: how many fitting rooms were not read fresh.
@@ -152,4 +152,16 @@ test("the rules the walker follows are the prompt's own words", async () => {
     'without "Not everything could be read" and without " with a Zoom id"; and it says nothing about rooms with "no known capacity", and lists nothing under "Could not check:"',
     "In every other case, write could not check for a free room that fits",
   ]) assert.ok(t.includes(rule), `the prompt says: ${rule}`);
+});
+
+// Codex review of 37845f9: the fresh read's seats count, not the list's (a room now read as seating 8 still fits 6).
+test("a fitting room whose fresh seats differ from the list still passes when it fits", async () => {
+  const s = await setup();
+  s.zoom.addRoom("rm-090", "Room 404", 6);
+  s.zoom.roomPatch["rm-016"] = { status: "In Meeting" };
+  const w0 = await walk(s, "rm-001", 6);
+  assert.deepEqual(w0.tried.slice(0, 2), ["Room 401", "Room 404"]);
+  s.zoom.extra["rm-090"]!.detail.basic.capacity = 8;
+  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 6 });
+  assert.match(free, /Room 404 \(Zoom room rm-090\): seats 8/);
 });

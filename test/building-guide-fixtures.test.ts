@@ -53,6 +53,7 @@ const TREE = [
   { id: "q2", name: 'Director\'s "East" Floor', type: "floor", parent_location_id: "b2" },
   { id: "m1", name: "Matches More Than One Place (Annex)", type: "floor", parent_location_id: "b1" },
   { id: "u1", name: "", type: "floor", parent_location_id: "b2" },
+  { id: "u2", name: "", type: "floor", parent_location_id: "" },
 ];
 type Opts = { seats?: Record<string, number | "fail">; more?: boolean; treeFail?: boolean; listFail?: boolean; treeMore?: boolean };
 const fake = (rooms: unknown[], o: Opts = {}): ZoomRoomsClient => ({
@@ -236,6 +237,8 @@ test("an unnamed empty floor, a floor name on an empty and a full place, and a f
   const unnamed = await run([room("a", "A", "f1")], "u1");
   assert.match(unnamed, /^No rooms in \S/);
   assert.doesNotMatch(unnamed, /No rooms in  in/, "never a blank place name");
+  // With no name and no named parent, the location code names it (Codex review of 37845f9).
+  assert.match(await run([room("a", "A", "f1")], "u2"), /^No rooms in u2 in Zoom's room list\./);
   const both = await run([room("a", "A", "f1")], "1st Floor");
   assert.match(both, /^"1st Floor" matches more than one place \(/);
   assert.match(both, /location code f1/);

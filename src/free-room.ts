@@ -170,14 +170,15 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       // Only for a phrase that names a building or floor, and every word must be in the place's name; exact names and
       // location codes keep matching first, and several matches are asked about the same way.
       const words = placeTokens(opts.near);
-      if (!found.places.length && found.read && [...words].some((w) => /^(building|floor):/.test(w))) {
+      // Not when the exact name is a real place with no rooms: that place is meant (Codex review of 37845f9).
+      if (!found.places.length && !found.empty.length && found.read && [...words].some((w) => /^(building|floor):/.test(w))) {
         const byWords = await findPlace(client, (t) => { const have = placeTokens(t); return [...words].every((w) => have.has(w)); }, codes);
         if (byWords.places.length || (byWords.empty.length && !found.empty.length)) found = { ...byWords, problem: found.problem ?? byWords.problem };
         // A second read that failed or was partial is said, never an absence stated as fact (Sonnet review of 45c16bf).
         else if (!byWords.read || byWords.problem) found = { ...found, read: found.read && byWords.read, problem: found.problem ?? byWords.problem ?? "Zoom's location list could not be read again to match the building and floor words" };
       }
       placeRead = found.read;
-      emptyPlaces = found.empty.map((p) => p.label);
+      emptyPlaces = found.empty.map((p) => cleanName(p.label) || cleanName(p.id));
       if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
       // A name on several places asks which, even when some hold no room (Codex review of 6cbfa3c).
       const all = [...found.places, ...found.empty];
@@ -185,7 +186,8 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
         const labels = all.map((p) => cleanName(p.label)).sort();
         // One label for several places ("Building 1, 2nd Floor" on two campuses): suggest each one's location code,
         // never the same ambiguous label again (Codex review, 11/24).
-        if (new Set(labels.map(squash)).size < labels.length) {
+        // Codes too when a label is the name asked for, so the suggestion never repeats the same ambiguity (Codex review of 37845f9).
+        if (new Set(labels.map(squash)).size < labels.length || labels.some((l) => squash(l) === want)) {
           const opts_ = [...all].sort((a, b) => a.label.localeCompare(b.label) || a.within.localeCompare(b.within) || a.id.localeCompare(b.id));
           const each = opts_.map((p) => `${cleanName(p.label)}${p.within ? ` in ${cleanName(p.within)}` : ""} (location code ${cleanName(p.id)})`);
           return { ...base, summary: `"${cleanName(opts.near)}" matches more than one place (${each.join("; ")}). Say which one by its location code, like "${cleanName(opts_[0]!.id)}".`, couldNotCheck };
@@ -198,8 +200,11 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       // Only part of the list was read: the room may be on a page that was not, so absence is not stated as fact.
       const partial = roomListPartial;
       if (emptyPlaces.length) {
-        const name = emptyPlaces.length === 1 ? cleanName(emptyPlaces[0]!) : `"${cleanName(opts.near)}"`;
-        return { ...base, summary: `No rooms in ${name} in ${partial ? "the part of Zoom's room list that could be read" : "Zoom's room list"}, so no nearby free room can be named. Ask without a room to see free rooms anywhere.`, couldNotCheck };
+        const name = emptyPlaces.length === 1 && emptyPlaces[0] ? emptyPlaces[0] : `"${cleanName(opts.near)}"`;
+        // Rooms with no Zoom location could be there, so that is said, never a flat none (Codex review of 37845f9).
+        const unplaced = rooms.filter((r) => !str(r.location_id)).length;
+        const maybe = unplaced ? `, but ${unplaced === 1 ? "1 room has" : `${unplaced} rooms have`} no Zoom location, so ${unplaced === 1 ? "it" : "they"} could be there` : "";
+        return { ...base, summary: `No rooms in ${name} in ${partial ? "the part of Zoom's room list that could be read" : "Zoom's room list"}${maybe ? `${maybe}. No nearby free room can be named.` : ", so no nearby free room can be named."} Ask without a room to see free rooms anywhere.`, couldNotCheck };
       }
       return { ...base, summary: `No room${placeRead ? " or place" : ""} called "${cleanName(opts.near)}" is in ${partial ? "the part of Zoom's room list that could be read" : "Zoom's room list"}, so no nearby free room can be named. Use a name or id from list_zoom_rooms.`, couldNotCheck };
     }

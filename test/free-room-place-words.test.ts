@@ -77,3 +77,30 @@ test("near a real building with no rooms: No rooms in it, never No room or place
   assert.match(words.summary, /^No rooms in Building 2, 3rd Floor in Zoom's room list/);
   assert.match(unknown.summary, /^No room or place called "Building 9"/);
 });
+
+// Codex review of 37845f9 (1/1): an exact empty place is not overridden by word matching; a suggestion never repeats
+// the same ambiguous name; an unreadable name falls back to the code; unplaced rooms are said.
+test("empty places: exact name wins over words, codes when a name would repeat, a control-character name, unplaced rooms", async () => {
+  const tree = (extra: any[]) => async () => ({ locations: [
+    { id: "b1", name: "Building 1", type: "building", parent_location_id: "" },
+    { id: "f1", name: "1st Floor", type: "floor", parent_location_id: "b1" },
+    ...extra,
+  ] });
+  const mk = (extra: any[], rooms: any[] = [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }]): any => ({
+    listRooms: async () => ({ rooms }),
+    getRoom: async () => ({}),
+    getRoomDevices: async () => ({ devices: [] }),
+    listLocations: tree(extra),
+  });
+  const annex = mk([{ id: "b2", name: "Building 2", type: "building", parent_location_id: "" }, { id: "x2", name: "Building 2 Annex", type: "building", parent_location_id: "" }],
+    [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "x2" }]);
+  assert.match((await findFreeRoom(annex, { near: "Building 2" })).summary, /^No rooms in Building 2 in Zoom's room list/);
+  const lone = mk([{ id: "s1", name: "1st Floor", type: "floor", parent_location_id: "" }]);
+  const amb = (await findFreeRoom(lone, { near: "1st Floor" })).summary;
+  assert.match(amb, /^"1st Floor" matches more than one place \(.*location code s1.*\)\. Say which one by its location code/);
+  const ctl = mk([{ id: "g1", name: "\u0001", type: "floor", parent_location_id: "" }]);
+  assert.match((await findFreeRoom(ctl, { near: "g1" })).summary, /^No rooms in g1 in Zoom's room list/);
+  const loose = mk([{ id: "b2", name: "Building 2", type: "building", parent_location_id: "" }],
+    [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }, { id: "z", name: "Loose", status: "Available", health: "Healthy" }]);
+  assert.match((await findFreeRoom(loose, { near: "Building 2" })).summary, /^No rooms in Building 2 in Zoom's room list, but 1 room has no Zoom location, so it could be there\./);
+});
