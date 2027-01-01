@@ -505,7 +505,7 @@ export const registerPrompts = (server: McpServer, demo: boolean): void => {
       user(
         [
           "Make a firmware update plan for our Zoom Rooms from what diagnose_rooms finds.",
-          'First call diagnose_rooms. If it says "Could not read the room list", say no plan can be made and why, as it says it. Use its "Diagnosed: " line to say how many rooms were diagnosed.',
+          'First call diagnose_rooms. If it says "Could not read the room list", say no plan can be made and why, as it says it. Use its "Diagnosed: " line to say how many rooms were diagnosed, with the parts it gives in brackets: a room it says "could not be read" or "partly read" was not fully diagnosed, so never count it as diagnosed. If its answer has no "Diagnosed: " line or no "Shared causes, worst first:" list, or it returns an error, say what it says and that there is no firmware pattern to plan; never give a count or a plan it does not state.',
           // Sonnet review of bffeb6d: each group shape is handled on its own words, so a room's firmware is never said as
           // missing when the title gives it, and no Check line's "newer or older version" or "Move to" becomes a target.
           'Then read its "Shared causes, worst first:" list. Use only the numbered groups whose title matches one of these three shapes, and write one plan item per group, in its order, with Device (the model and type, or the type, as the title gives them), Rooms, Firmware now and First step:',

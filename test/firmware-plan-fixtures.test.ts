@@ -127,6 +127,19 @@ test("more problem rooms than one call diagnoses: not diagnosed in this call, an
   assert.match(await plan(), /any problem rooms it says were "not diagnosed in this call"/);
 });
 
+// Sonnet review of a2a8732/6847484: the Diagnosed count includes rooms that could not be read or were partly read, and
+// some answers have no Diagnosed line at all (every room healthy, no rooms): never a count from nothing.
+test("the Diagnosed count keeps its brackets; an answer with no Diagnosed line gives no count", async () => {
+  const t = await run({ r1: [dev("c1", "Rally Bar", "1.2", "Offline")], r2: [dev("c2", "Rally Bar", "1.2", "Offline")], r3: "fail" });
+  assert.match(t, /^Diagnosed: 3 rooms \(2 warning, 1 could not be read\)\.$/m);
+  saw(t, "couldNot");
+  const none = await run({});
+  assert.doesNotMatch(none, /Diagnosed: /);
+  const p = await plan();
+  assert.match(p, /Use its "Diagnosed: " line to say how many rooms were diagnosed, with the parts it gives in brackets: a room it says "could not be read" or "partly read" was not fully diagnosed, so never count it as diagnosed\./);
+  assert.match(p, /If its answer has no "Diagnosed: " line or no "Shared causes, worst first:" list, or it returns an error, say what it says and that there is no firmware pattern to plan; never give a count or a plan it does not state\./);
+});
+
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
 test("the plan quotes the phrases these tool runs produce", async (t) => {
   const text = await plan();
