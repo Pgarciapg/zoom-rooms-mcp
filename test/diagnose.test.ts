@@ -345,3 +345,19 @@ test("review: FAILURE reads bare statuses, every 'unavailable', and stops at pun
   for (const yes of ["Unavailable", "Not available", "Report unavailable; Rally unavailable", "Firmware update: camera unavailable", "Rally is unavailable"]) assert.ok(FAILURE.test(yes), yes);
   for (const no of ["Available", "Camera usage report unavailable", "Logitech Rally firmware not available for this model", "Update available"]) assert.ok(!FAILURE.test(no), no);
 });
+
+// Follow-up MEDIUM (src/diagnose.ts:231, 1/1): an issue that names another device of the same kind in the room, even
+// one that is online, is never joined to this failing device by kind; it stays its own finding.
+test("an issue naming the online Front Camera is not pinned on the offline Rear Camera", async () => {
+  const { diagnoseRoom } = await import("../src/diagnose.ts");
+  const c: any = {
+    listRooms: async () => ({ rooms: [{ id: "r", name: "R", status: "Available", health: "Warning", location_id: "L" }] }),
+    getRoom: async (id: string) => ({ id, status: "Available", health: "Warning", issues: [{ issue: "Front Camera disconnected", severity: "warning" }] }),
+    getRoomDevices: async () => ({ devices: [{ id: "d1", device_type: "Camera", name: "Front Camera", status: "Online" }, { id: "d2", device_type: "Camera", name: "Rear Camera", status: "Offline" }] }),
+  };
+  const d: any = await diagnoseRoom(c, "r");
+  const rear = d.findings.find((f: any) => f.subject === "Rear Camera (Camera): Offline");
+  assert.ok(rear);
+  assert.doesNotMatch(rear.detail, /Front Camera disconnected/);
+  assert.ok(d.findings.some((f: any) => /Front Camera disconnected/.test(f.subject + " " + f.detail) && f !== rear));
+});

@@ -134,6 +134,30 @@ test("near a place with rooms, a free room Zoom cannot place is said as maybe th
       { id: "f9", name: "9th Floor", type: "floor", parent_location_id: "b-missing" },
     ] }),
   };
+  // Codex review of 9d55d4e: a room in the campus itself (whose own parent is missing) is in it, never "could be";
+  // and a busy twin row keeps an unplaced room out, as the free list does.
+  client.listRooms = async () => ({ rooms: [
+    { id: "a", name: "A", status: "In Meeting", health: "Healthy", location_id: "e1" },
+    { id: "c", name: "Cut", status: "Available", health: "Healthy", location_id: "f9" },
+    { id: "d", name: "Direct", status: "Available", health: "Healthy", location_id: "east" },
+    { id: "t", name: "Twin", status: "Available", health: "Healthy" },
+    { id: "t", name: "Twin", status: "In Meeting", health: "Healthy" },
+  ] });
+  const prev = client.listLocations;
+  client.listLocations = async () => ({ locations: [
+    { id: "east", name: "East Campus", type: "campus", parent_location_id: "region-missing" },
+    { id: "e1", name: "1st Floor", type: "floor", parent_location_id: "east" },
+    { id: "f9", name: "9th Floor", type: "floor", parent_location_id: "b-missing" },
+  ] });
+  const r2 = await findFreeRoom(client, { near: "East Campus" });
+  const line2 = r2.couldNotCheck.find((c) => c.startsWith("Places: ")) ?? "";
+  assert.match(line2, /\(Cut\)\.$/, line2);
+  assert.doesNotMatch(line2, /Direct|Twin/);
+  client.listLocations = prev;
+  client.listRooms = async () => ({ rooms: [
+    { id: "a", name: "A", status: "In Meeting", health: "Healthy", location_id: "e1" },
+    { id: "c", name: "Cut", status: "Available", health: "Healthy", location_id: "f9" },
+  ] });
   const r = await findFreeRoom(client, { near: "East Campus" });
   assert.ok(r.couldNotCheck.some((c) => /^Places: 1 free room has no Zoom location or one Zoom's location list does not place, so it could be in East Campus \(Cut\)\.$/.test(c)), r.couldNotCheck.join(" | "));
 });

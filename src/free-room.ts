@@ -149,7 +149,10 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     const want = squash(opts.near);
     // Only spaces or control characters would match rooms with no name or id: never a search (Codex review, 11/25).
     if (!want.trim()) return { ...base, summary: "The room or place to search near is blank. Give a room's name or id, or a place like a floor, or ask without one to see free rooms anywhere.", couldNotCheck };
-    const byId = rooms.filter((r) => squash(idOf(r)) === want);
+    // An exact id (case and all) is one room even when another id differs only in case (1/1, follow-up MEDIUM).
+    const loose_ = rooms.filter((r) => squash(idOf(r)) === want);
+    const exactId = loose_.filter((r) => cleanName(idOf(r)) === cleanName(str(opts.near)).trim());
+    const byId = exactId.length && new Set(exactId.map(idOf)).size === 1 ? exactId : loose_;
     const byName = rooms.filter((r) => squash(str(r.name)) === want);
     // One room by its id and another by its name: never pick one silently, ask which (by id).
     const matches = byId.length && byName.some((r) => !byId.some((b) => idOf(b) === idOf(r))) ? [...byId, ...byName] : byId.length ? byId : byName;
@@ -203,7 +206,9 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
         place = { name: found.places[0]!.label, codes: new Set(found.places[0]!.codes) };
         // Free rooms Zoom cannot place could be in it: said, never left out silently (Codex review of af2d149).
         const seenIds = new Set<string>();
-        const loose = rooms.filter((r) => (!str(r.location_id) || unknownCodes.has(str(r.location_id))) && isFreeNow(r)).filter((r) => { const k = idOf(r); if (!k) return true; if (seenIds.has(k)) return false; seenIds.add(k); return true; });
+        // Not a room already in the place, and not one a busy twin row keeps out of the free list (Codex review of 9d55d4e).
+        const inPlace = place.codes;
+        const loose = rooms.filter((r) => (!str(r.location_id) || (unknownCodes.has(str(r.location_id)) && !inPlace.has(str(r.location_id)))) && isFreeNow(r) && !(idOf(r) && rooms.some((x) => x !== r && idOf(x) === idOf(r) && !isFreeNow(x)))).filter((r) => { const k = idOf(r); if (!k) return true; if (seenIds.has(k)) return false; seenIds.add(k); return true; });
         if (loose.length) {
           const shown = loose.slice(0, 5).map((r) => cleanName(str(r.name)) || "a room with no name").join(", ");
           couldNotCheck.push(`Places: ${loose.length === 1 ? "1 free room has" : `${loose.length} free rooms have`} no Zoom location or one Zoom's location list does not place, so ${loose.length === 1 ? "it" : "they"} could be in ${cleanName(place.name)} (${shown}${loose.length > 5 ? ", ..." : ""}).`);

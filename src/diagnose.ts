@@ -327,7 +327,8 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   const usedIssues = new Set<number>();
   const failing = devices.filter((d) => !d.ok);
   // An issue that names one failing device by name is kept for that device, not given to another of the same kind.
-  const failingNamedElsewhere = (issue: string, device: DeviceRow) => failing.some((d) => d !== device && namesDevice(issue, d));
+  // Any other device in the room counts, online ones too: "Front Camera disconnected" is never the Rear Camera's (1/1).
+  const failingNamedElsewhere = (issue: string, device: DeviceRow) => devices.some((d) => d !== device && namesDevice(issue, d) && !namesDevice(issue, device));
   for (const device of failing) {
     // Pass 1: an issue that names this device. Pass 2: an issue that says this kind of device stopped working.
     const free = (i: number) => !usedIssues.has(i);

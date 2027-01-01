@@ -355,7 +355,7 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
         const issuesRead = isObj(detail) && Array.isArray((detail as any).issues) && (detail as any).issues.every((i: unknown) => isObj(i));
         const issues = (Array.isArray((detail as any)?.issues) ? (detail as any).issues : [])
           // A resolved or closed issue is not open (1/1, as diagnose_room and get_rooms_needing_attention).
-          .filter((i: unknown) => isObj(i) && !/^(resolved|closed|cleared|fixed)$/i.test(str((i as any).status)))
+          .filter((i: unknown) => isObj(i) && !/^(resolved|closed|cleared|fixed)$/i.test(str((i as any).status).trim()))
           .map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: null }));
         // An empty or missing device list is no device read, never "no device fault" (Codex review of 3b644fa).
         // A list of only unusable rows is none read too (Codex reviews of 7bd9bb2 and 56bfc8b).

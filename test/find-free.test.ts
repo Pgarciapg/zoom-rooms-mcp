@@ -502,3 +502,18 @@ test("a long place name is never cut", async () => {
   const a = await findFreeRoom({ ...fake([room("h", "Huddle", "L4")], { h: 4 }), listLocations: async () => tree }, { attendees: 6 });
   assert.equal(a.largestTooSmall?.where, long);
 });
+
+// Follow-up MEDIUM (src/free-room.ts:65, 1/1): ids that differ only in case are two rooms; the exact id picks one,
+// so "say which one by its id" is never a dead end.
+test("near an exact id when another id differs only in case: the exact one is picked", async () => {
+  const c: any = {
+    listRooms: async () => ({ rooms: [{ id: "AbC", name: "X", status: "Available", health: "Healthy", location_id: "L" }, { id: "aBc", name: "Y", status: "Available", health: "Healthy", location_id: "L" }] }),
+    getRoom: async () => ({}),
+    getRoomDevices: async () => ({ devices: [] }),
+  };
+  const a = await findFreeRoom(c, { near: "AbC" });
+  assert.doesNotMatch(a.summary, /2 rooms match/);
+  assert.match(a.summary, /^X itself is free/);
+  const b = await findFreeRoom(c, { near: "abc" });
+  assert.match(b.summary, /^2 rooms match "abc"/, "no exact id: still asks");
+});

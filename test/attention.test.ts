@@ -157,6 +157,9 @@ test("a resolved issue is not an open issue: the room is not put on the attentio
   s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: "Resolved", severity: "warning" }] };
   const t = await s.call("get_rooms_needing_attention", {});
   assert.doesNotMatch(t, /Bldg 3 Huddle/);
+  // Codex review of 9d55d4e: spaces around the status word change nothing.
+  s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: " Resolved ", severity: "warning" }] };
+  assert.doesNotMatch(await s.call("get_rooms_needing_attention", {}), /Bldg 3 Huddle/);
   s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: "Open", severity: "warning" }] };
   assert.match(await s.call("get_rooms_needing_attention", {}), /\[Warning\] Bldg 3 Huddle .*\n   Issue: Camera disconnected\./);
 });
@@ -167,6 +170,6 @@ test("rooms_by_location's standing lines skip a resolved issue too", async () =>
   s.zoom.set("rm-029", "Available", "Warning");
   s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: "Resolved", severity: "warning" }, { issue: "Speaker disconnected", status: "Open", severity: "warning" }] };
   const t = await s.call("rooms_by_location", { place: "Building 3" });
-  assert.match(t, /Bldg 3 Huddle: needs attention/);
+  assert.match(t, /Bldg 3 Huddle: needs attention[^\n]*audio/, "the open speaker issue is kept");
   assert.doesNotMatch(t, /Bldg 3 Huddle: needs attention[^\n]*camera/);
 });
