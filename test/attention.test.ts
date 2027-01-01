@@ -168,8 +168,22 @@ test("rooms_by_location's standing lines skip a resolved issue too", async () =>
   const { setup } = await import("./fake-account.ts");
   const s = await setup();
   s.zoom.set("rm-029", "Available", "Warning");
-  s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: "Resolved", severity: "warning" }, { issue: "Speaker disconnected", status: "Open", severity: "warning" }] };
+  s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: " Resolved ", severity: "warning" }, { issue: "Speaker disconnected", status: "Open", severity: "warning" }] };
   const t = await s.call("rooms_by_location", { place: "Building 3" });
   assert.match(t, /Bldg 3 Huddle: needs attention[^\n]*audio/, "the open speaker issue is kept");
   assert.doesNotMatch(t, /Bldg 3 Huddle: needs attention[^\n]*camera/);
+});
+
+// Follow-up MEDIUM (src/attention.ts:151, 1/1): a room this same answer lists as needing attention (its controller is
+// offline, though the list gives it no health) is never offered as the room to move a meeting to.
+test("a meeting is never told to move to a room the same answer lists as needing attention", async () => {
+  const { setup } = await import("./fake-account.ts");
+  const s = await setup();
+  s.zoom.set("rm-001", "In Meeting", "Critical");
+  s.zoom.set("rm-017", "Available", "");
+  s.zoom.set("rm-016", "In Meeting", "Healthy");
+  s.zoom.extra["rm-017"] = { detail: { id: "rm-017", name: "Room 402", status: "Available", issues: [] }, devices: [{ id: "x", device_type: "Controller", name: "Zoom Rooms Controller", status: "Offline" }] };
+  const t = await s.call("get_rooms_needing_attention", {});
+  assert.match(t, /\[Warning\] Room 402 /);
+  assert.doesNotMatch(t, /move it to Room 402/);
 });

@@ -23,7 +23,7 @@ const PLACEHOLDER = /^(n\/?a|unknown|none|null|undefined|other|generic|notavaila
 // Text with no letter or digit ("-- / --") is a placeholder too (Codex review of df25e7e).
 export const NO_MODEL = { test: (m: string): boolean => !/[\p{L}\p{N}]/u.test(m) || PLACEHOLDER.test(m.replace(/\s+/g, "")) };
 /** A model or name that only says what kind of device it is ("Display", "Touch Panel") is not a model. */
-export const GENERIC_DEVICE = /^(device|display|screen|tv|camera|cam|speaker|speakers|mic|microphone|controller|touch ?panel|zoom rooms controller|zoom rooms)$/i;
+export const GENERIC_DEVICE = /^(device|display|screen|tv|camera|cam|speaker|speakers|audio|mic|microphone|controller|touch ?panel|zoom rooms controller|zoom rooms)$/i;
 const isGeneric = (m: string) => GENERIC_DEVICE.test(m.replace(/\s+/g, " ").trim());
 /** The model Zoom reports for a device (`device_model`, or `model` on older rows), or "" when it gives none. A
  *  placeholder or a generic word in one field never hides a real model in the other (Codex review of 1d5c655; Sonnet

@@ -161,3 +161,26 @@ test("near a place with rooms, a free room Zoom cannot place is said as maybe th
   const r = await findFreeRoom(client, { near: "East Campus" });
   assert.ok(r.couldNotCheck.some((c) => /^Places: 1 free room has no Zoom location or one Zoom's location list does not place, so it could be in East Campus \(Cut\)\.$/.test(c)), r.couldNotCheck.join(" | "));
 });
+
+// Codex review of 5b11a59: a room listed twice (once placed, once not) or an alias room_id twin that is busy is never
+// called "could be there".
+test("the unplaced free-room note skips a room with a placed twin row and a busy alias twin", async () => {
+  const client: any = {
+    listRooms: async () => ({ rooms: [
+      { id: "a", name: "A", status: "Available", health: "Healthy", location_id: "e1" },
+      { id: "a", name: "A", status: "Available", health: "Healthy" },
+      { id: "b", room_id: "alias", name: "B", status: "Available", health: "Healthy" },
+      { room_id: "alias", name: "B", status: "In Meeting", health: "Healthy", location_id: "e1" },
+      { id: "c", name: "C", status: "Available", health: "Healthy" },
+    ] }),
+    getRoom: async () => ({}),
+    getRoomDevices: async () => ({ devices: [] }),
+    listLocations: async () => ({ locations: [
+      { id: "east", name: "East Campus", type: "campus", parent_location_id: "" },
+      { id: "e1", name: "1st Floor", type: "floor", parent_location_id: "east" },
+    ] }),
+  };
+  const r = await findFreeRoom(client, { near: "East Campus" });
+  const line = r.couldNotCheck.find((c) => c.startsWith("Places: ")) ?? "";
+  assert.match(line, /^Places: 1 free room has .* \(C\)\.$/, line);
+});

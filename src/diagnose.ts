@@ -328,14 +328,16 @@ export const diagnoseRoom = async (client: ZoomRoomsClient, roomId: string, now 
   const failing = devices.filter((d) => !d.ok);
   // An issue that names one failing device by name is kept for that device, not given to another of the same kind.
   // Any other device in the room counts, online ones too: "Front Camera disconnected" is never the Rear Camera's (1/1).
-  const failingNamedElsewhere = (issue: string, device: DeviceRow) => devices.some((d) => d !== device && (!d.ok || !GENERIC_DEVICE.test(d.name.trim())) && namesDevice(issue, d) && !namesDevice(issue, device));
+  // A longer name that holds this one wins: "Front Camera disconnected" names the Front Camera, not a device named "Camera".
+  const shadowed = (issue: string, device: DeviceRow) => devices.some((d) => d !== device && d.name.length > device.name.length && namesDevice(d.name, device) && namesDevice(issue, d));
+  const failingNamedElsewhere = (issue: string, device: DeviceRow) => devices.some((d) => d !== device && (!d.ok || !GENERIC_DEVICE.test(d.name.trim())) && namesDevice(issue, d) && (!namesDevice(issue, device) || shadowed(issue, device)));
   for (const device of failing) {
     // Pass 1: an issue that names this device. Pass 2: an issue that says this kind of device stopped working.
     const free = (i: number) => !usedIssues.has(i);
     // Only an issue that says the device stopped working explains the outage: "Logitech Rally firmware update available"
     // names the device but stays its own finding (Codex review, 11/25).
     // Any other alert naming it joins ("Rally not working", "no video from Rally"; Sonnet review, 11/26).
-    let matchIdx = issues.findIndex((issue, i) => free(i) && namesDevice(issue.issue, device) && (FAILURE.test(issue.issue) || !NOTICE.test(issue.issue)));
+    let matchIdx = issues.findIndex((issue, i) => free(i) && namesDevice(issue.issue, device) && !shadowed(issue.issue, device) && (FAILURE.test(issue.issue) || !NOTICE.test(issue.issue)));
     if (matchIdx < 0) matchIdx = issues.findIndex((issue, i) => free(i) && namesKind(issue.issue, device) && !failingNamedElsewhere(issue.issue, device));
     const match = matchIdx >= 0 ? issues[matchIdx]! : null;
     if (match) usedIssues.add(matchIdx);

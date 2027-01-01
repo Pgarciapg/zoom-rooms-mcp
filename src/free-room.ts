@@ -208,7 +208,11 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
         const seenIds = new Set<string>();
         // Not a room already in the place, and not one a busy twin row keeps out of the free list (Codex review of 9d55d4e).
         const inPlace = place.codes;
-        const loose = rooms.filter((r) => (!str(r.location_id) || (unknownCodes.has(str(r.location_id)) && !inPlace.has(str(r.location_id)))) && isFreeNow(r) && !(idOf(r) && rooms.some((x) => x !== r && idOf(x) === idOf(r) && !isFreeNow(x)))).filter((r) => { const k = idOf(r); if (!k) return true; if (seenIds.has(k)) return false; seenIds.add(k); return true; });
+        // A twin shares its id or room_id (either field): a busy twin keeps it out of the free list, and a twin placed in
+        // this place is already counted there (Codex review of 5b11a59).
+        const keys = (r: Record<string, unknown>) => [str(r.id), str(r.room_id)].filter(Boolean);
+        const twinRules = (r: Record<string, unknown>) => rooms.some((x) => x !== r && isObj(x) && keys(x).some((k) => keys(r).includes(k)) && (!isFreeNow(x) || inPlace.has(str(x.location_id))));
+        const loose = rooms.filter((r) => (!str(r.location_id) || (unknownCodes.has(str(r.location_id)) && !inPlace.has(str(r.location_id)))) && isFreeNow(r) && !twinRules(r)).filter((r) => { const k = idOf(r); if (!k) return true; if (seenIds.has(k)) return false; seenIds.add(k); return true; });
         if (loose.length) {
           const shown = loose.slice(0, 5).map((r) => cleanName(str(r.name)) || "a room with no name").join(", ");
           couldNotCheck.push(`Places: ${loose.length === 1 ? "1 free room has" : `${loose.length} free rooms have`} no Zoom location or one Zoom's location list does not place, so ${loose.length === 1 ? "it" : "they"} could be in ${cleanName(place.name)} (${shown}${loose.length > 5 ? ", ..." : ""}).`);

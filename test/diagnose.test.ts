@@ -376,3 +376,20 @@ test("a kind-only issue still joins the failing camera when an online device is 
   assert.match(rally.detail, /Open issue: Camera disconnected\./);
   assert.equal(d.findings.length, 1);
 });
+
+// Codex review of 5b11a59: "Front Camera disconnected" names the online Front Camera, not an offline device named just
+// "Camera"; and "Audio" is a kind word, so "Audio disconnected" joins the failing speaker.
+test("a longer device name the issue names wins over a failing device named only Camera; Audio is a kind word", async () => {
+  const { diagnoseRoom } = await import("../src/diagnose.ts");
+  const mk = (issue: string, devices: any[]): any => ({
+    listRooms: async () => ({ rooms: [{ id: "r", name: "R", status: "Available", health: "Warning", location_id: "L" }] }),
+    getRoom: async (id: string) => ({ id, status: "Available", health: "Warning", issues: [{ issue, severity: "warning" }] }),
+    getRoomDevices: async () => ({ devices }),
+  });
+  const a: any = await diagnoseRoom(mk("Front Camera disconnected", [{ id: "d1", device_type: "Camera", name: "Front Camera", status: "Online" }, { id: "d2", device_type: "Camera", name: "Camera", status: "Offline" }]), "r");
+  const cam = a.findings.find((f: any) => f.subject === "Camera (Camera): Offline");
+  assert.doesNotMatch(cam.detail, /Front Camera disconnected/);
+  const b: any = await diagnoseRoom(mk("Audio disconnected", [{ id: "d1", device_type: "Speaker", name: "Audio", status: "Online" }, { id: "d2", device_type: "Speaker", name: "Jabra Speak", status: "Offline" }]), "r");
+  const spk = b.findings.find((f: any) => f.subject === "Jabra Speak (Speaker): Offline");
+  assert.match(spk.detail, /Open issue: Audio disconnected\./);
+});
