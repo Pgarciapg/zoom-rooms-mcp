@@ -40,3 +40,22 @@ test("a second location read that fails is said, never 'no such place' (Sonnet r
   assert.ok(a.couldNotCheck.some((c) => /^Places: Zoom's location list could not be read/.test(c)), a.couldNotCheck.join(" | "));
   assert.doesNotMatch(a.summary, /No room or place called/);
 });
+
+// Sonnet review of d2d4d95 (1/1): a real place with no rooms read as "No room or place called", as if Zoom had no such
+// place; rooms_by_location now says "No rooms in" it, and find_free_room says the same. An unknown name is unchanged.
+test("near a real building with no rooms: No rooms in it, never No room or place called", async () => {
+  const client: any = {
+    listRooms: async () => ({ rooms: [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }] }),
+    getRoom: async () => ({}),
+    getRoomDevices: async () => ({ devices: [] }),
+    listLocations: async () => ({ locations: [
+      { id: "b1", name: "Building 1", type: "building", parent_location_id: "" },
+      { id: "f1", name: "1st Floor", type: "floor", parent_location_id: "b1" },
+      { id: "b2", name: "Building 2", type: "building", parent_location_id: "" },
+    ] }),
+  };
+  const empty = await findFreeRoom(client, { near: "Building 2" });
+  assert.match(empty.summary, /^No rooms in Building 2 in Zoom's room list, so no nearby free room can be named\. Ask without a room to see free rooms anywhere\.$/);
+  const unknown = await findFreeRoom(client, { near: "Building 9" });
+  assert.match(unknown.summary, /^No room or place called "Building 9"/);
+});

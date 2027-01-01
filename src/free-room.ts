@@ -158,6 +158,8 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     // No room by that name or id: a place (a floor, a building, a campus) by its Zoom location name, with everything
     // under it. Several places by that name: ask which. A location list that could not be fully read is said.
     let placeRead = false;
+    // Places by that name Zoom knows but with no room (1/1): said as no rooms there, never as no such place.
+    let emptyPlaces: string[] = [];
     // Whether the room list itself was only partly read (a places problem is said separately).
     const roomListPartial = couldNotCheck.length > 0;
     if (!distinct.length && client.listLocations) {
@@ -175,6 +177,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
         else if (!byWords.read || byWords.problem) found = { ...found, read: found.read && byWords.read, problem: found.problem ?? byWords.problem ?? "Zoom's location list could not be read again to match the building and floor words" };
       }
       placeRead = found.read;
+      emptyPlaces = found.empty ?? [];
       if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
       if (found.places.length > 1) {
         const labels = found.places.map((p) => cleanName(p.label)).sort();
@@ -192,6 +195,10 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     if (!distinct.length && !place) {
       // Only part of the list was read: the room may be on a page that was not, so absence is not stated as fact.
       const partial = roomListPartial;
+      if (emptyPlaces.length) {
+        const name = emptyPlaces.length === 1 ? cleanName(emptyPlaces[0]!) : `"${cleanName(opts.near)}"`;
+        return { ...base, summary: `No rooms in ${name} in ${partial ? "the part of Zoom's room list that could be read" : "Zoom's room list"}, so no nearby free room can be named. Ask without a room to see free rooms anywhere.`, couldNotCheck };
+      }
       return { ...base, summary: `No room${placeRead ? " or place" : ""} called "${cleanName(opts.near)}" is in ${partial ? "the part of Zoom's room list that could be read" : "Zoom's room list"}, so no nearby free room can be named. Use a name or id from list_zoom_rooms.`, couldNotCheck };
     }
     // Nothing tells them apart (no Zoom id on any of them): say so, never pick one.
