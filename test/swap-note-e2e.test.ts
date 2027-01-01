@@ -122,13 +122,14 @@ test("four fitting rooms, the first three fail fresh: stop at 3 and say 1 was no
   assert.equal(w.form, "could not check");
 });
 
-test("a partly read room list with every fitting room busy: could not check, never a none form", async () => {
+test("a partly read room list with no fitting room left: could not check, never a none form", async () => {
   const s = await setup();
   (s.zoom.rooms as any).next_page_token = "more";
   s.zoom.set("rm-016", "In Meeting", "Healthy");
   s.zoom.set("rm-017", "In Meeting", "Healthy");
   const w = await walk(s, "rm-001", 6);
-  assert.match(w.free, /Not everything could be read|Could not check:/);
+  assert.match(w.free, /Not everything could be read/);
+  assert.match(w.free, /^Could not check:$/m);
   assert.equal(w.form, "could not check");
 });
 
