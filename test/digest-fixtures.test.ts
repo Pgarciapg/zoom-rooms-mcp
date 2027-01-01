@@ -371,6 +371,9 @@ test("a down unnamed camera with Zoom id dev-001, now a named camera with id dev
   const place = await s.call("what_changed", { save: false, place: P });
   assert.doesNotMatch(place, /Rally Camera \(Camera\): back online/);
   assert.doesNotMatch(place, /^- Conference 4B: \[better\] Recovered: /m);
+  // The old camera is said gone, not silently dropped (Codex review of af2d149).
+  assert.match(place, /^- Conference 4B: \[changed\] Unnamed device \(Camera\): no longer in the room's device list \(was Disconnected\); not counted as back online\.$/m);
+  assert.match(place, /not confirmed fixed: a device that was down is not listed this time/);
 });
 
 test("a down camera saved before 11/25 as an unnamed device, with two new cameras now: not matched, never Recovered (Sonnet review of 835c16c)", async () => {

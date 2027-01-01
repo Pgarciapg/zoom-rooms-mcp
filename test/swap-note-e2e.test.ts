@@ -156,13 +156,15 @@ test("the rules the walker follows are the prompt's own words", async () => {
 });
 
 // Codex review of 37845f9: the fresh read's seats count, not the list's (a room now read as seating 8 still fits 6).
-test("a fitting room whose fresh seats differ from the list still passes when it fits", async () => {
+test("fresh seats decide: a room listed as seating 8 and read fresh as 6 is rejected for 8; read fresh as 10 it passes", async () => {
   const s = await setup();
-  s.zoom.addRoom("rm-090", "Room 404", 6);
-  s.zoom.roomPatch["rm-016"] = { status: "In Meeting" };
-  // Codex review of d9f6603: listed as seating 6, read fresh as seating 8, between the two calls.
-  const w = await walk(s, "rm-001", 6, () => { s.zoom.extra["rm-090"]!.detail.basic.capacity = 8; });
-  assert.match(w.free, /^- Room 404 \(Zoom room rm-090\): seats 6$/m);
-  assert.deepEqual(w.tried, ["Room 401", "Room 404"]);
+  s.zoom.addRoom("rm-090", "Room 404", 8);
+  // Codex reviews of d9f6603 and af2d149: listed as seating 8, read fresh as 6, between the two calls.
+  let w = await walk(s, "rm-001", 8, () => { s.zoom.extra["rm-090"]!.detail.basic.capacity = 6; });
+  assert.match(w.free, /^- Room 404 \(Zoom room rm-090\): seats 8$/m);
+  assert.deepEqual(w.tried, ["Room 404", "Room 402"]);
+  assert.equal(w.picked, "Room 402");
+  s.zoom.extra["rm-090"]!.detail.basic.capacity = 8;
+  w = await walk(s, "rm-001", 8, () => { s.zoom.extra["rm-090"]!.detail.basic.capacity = 10; });
   assert.equal(w.picked, "Room 404");
 });

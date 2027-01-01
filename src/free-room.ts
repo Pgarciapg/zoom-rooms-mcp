@@ -199,7 +199,16 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
         }
         return { ...base, summary: `"${cleanName(opts.near)}" matches more than one place (${labels.join("; ")}). Say which one, like "${labels[0]}".`, couldNotCheck };
       }
-      if (found.places.length === 1) place = { name: found.places[0]!.label, codes: new Set(found.places[0]!.codes) };
+      if (found.places.length === 1) {
+        place = { name: found.places[0]!.label, codes: new Set(found.places[0]!.codes) };
+        // Free rooms Zoom cannot place could be in it: said, never left out silently (Codex review of af2d149).
+        const seenIds = new Set<string>();
+        const loose = rooms.filter((r) => (!str(r.location_id) || unknownCodes.has(str(r.location_id))) && isFreeNow(r)).filter((r) => { const k = idOf(r); if (!k) return true; if (seenIds.has(k)) return false; seenIds.add(k); return true; });
+        if (loose.length) {
+          const shown = loose.slice(0, 5).map((r) => cleanName(str(r.name)) || "a room with no name").join(", ");
+          couldNotCheck.push(`Places: ${loose.length === 1 ? "1 free room has" : `${loose.length} free rooms have`} no Zoom location or one Zoom's location list does not place, so ${loose.length === 1 ? "it" : "they"} could be in ${cleanName(place.name)} (${shown}${loose.length > 5 ? ", ..." : ""}).`);
+        }
+      }
     }
     if (!distinct.length && !place) {
       // Only part of the list was read: the room may be on a page that was not, so absence is not stated as fact.
