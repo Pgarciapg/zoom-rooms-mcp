@@ -25,16 +25,22 @@ export class FakeAccount extends DemoZoomRoomsClient {
   deviceStatus: Record<string, string> = {};
   // A room's own profile changed since the room list was read (1/1, swap note end to end: a free room now busy).
   roomPatch: Record<string, Record<string, unknown>> = {};
+  /** Rooms past the demo data (1/1, swap note rare answers): added to the room list with seats and one online controller. */
+  addRoom(id: string, name: string, seats: number, location_id = "bldg-1-floor-4") {
+    (this.rooms.rooms as any[]).push({ id, name, status: "Available", health: "Healthy", location_id });
+    this.extra[id] = { detail: { id, name, status: "Available", health: "Healthy", issues: [], basic: { name, capacity: seats } }, devices: [{ id: `${id}-ctrl`, device_type: "Controller", name: "Zoom Rooms Controller", status: "Online", firmware: "5.17.0" }] };
+  }
+  extra: Record<string, { detail: any; devices: any[] }> = {};
   override async getRoom(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
-    const d: any = { ...(await super.getRoom(id)), ...(this.roomPatch[id] ?? {}) };
+    const d: any = { ...(this.extra[id] ? this.extra[id].detail : await super.getRoom(id)), ...(this.roomPatch[id] ?? {}) };
     if (this.noIssues) { const { issues, ...rest } = d; return rest; }
     if (this.dropDown || this.renamedCam) return { ...d, issues: [] };
     return d;
   }
   override async getRoomDevices(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
-    const d: any = await super.getRoomDevices(id);
+    const d: any = this.extra[id] ? { devices: this.extra[id].devices } : await super.getRoomDevices(id);
     // A copy: the demo client hands back the shared demo object itself (Sonnet review of e13f46c).
     if (Object.keys(this.deviceStatus).length) return { ...d, devices: d.devices.map((x: any) => (x.id in this.deviceStatus ? { ...x, status: this.deviceStatus[x.id] } : x)) };
     if (this.dropDown) return { ...d, devices: d.devices.filter((x: any) => /^(online|connected)$/i.test(x.status)) };
