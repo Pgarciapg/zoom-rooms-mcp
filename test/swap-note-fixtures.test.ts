@@ -159,6 +159,41 @@ test("a refused name: the note stops and says why; Found is read from its own li
   assert.match(s1, /If a line of its answer starts "Found ", use that room's id/);
 });
 
+// Codex review of a98122f (1/1): the "No other room" form keeps "other"; the seat-floor none form keeps the health
+// point; a search term that echoes the tool's words is not the tool's words; and the Warning case is never none seats.
+test("the problem room free and every other room busy: the note keeps 'other'", async () => {
+  const s = await setup();
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.set("rm-016", "In Meeting", "Healthy");
+  s.zoom.set("rm-017", "In Meeting", "Healthy");
+  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 6 });
+  assert.match(free, /No other room is free and healthy in the same Zoom location as Conference 4B right now/);
+  const s4 = step(await note(), "4");
+  assert.match(s4, /With the "No other room" form, write that no other room nearby is free and healthy in Zoom right now/);
+});
+
+test("a free room that seats 8 but reads Warning, and a smaller healthy one: the seat-floor none form keeps health", async () => {
+  const s = await setup();
+  s.zoom.set("rm-016", "Available", "Healthy");
+  s.zoom.set("rm-017", "Available", "Warning");
+  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 8 });
+  assert.match(free, /^No free room in the same Zoom location as Conference 4B that was read seats at least 8 people\. 1 smaller free room was left out\./);
+  const s4 = step(await note("Conference 4B", "8"), "4");
+  assert.match(s4, /With the "No free room" form, write that no room nearby that is free and healthy in Zoom right now seats 8/);
+  assert.match(s4, /a room that seats 8 may be free with a problem/);
+  // Never the bare claim that no free room seats 8, for either clean form.
+  assert.doesNotMatch(s4, /write that no free room nearby seats 8/);
+});
+
+test("a search term that echoes 'was not read in full' on a complete list: the words are read outside the quoted name", async () => {
+  const s = await setup();
+  const none = await s.call("find_room", { name: "The list was not read in full" });
+  assert.match(none, /^No room matches "The list was not read in full" among \d+ rooms\./);
+  assert.ok(!/Zoom's room list was not read in full/.test(none), "the list was complete");
+  const s1 = step(await note(), "1");
+  assert.match(s1, /Look for these words only outside the room name it quotes back, so a name that holds them is not read as the tool's words\./);
+});
+
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
 test("the note quotes the phrases these tool runs produce", async (t) => {
   const text = await note();

@@ -98,7 +98,10 @@ test("room_swap_note: fits only on read seats, a fresh all-clear read, nothing b
   assert.match(text, /seats <n>, fits a meeting of 8/);
   assert.match(text, /try the next fitting room, at most 3 in all/);
   // None only on a clean answer.
-  assert.match(text, /write that no free room nearby seats 8 only if/);
+  assert.match(text, /If no room passes, see whether find_free_room's answer is clean:/);
+  // Codex review of a98122f: the seat-floor none form keeps the health point, never a bare "no free room seats 8".
+  assert.match(text, /write that no room nearby that is free and healthy in Zoom right now seats 8/);
+  assert.doesNotMatch(text, /write that no free room nearby seats 8/);
   // Sonnet review of e7d4181: the tool's own none-fits and none-free words; the all-clear line with its period.
   assert.match(text, /"that was read seats at least 8 " \(then "people" or "person"\)/);
   assert.match(text, /"No room is free and healthy in the same Zoom location" or "No other room is free and healthy in the same Zoom location", without "Not everything could be read" and without " with a Zoom id"/);
