@@ -315,7 +315,8 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
   detailed.sort((a, b) => (a.level === b.level ? Number(b.status.toLowerCase() === "offline") - Number(a.status.toLowerCase() === "offline") || (b.streak ?? 0) - (a.streak ?? 0) || firstSince(a).localeCompare(firstSince(b)) : a.level === "critical" ? -1 : 1));
   // Several meetings in the same place: each gets a different free room, worst room first (same order as the list).
   // A room this answer lists as needing attention is never a room to move to (1/1, follow-up MEDIUM).
-  const listed = new Set(detailed.map((room) => room.id).filter(Boolean));
+  // Every room needing attention counts, those past the detail limit too (Sonnet review of 5b21d04).
+  const listed = new Set([...detailed.map((room) => room.id), ...problems.flatMap((p) => [str(p.r.id), str(p.r.room_id)])].filter(Boolean));
   for (const room of detailed) room.moveTo = room.moveTo.filter((c) => !listed.has(c.id));
   allocateMoveTo(detailed.map((room) => ({ name: room.name, candidates: room.moveTo }))).forEach((m, i) => Object.assign(detailed[i]!, m));
   // The seats of each meeting's first suggestion (one profile read each; picks never repeat across meetings).

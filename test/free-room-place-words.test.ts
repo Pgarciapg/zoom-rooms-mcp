@@ -172,6 +172,7 @@ test("the unplaced free-room note skips a room with a placed twin row and a busy
       { id: "b", room_id: "alias", name: "B", status: "Available", health: "Healthy" },
       { room_id: "alias", name: "B", status: "In Meeting", health: "Healthy", location_id: "e1" },
       { id: "c", name: "C", status: "Available", health: "Healthy" },
+      { id: "c2", room_id: "c", name: "C", status: "Available", health: "Healthy" },
     ] }),
     getRoom: async () => ({}),
     getRoomDevices: async () => ({ devices: [] }),

@@ -212,7 +212,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
         // this place is already counted there (Codex review of 5b11a59).
         const keys = (r: Record<string, unknown>) => [str(r.id), str(r.room_id)].filter(Boolean);
         const twinRules = (r: Record<string, unknown>) => rooms.some((x) => x !== r && isObj(x) && keys(x).some((k) => keys(r).includes(k)) && (!isFreeNow(x) || inPlace.has(str(x.location_id))));
-        const loose = rooms.filter((r) => (!str(r.location_id) || (unknownCodes.has(str(r.location_id)) && !inPlace.has(str(r.location_id)))) && isFreeNow(r) && !twinRules(r)).filter((r) => { const k = idOf(r); if (!k) return true; if (seenIds.has(k)) return false; seenIds.add(k); return true; });
+        const loose = rooms.filter((r) => (!str(r.location_id) || (unknownCodes.has(str(r.location_id)) && !inPlace.has(str(r.location_id)))) && isFreeNow(r) && !twinRules(r)).filter((r) => { const ks = keys(r); if (!ks.length) return true; if (ks.some((k) => seenIds.has(k))) return false; ks.forEach((k) => seenIds.add(k)); return true; });
         if (loose.length) {
           const shown = loose.slice(0, 5).map((r) => cleanName(str(r.name)) || "a room with no name").join(", ");
           couldNotCheck.push(`Places: ${loose.length === 1 ? "1 free room has" : `${loose.length} free rooms have`} no Zoom location or one Zoom's location list does not place, so ${loose.length === 1 ? "it" : "they"} could be in ${cleanName(place.name)} (${shown}${loose.length > 5 ? ", ..." : ""}).`);
