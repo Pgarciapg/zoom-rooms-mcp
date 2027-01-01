@@ -361,3 +361,18 @@ test("an issue naming the online Front Camera is not pinned on the offline Rear 
   assert.doesNotMatch(rear.detail, /Front Camera disconnected/);
   assert.ok(d.findings.some((f: any) => /Front Camera disconnected/.test(f.subject + " " + f.detail) && f !== rear));
 });
+
+// Sonnet review of e6263e5: an online device named only for its kind ("Camera") does not keep a kind-only issue from
+// joining the failing camera.
+test("a kind-only issue still joins the failing camera when an online device is named just Camera", async () => {
+  const { diagnoseRoom } = await import("../src/diagnose.ts");
+  const c: any = {
+    listRooms: async () => ({ rooms: [{ id: "r", name: "R", status: "Available", health: "Warning", location_id: "L" }] }),
+    getRoom: async (id: string) => ({ id, status: "Available", health: "Warning", issues: [{ issue: "Camera disconnected", severity: "warning" }] }),
+    getRoomDevices: async () => ({ devices: [{ id: "d1", device_type: "Camera", name: "Camera", status: "Online" }, { id: "d2", device_type: "Camera", name: "Logitech Rally", status: "Offline" }] }),
+  };
+  const d: any = await diagnoseRoom(c, "r");
+  const rally = d.findings.find((f: any) => f.subject === "Logitech Rally (Camera): Offline");
+  assert.match(rally.detail, /Open issue: Camera disconnected\./);
+  assert.equal(d.findings.length, 1);
+});
