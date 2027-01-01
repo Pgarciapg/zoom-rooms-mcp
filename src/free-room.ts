@@ -172,19 +172,21 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       const words = placeTokens(opts.near);
       if (!found.places.length && found.read && [...words].some((w) => /^(building|floor):/.test(w))) {
         const byWords = await findPlace(client, (t) => { const have = placeTokens(t); return [...words].every((w) => have.has(w)); }, codes);
-        if (byWords.places.length) found = { ...byWords, problem: found.problem ?? byWords.problem };
+        if (byWords.places.length || (byWords.empty.length && !found.empty.length)) found = { ...byWords, problem: found.problem ?? byWords.problem };
         // A second read that failed or was partial is said, never an absence stated as fact (Sonnet review of 45c16bf).
         else if (!byWords.read || byWords.problem) found = { ...found, read: found.read && byWords.read, problem: found.problem ?? byWords.problem ?? "Zoom's location list could not be read again to match the building and floor words" };
       }
       placeRead = found.read;
-      emptyPlaces = found.empty ?? [];
+      emptyPlaces = found.empty.map((p) => p.label);
       if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
-      if (found.places.length > 1) {
-        const labels = found.places.map((p) => cleanName(p.label)).sort();
+      // A name on several places asks which, even when some hold no room (Codex review of 6cbfa3c).
+      const all = [...found.places, ...found.empty];
+      if (all.length > 1) {
+        const labels = all.map((p) => cleanName(p.label)).sort();
         // One label for several places ("Building 1, 2nd Floor" on two campuses): suggest each one's location code,
         // never the same ambiguous label again (Codex review, 11/24).
         if (new Set(labels.map(squash)).size < labels.length) {
-          const opts_ = [...found.places].sort((a, b) => a.label.localeCompare(b.label) || a.within.localeCompare(b.within) || a.id.localeCompare(b.id));
+          const opts_ = [...all].sort((a, b) => a.label.localeCompare(b.label) || a.within.localeCompare(b.within) || a.id.localeCompare(b.id));
           const each = opts_.map((p) => `${cleanName(p.label)}${p.within ? ` in ${cleanName(p.within)}` : ""} (location code ${cleanName(p.id)})`);
           return { ...base, summary: `"${cleanName(opts.near)}" matches more than one place (${each.join("; ")}). Say which one by its location code, like "${cleanName(opts_[0]!.id)}".`, couldNotCheck };
         }

@@ -147,7 +147,7 @@ test("the Diagnosed count keeps its brackets; an answer with no Diagnosed line g
 test("one failing and one working unit in two rooms make a shape C group, which the one-room rule does not drop", async () => {
   const t = await run({ ra: [dev("c1", "Rally Bar", "1.2", "Offline")], rb: [dev("c2", "Rally Bar", "1.3", "Online")] });
   assert.match(t, /^1\. \[warning\] Rally Bar \(Camera\): the 1 failing unit runs firmware 1\.2; the 1 working unit runs 1\.3$/m);
-  assert.match(await plan(), /a single failing device in one room that no group names is not part of this plan/);
+  assert.match(await plan(), /a failing device that no firmware or model group above names \(shapes A, B, C or "Same model failing, firmware not shared"\) is not part of this plan, even if another shared cause names it/);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.

@@ -157,13 +157,15 @@ export const locationSummary = async (client: ZoomRoomsClient, opts: { place?: s
     // An empty location list read fine is "no such place", not a failed read (Codex review of 90cbc50); rooms that
     // could be anywhere are still checked below (Codex review of c3b83da).
     if (!found.read && found.problem) return answer(`Zoom's location list could not be read, so "${tidy(opts.place)}" can't be found. Ask without a place for every place.`);
-    if (found.places.length > 1) {
-      const each = [...found.places].sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id)).map((p) => `${tidy(p.label)}${p.within ? ` in ${tidy(p.within)}` : ""} (location code ${tidy(p.id)})`);
+    // A name on several places asks which, even when some hold no room, so the wrong building is never picked (Codex
+    // review of 6cbfa3c).
+    if (found.places.length + found.empty.length > 1) {
+      const each = [...found.places, ...found.empty].sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id)).map((p) => `${tidy(p.label)}${p.within ? ` in ${tidy(p.within)}` : ""} (location code ${tidy(p.id)})`);
       return answer(`"${tidy(opts.place)}" matches more than one place (${each.join("; ")}). Say which one by its location code.`);
     }
     scope = found.places.length
       ? { name: tidy(found.places[0]!.label), codes: new Set(found.places[0]!.codes), found: true }
-      : { name: found.empty.length === 1 ? tidy(found.empty[0]!) : `"${tidy(opts.place)}"`, codes: new Set(), found: found.empty.length > 0 };
+      : { name: found.empty.length === 1 ? tidy(found.empty[0]!.label) || tidy(found.empty[0]!.id) : `"${tidy(opts.place)}"`, codes: new Set(), found: found.empty.length > 0 };
   }
 
   // One room per Zoom id (its worse row); a room with no id is its own room.

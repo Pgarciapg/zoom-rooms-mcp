@@ -56,6 +56,24 @@ test("near a real building with no rooms: No rooms in it, never No room or place
   };
   const empty = await findFreeRoom(client, { near: "Building 2" });
   assert.match(empty.summary, /^No rooms in Building 2 in Zoom's room list, so no nearby free room can be named\. Ask without a room to see free rooms anywhere\.$/);
+  // Codex review of 6cbfa3c: a floor name on an empty and a full building asks which, never picks the full one.
+  client.listLocations = async () => ({ locations: [
+    { id: "b1", name: "Building 1", type: "building", parent_location_id: "" },
+    { id: "f1", name: "1st Floor", type: "floor", parent_location_id: "b1" },
+    { id: "b2", name: "Building 2", type: "building", parent_location_id: "" },
+    { id: "g1", name: "1st Floor", type: "floor", parent_location_id: "b2" },
+  ] });
+  const both = await findFreeRoom(client, { near: "1st Floor" });
+  assert.match(both.summary, /^"1st Floor" matches more than one place \(/);
   const unknown = await findFreeRoom(client, { near: "Building 9" });
+  // Sonnet review of b3f10ca: building and floor words find an empty place too.
+  client.listLocations = async () => ({ locations: [
+    { id: "b1", name: "Building 1", type: "building", parent_location_id: "" },
+    { id: "f1", name: "1st Floor", type: "floor", parent_location_id: "b1" },
+    { id: "b2", name: "Building 2", type: "building", parent_location_id: "" },
+    { id: "g3", name: "3rd Floor", type: "floor", parent_location_id: "b2" },
+  ] });
+  const words = await findFreeRoom(client, { near: "3rd Floor Building 2" });
+  assert.match(words.summary, /^No rooms in Building 2, 3rd Floor in Zoom's room list/);
   assert.match(unknown.summary, /^No room or place called "Building 9"/);
 });

@@ -166,7 +166,7 @@ export const findPlace = async (
   client: ZoomRoomsClient,
   want: (text: string) => boolean,
   roomCodes: string[],
-): Promise<{ places: { label: string; codes: string[]; id: string; within: string }[]; read: boolean; problem: string | null; empty: string[] }> => {
+): Promise<{ places: { label: string; codes: string[]; id: string; within: string }[]; read: boolean; problem: string | null; empty: { label: string; codes: string[]; id: string; within: string }[] }> => {
   const { tree, problem } = await readTree(client);
   if (!tree.size) return { places: [], read: false, problem, empty: [] };
   const ancestors = (id: string): string[] => {
@@ -193,6 +193,7 @@ export const findPlace = async (
       within: ancestors(id).slice(1).map((a) => tree.get(a)!.name).filter(Boolean).filter((n) => !(placeName(tree, id).name ?? "").split(", ").includes(n)).join(", "),
     }));
   // Places by that name that Zoom knows but that hold no room (1/1): said as no rooms there, never as no such place.
-  const empty = places.filter((p) => p.codes.length === 0).map((p) => p.label);
+  // A place with no name is named by its code, so it is never said as a blank (Codex review of 6cbfa3c).
+  const empty = places.filter((p) => p.codes.length === 0).map((p) => ({ ...p, label: p.label || p.id }));
   return { places: places.filter((p) => p.codes.length > 0), read: true, problem, empty };
 };

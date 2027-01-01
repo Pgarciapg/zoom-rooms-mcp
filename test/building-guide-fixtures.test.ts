@@ -51,6 +51,8 @@ const TREE = [
   { id: "g1", name: "1st Floor", type: "floor", parent_location_id: "b2" },
   { id: "q1", name: 'Director\'s "East" Floor', type: "floor", parent_location_id: "b1" },
   { id: "q2", name: 'Director\'s "East" Floor', type: "floor", parent_location_id: "b2" },
+  { id: "m1", name: "Matches More Than One Place (Annex)", type: "floor", parent_location_id: "b1" },
+  { id: "u1", name: "", type: "floor", parent_location_id: "b2" },
 ];
 type Opts = { seats?: Record<string, number | "fail">; more?: boolean; treeFail?: boolean; listFail?: boolean; treeMore?: boolean };
 const fake = (rooms: unknown[], o: Opts = {}): ZoomRoomsClient => ({
@@ -206,9 +208,6 @@ test("a place name with quotes on two buildings, and two rooms counted elsewhere
   const amb = await run([room("a", "A", "q1"), room("b", "B", "q2")], 'Director\'s "East" Floor');
   assert.match(amb, /^"Director's "East" Floor" matches more than one place \(/);
   assert.doesNotMatch(amb, /\\"/, "the tool prints no JSON escapes");
-  // A unique floor whose name holds the words: its heading never starts the answer, so it is no ambiguity.
-  const odd = await run([room("a", "A", "f1")], "1st Floor");
-  assert.doesNotMatch(odd.split("\n")[0]!, /^"[^"]*" matches more than one place/);
   const s1 = step1(await guide('Director\'s "East" Floor'));
   assert.match(s1, /If its answer starts with a quoted name followed by " matches more than one place \(", ask me which one and write no guide\./);
   assert.doesNotMatch(s1, /\\" "matches more than one place"/);
@@ -229,6 +228,21 @@ test("a real building with no rooms: No rooms in it, never No place called", asy
   assert.match(part, /^No rooms in Building 2 in the part of Zoom's room list that could be read\./);
   const none = await run([room("a", "A", "f1")], "Nowhere");
   assert.match(none, /^No place called "Nowhere" has rooms in Zoom's room list\./);
+});
+
+// Codex review of 6cbfa3c: an empty place with no name is named by its code; a name on two places asks which even when
+// one is empty; a floor whose name holds the ambiguity words is not an ambiguity.
+test("an unnamed empty floor, a floor name on an empty and a full place, and a floor named like the ambiguity words", async () => {
+  const unnamed = await run([room("a", "A", "f1")], "u1");
+  assert.match(unnamed, /^No rooms in \S/);
+  assert.doesNotMatch(unnamed, /No rooms in  in/, "never a blank place name");
+  const both = await run([room("a", "A", "f1")], "1st Floor");
+  assert.match(both, /^"1st Floor" matches more than one place \(/);
+  assert.match(both, /location code f1/);
+  assert.match(both, /location code g1/);
+  const odd = await run([room("a", "A", "m1")], "Matches More Than One Place (Annex)");
+  assert.doesNotMatch(odd, /^"[^"]*" matches more than one place \(/);
+  assert.match(odd.split("\n")[0]!, /^1 room in 1 place in /);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
