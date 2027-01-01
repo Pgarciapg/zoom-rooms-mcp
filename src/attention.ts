@@ -247,7 +247,8 @@ export const roomsNeedingAttention = async (client: ZoomRoomsClient, limit = DET
       // and 5a15922).
       const badIssues = arr(detail?.issues).filter((i) => !i || typeof i !== "object" || Array.isArray(i)).length;
       if (badIssues) couldNotCheck.push(`${name} open issues: ${badIssues === 1 ? "1 issue row" : `${badIssues} issue rows`} could not be read and ${badIssues === 1 ? "was" : "were"} skipped.`);
-      const issues: RoomIssue[] = arr(detail?.issues).filter((i) => i && typeof i === "object" && !Array.isArray(i)).map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: i.since ? str(i.since) : null, age: i.since ? ago(str(i.since), now) : null }));
+      // A resolved or closed issue is not open, as diagnose_room and what_changed read it (1/1, follow-up MEDIUM).
+      const issues: RoomIssue[] = arr(detail?.issues).filter((i) => i && typeof i === "object" && !Array.isArray(i) && !/^(resolved|closed|cleared|fixed)$/i.test(str((i as any).status))).map((i: any) => ({ issue: str(i.issue ?? i.description ?? i.name), severity: str(i.severity), since: i.since ? str(i.since) : null, age: i.since ? ago(str(i.since), now) : null }));
       const bad = devices.filter((d) => !OK_DEVICE.test(str(d.status))).map((d) => `${deviceName(d) || "Device"} (${str(d.device_type) || "device"}): ${str(d.status) || "no status"}`);
       const base = { status: str(r.status), issues, devices: bad, lastOnline: detail?.last_online ? str(detail.last_online) : null };
       // Exactly "In Meeting" (any case or spacing): "Not in meeting" is not a meeting.

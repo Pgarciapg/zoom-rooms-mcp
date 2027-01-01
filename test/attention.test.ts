@@ -147,3 +147,26 @@ test("an Offline row with no usable id requests nothing with a blank id and says
   assert.deepEqual(asked, []);
   assert.ok(r.couldNotCheck.some((n: string) => /^Ghost: no usable Zoom id/.test(n)), JSON.stringify(r.couldNotCheck));
 });
+
+// Follow-up MEDIUM (src/attention.ts:145, 1/1): an issue Zoom marks Resolved is not open, as diagnose_room and
+// what_changed already read it, so a room with no list health and only a resolved issue is not on the list.
+test("a resolved issue is not an open issue: the room is not put on the attention list for it", async () => {
+  const { setup } = await import("./fake-account.ts");
+  const s = await setup();
+  s.zoom.set("rm-029", "Available", "");
+  s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: "Resolved", severity: "warning" }] };
+  const t = await s.call("get_rooms_needing_attention", {});
+  assert.doesNotMatch(t, /Bldg 3 Huddle/);
+  s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: "Open", severity: "warning" }] };
+  assert.match(await s.call("get_rooms_needing_attention", {}), /\[Warning\] Bldg 3 Huddle .*\n   Issue: Camera disconnected\./);
+});
+
+test("rooms_by_location's standing lines skip a resolved issue too", async () => {
+  const { setup } = await import("./fake-account.ts");
+  const s = await setup();
+  s.zoom.set("rm-029", "Available", "Warning");
+  s.zoom.roomPatch["rm-029"] = { issues: [{ issue: "Camera disconnected", status: "Resolved", severity: "warning" }, { issue: "Speaker disconnected", status: "Open", severity: "warning" }] };
+  const t = await s.call("rooms_by_location", { place: "Building 3" });
+  assert.match(t, /Bldg 3 Huddle: needs attention/);
+  assert.doesNotMatch(t, /Bldg 3 Huddle: needs attention[^\n]*camera/);
+});
