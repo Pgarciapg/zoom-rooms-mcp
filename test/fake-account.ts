@@ -23,9 +23,11 @@ export class FakeAccount extends DemoZoomRoomsClient {
   extraCam = false;
   // Device statuses set by Zoom device id, over the demo data (12/28: one device back while another stays down).
   deviceStatus: Record<string, string> = {};
+  // A room's own profile changed since the room list was read (1/1, swap note end to end: a free room now busy).
+  roomPatch: Record<string, Record<string, unknown>> = {};
   override async getRoom(id: string) {
     if (this.detailsFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
-    const d: any = await super.getRoom(id);
+    const d: any = { ...(await super.getRoom(id)), ...(this.roomPatch[id] ?? {}) };
     if (this.noIssues) { const { issues, ...rest } = d; return rest; }
     if (this.dropDown || this.renamedCam) return { ...d, issues: [] };
     return d;
