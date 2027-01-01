@@ -160,6 +160,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
     let placeRead = false;
     // Places by that name Zoom knows but with no room (1/1): said as no rooms there, never as no such place.
     let emptyPlaces: string[] = [];
+    let unknownCodes = new Set<string>();
     // Whether the room list itself was only partly read (a places problem is said separately).
     const roomListPartial = couldNotCheck.length > 0;
     if (!distinct.length && client.listLocations) {
@@ -179,6 +180,7 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       }
       placeRead = found.read;
       emptyPlaces = found.empty.map((p) => cleanName(p.label) || cleanName(p.id));
+      unknownCodes = new Set(found.unknown);
       if (found.problem) couldNotCheck.push(`Places: ${found.problem}, so a place by that name may be missed or incomplete.`);
       // A name on several places asks which, even when some hold no room (Codex review of 6cbfa3c).
       const all = [...found.places, ...found.empty];
@@ -202,8 +204,10 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
       if (emptyPlaces.length) {
         const name = emptyPlaces.length === 1 && emptyPlaces[0] ? emptyPlaces[0] : `"${cleanName(opts.near)}"`;
         // Rooms with no Zoom location could be there, so that is said, never a flat none (Codex review of 37845f9).
-        const unplaced = rooms.filter((r) => !str(r.location_id)).length;
-        const maybe = unplaced ? `, but ${unplaced === 1 ? "1 room has" : `${unplaced} rooms have`} no Zoom location, so ${unplaced === 1 ? "it" : "they"} could be there` : "";
+        // One per room (its id; a row with no id is its own room), as the rest of this tool counts rooms.
+        const loose = rooms.filter((r) => !str(r.location_id) || unknownCodes.has(str(r.location_id)));
+        const unplaced = new Set(loose.map((r, i) => idOf(r) || `#${i}`)).size;
+        const maybe = unplaced ? `, but ${unplaced === 1 ? "1 room has" : `${unplaced} rooms have`} no Zoom location or one Zoom's location list does not place, so ${unplaced === 1 ? "it" : "they"} could be there` : "";
         return { ...base, summary: `No rooms in ${name} in ${partial ? "the part of Zoom's room list that could be read" : "Zoom's room list"}${maybe ? `${maybe}. No nearby free room can be named.` : ", so no nearby free room can be named."} Ask without a room to see free rooms anywhere.`, couldNotCheck };
       }
       return { ...base, summary: `No room${placeRead ? " or place" : ""} called "${cleanName(opts.near)}" is in ${partial ? "the part of Zoom's room list that could be read" : "Zoom's room list"}, so no nearby free room can be named. Use a name or id from list_zoom_rooms.`, couldNotCheck };

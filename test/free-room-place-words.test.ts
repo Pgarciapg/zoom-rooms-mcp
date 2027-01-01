@@ -102,5 +102,10 @@ test("empty places: exact name wins over words, codes when a name would repeat, 
   assert.match((await findFreeRoom(ctl, { near: "g1" })).summary, /^No rooms in g1 in Zoom's room list/);
   const loose = mk([{ id: "b2", name: "Building 2", type: "building", parent_location_id: "" }],
     [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }, { id: "z", name: "Loose", status: "Available", health: "Healthy" }]);
-  assert.match((await findFreeRoom(loose, { near: "Building 2" })).summary, /^No rooms in Building 2 in Zoom's room list, but 1 room has no Zoom location, so it could be there\./);
+  assert.match((await findFreeRoom(loose, { near: "Building 2" })).summary, /^No rooms in Building 2 in Zoom's room list, but 1 room has no Zoom location or one Zoom's location list does not place, so it could be there\./);
+  // Sonnet review of 715b146: a code the location list does not know counts too, and a room listed twice counts once.
+  const ghost = mk([{ id: "b2", name: "Building 2", type: "building", parent_location_id: "" }],
+    [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }, { id: "g", name: "Ghost", status: "Available", health: "Healthy", location_id: "ghost" },
+     { id: "z", name: "Loose", status: "Available", health: "Healthy" }, { id: "z", name: "Loose", status: "Available", health: "Healthy" }]);
+  assert.match((await findFreeRoom(ghost, { near: "Building 2" })).summary, /^No rooms in Building 2 in Zoom's room list, but 2 rooms have no Zoom location or one Zoom's location list does not place, so they could be there\./);
 });
