@@ -142,7 +142,7 @@ test("zero rooms read on a partial list, and a fitting room with Warning health:
   assert.match(free, /^No room is free and healthy in the same Zoom location as Conference 4B right now/);
   const text = await note();
   assert.match(step(text, "1"), /when its answer says "that were read", "was not read in full", "could not be read" or "Could not read the room list", say the room could not be checked in the room list/);
-  assert.match(step(text, "4"), /With the "is free and healthy" form, write that no room nearby is free and healthy in Zoom right now, never that none seats 6/);
+  assert.match(step(text, "4"), /starting "No room is free and healthy", write that no room nearby is free and healthy in Zoom right now, never that none seats 6/);
 });
 
 // Found by this harness (12/31), as in the setup check: a refused name is neither an error nor a no-match, so step 1
@@ -169,7 +169,9 @@ test("the problem room free and every other room busy: the note keeps 'other'", 
   const free = await s.call("find_free_room", { near: "rm-001", min_seats: 6 });
   assert.match(free, /No other room is free and healthy in the same Zoom location as Conference 4B right now/);
   const s4 = step(await note(), "4");
-  assert.match(s4, /With the "No other room" form, write that no other room nearby is free and healthy in Zoom right now/);
+  assert.match(s4, /pick the form by how that none sentence starts \(after any sentence about the problem room itself\), one form only/);
+  assert.doesNotMatch(s4, /With the "is free and healthy" form/);
+  assert.match(s4, /starting "No other room", write that no other room nearby is free and healthy in Zoom right now, keeping "other", never that none seats 6\./);
 });
 
 test("a free room that seats 8 but reads Warning, and a smaller healthy one: the seat-floor none form keeps health", async () => {
@@ -179,7 +181,7 @@ test("a free room that seats 8 but reads Warning, and a smaller healthy one: the
   const free = await s.call("find_free_room", { near: "rm-001", min_seats: 8 });
   assert.match(free, /^No free room in the same Zoom location as Conference 4B that was read seats at least 8 people\. 1 smaller free room was left out\./);
   const s4 = step(await note("Conference 4B", "8"), "4");
-  assert.match(s4, /With the "No free room" form, write that no room nearby that is free and healthy in Zoom right now seats 8/);
+  assert.match(s4, /starting "No free room", write that no room nearby that is free and healthy in Zoom right now seats 8/);
   assert.match(s4, /a room that seats 8 may be free with a problem/);
   // Never the bare claim that no free room seats 8, for either clean form.
   assert.doesNotMatch(s4, /write that no free room nearby seats 8/);
@@ -191,7 +193,7 @@ test("a search term that echoes 'was not read in full' on a complete list: the w
   assert.match(none, /^No room matches "The list was not read in full" among \d+ rooms\./);
   assert.ok(!/Zoom's room list was not read in full/.test(none), "the list was complete");
   const s1 = step(await note(), "1");
-  assert.match(s1, /Look for these words only outside the room name it quotes back, so a name that holds them is not read as the tool's words\./);
+  assert.match(s1, /Look for these words only outside the room names it writes \(the quoted search term, the name after "Found ", and names after "Closest names:" or "Also matching"\)/);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
