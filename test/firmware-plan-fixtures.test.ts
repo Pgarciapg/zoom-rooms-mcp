@@ -36,19 +36,19 @@ const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
 
 type Dev = { id: string; device_type: string; device_hostname: string; device_model: string; device_firmware: string; status: string };
 const dev = (id: string, model: string, fw: string, status: string, type = "Camera"): Dev => ({ id, device_type: type, device_hostname: id, device_model: model, device_firmware: fw, status });
-const fake = (devs: Record<string, Dev[] | "fail">, o: { listFail?: boolean } = {}): ZoomRoomsClient => ({
+const fake = (devs: Record<string, Dev[] | "fail" | { partly: Dev[] }>, o: { listFail?: boolean } = {}): ZoomRoomsClient => ({
   listRooms: async () => {
     if (o.listFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     return { rooms: Object.keys(devs).map((id) => ({ id, name: `Room ${id}`, status: "Available", health: "Warning", location_id: `loc-${id}` })) } as any;
   },
   getRoom: async (id: string) => {
-    if (devs[id] === "fail") throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
+    if (devs[id] === "fail" || (typeof devs[id] === "object" && "partly" in (devs[id] as object))) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
     return { basic: { name: `Room ${id}` }, issues: [] } as any;
   },
   getRoomDevices: async (id: string) => {
     const d = devs[id];
     if (d === "fail") throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
-    return { devices: d } as any;
+    return { devices: typeof d === "object" && "partly" in d ? d.partly : d } as any;
   },
   listLocations: async () => ({ locations: [] }) as any,
 });
@@ -59,7 +59,7 @@ const connect = async (client: ZoomRoomsClient) => {
   await Promise.all([c.connect(a), server.connect(b)]);
   return c;
 };
-const run = async (devs: Record<string, Dev[] | "fail">, o: { listFail?: boolean } = {}) => {
+const run = async (devs: Record<string, Dev[] | "fail" | { partly: Dev[] }>, o: { listFail?: boolean } = {}) => {
   const r: any = await (await connect(fake(devs, o))).callTool({ name: "diagnose_rooms", arguments: {} });
   return (r.content as any[]).filter((x) => x.type === "text").map((x) => x.text).join("\n");
 };
@@ -123,7 +123,6 @@ test("more problem rooms than one call diagnoses: not diagnosed in this call, an
   const t = await run(devs);
   assert.match(t, /not diagnosed in this call: /);
   saw(t, "notDiagnosed");
-  if (t.includes(PH.couldNot)) saw(t, "couldNot");
   assert.match(await plan(), /any problem rooms it says were "not diagnosed in this call"/);
 });
 
@@ -133,11 +132,22 @@ test("the Diagnosed count keeps its brackets; an answer with no Diagnosed line g
   const t = await run({ r1: [dev("c1", "Rally Bar", "1.2", "Offline")], r2: [dev("c2", "Rally Bar", "1.2", "Offline")], r3: "fail" });
   assert.match(t, /^Diagnosed: 3 rooms \(2 warning, 1 could not be read\)\.$/m);
   saw(t, "couldNot");
+  // A room whose details fail but whose devices load is partly read, never counted as fully diagnosed.
+  const part = await run({ r1: [dev("c1", "Rally Bar", "1.2", "Offline")], r2: [dev("c2", "Rally Bar", "1.2", "Offline")], r3: { partly: [dev("c3", "Rally Bar", "1.2", "Offline")] } });
+  assert.match(part, /^Diagnosed: 3 rooms \([^)]*partly read[^)]*\)\.$/m);
   const none = await run({});
   assert.doesNotMatch(none, /Diagnosed: /);
   const p = await plan();
-  assert.match(p, /Use its "Diagnosed: " line to say how many rooms were diagnosed, with the parts it gives in brackets: a room it says "could not be read" or "partly read" was not fully diagnosed, so never count it as diagnosed\./);
+  assert.match(p, /Give the count on its "Diagnosed: " line as it gives it, with its brackets, like "3 rooms \(2 warning, 1 could not be read\)": a room it says "could not be read" or "partly read" was looked at but not fully diagnosed, so never call it diagnosed in full\./);
   assert.match(p, /If its answer has no "Diagnosed: " line or no "Shared causes, worst first:" list, or it returns an error, say what it says and that there is no firmware pattern to plan; never give a count or a plan it does not state\./);
+});
+
+// Codex review of 795e003: one failing unit and one working unit of a model, in two rooms, is a shape C group, so the
+// one-room rule is only for a failing device no group names.
+test("one failing and one working unit in two rooms make a shape C group, which the one-room rule does not drop", async () => {
+  const t = await run({ ra: [dev("c1", "Rally Bar", "1.2", "Offline")], rb: [dev("c2", "Rally Bar", "1.3", "Online")] });
+  assert.match(t, /^1\. \[warning\] Rally Bar \(Camera\): the 1 failing unit runs firmware 1\.2; the 1 working unit runs 1\.3$/m);
+  assert.match(await plan(), /a single failing device in one room that no group names is not part of this plan/);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
@@ -149,7 +159,6 @@ test("the plan quotes the phrases these tool runs produce", async (t) => {
     return;
   }
   for (const k of Object.keys(PH) as (keyof typeof PH)[]) {
-    if (k === "couldNot" && !seen.has(k)) continue;
     assert.ok(seen.has(k), `a tool run above produced ${JSON.stringify(PH[k])}`);
     assert.ok(text.includes(PH[k]), `the plan quotes ${JSON.stringify(PH[k])}`);
   }

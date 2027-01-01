@@ -49,6 +49,8 @@ const TREE = [
   { id: "f2", name: "2nd Floor", type: "floor", parent_location_id: "b1" },
   { id: "b2", name: "Building 2", type: "building", parent_location_id: "" },
   { id: "g1", name: "1st Floor", type: "floor", parent_location_id: "b2" },
+  { id: "q1", name: 'Director\'s "East" Floor', type: "floor", parent_location_id: "b1" },
+  { id: "q2", name: 'Director\'s "East" Floor', type: "floor", parent_location_id: "b2" },
 ];
 type Opts = { seats?: Record<string, number | "fail">; more?: boolean; treeFail?: boolean; listFail?: boolean; treeMore?: boolean };
 const fake = (rooms: unknown[], o: Opts = {}): ZoomRoomsClient => ({
@@ -151,7 +153,7 @@ test("a place name on two buildings, the room list down: the guide stops on the 
   const down = await run([], "Building 1", { listFail: true });
   assert.match(down, /^Could not read the room list/);
   saw(down, "listFailed");
-  assert.match(step1(await guide("1st Floor")), /If it says "matches more than one place", ask me which one and write no guide\./);
+  assert.match(step1(await guide("1st Floor")), /If its answer starts with a quoted name followed by " matches more than one place \(", ask me which one and write no guide\./);
 });
 
 // Found by this harness (1/1): a failed location list, a place with no rooms, and a partial list with no rooms here are
@@ -201,13 +203,19 @@ test("no rooms found, but the location list was partly read or rooms could be an
 // Codex review of 8d1d859: a place name with quotes is printed raw, not JSON-escaped, so the ambiguity check quotes the
 // tool's words alone; and a place whose rooms are all counted elsewhere may name more than one room.
 test("a place name with quotes on two buildings, and two rooms counted elsewhere: the tool's raw words", async () => {
-  const amb = await run([room("a", "A", "f1"), room("b", "B", "g1")], 'Director\'s "East"');
+  const amb = await run([room("a", "A", "q1"), room("b", "B", "q2")], 'Director\'s "East" Floor');
+  assert.match(amb, /^"Director's "East" Floor" matches more than one place \(/);
   assert.doesNotMatch(amb, /\\"/, "the tool prints no JSON escapes");
+  // A unique floor whose name holds the words: its heading never starts the answer, so it is no ambiguity.
+  const odd = await run([room("a", "A", "f1")], "1st Floor");
+  assert.doesNotMatch(odd.split("\n")[0]!, /^"[^"]*" matches more than one place/);
   const s1 = step1(await guide('Director\'s "East" Floor'));
-  assert.match(s1, /If it says "matches more than one place", ask me which one and write no guide\./);
+  assert.match(s1, /If its answer starts with a quoted name followed by " matches more than one place \(", ask me which one and write no guide\./);
   assert.doesNotMatch(s1, /\\" "matches more than one place"/);
   const two = await run([room("m", "Studio", "f1"), room("m", "Studio", "g1"), room("n", "Boardroom", "f1"), room("n", "Boardroom", "g1")], "Building 2");
   assert.match(two, /^No room is counted in Building 2: Zoom also lists 2 rooms here, counted in another place \(see below\)\./);
+  assert.match(two, /^- Studio \(Zoom room m\): Zoom lists it in 2 places/m);
+  assert.match(two, /^- Boardroom \(Zoom room n\): Zoom lists it in 2 places/m);
   assert.match(s1, /With "No room is counted in", say each room it names there is counted in another place/);
 });
 
