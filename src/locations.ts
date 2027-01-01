@@ -166,9 +166,9 @@ export const findPlace = async (
   client: ZoomRoomsClient,
   want: (text: string) => boolean,
   roomCodes: string[],
-): Promise<{ places: { label: string; codes: string[]; id: string; within: string }[]; read: boolean; problem: string | null; empty: { label: string; codes: string[]; id: string; within: string }[]; unknown: string[] }> => {
+): Promise<{ places: { label: string; codes: string[]; id: string; within: string }[]; read: boolean; problem: string | null; empty: { label: string; codes: string[]; id: string; within: string }[]; unknown: string[]; names: string[] }> => {
   const { tree, problem } = await readTree(client);
-  if (!tree.size) return { places: [], read: false, problem, empty: [], unknown: [] };
+  if (!tree.size) return { places: [], read: false, problem, empty: [], unknown: [], names: [] };
   const ancestors = (id: string): string[] => {
     const out: string[] = [];
     const seen = new Set<string>();
@@ -196,6 +196,9 @@ export const findPlace = async (
   // A place with no name is named by its code, so it is never said as a blank (Codex review of 6cbfa3c).
   const empty = places.filter((p) => p.codes.length === 0).map((p) => ({ ...p, label: p.label || p.id }));
   // Room codes the location list does not hold: those rooms could be anywhere (1/1, Sonnet review of 715b146).
-  const unknown = roomCodes.filter((c) => !tree.has(c));
-  return { places: places.filter((p) => p.codes.length > 0), read: true, problem, empty, unknown };
+  // A code whose parent chain is cut (a parent missing from the list) could be under any place too (Codex review of d9f6603).
+  const unknown = roomCodes.filter((c) => !tree.has(c) || placeName(tree, c).cut);
+  // Every location's own name, so a caller can tell when a label it suggests is also another place's name.
+  const names = [...tree.values()].map((r) => r.name).filter(Boolean);
+  return { places: places.filter((p) => p.codes.length > 0), read: true, problem, empty, unknown, names };
 };

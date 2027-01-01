@@ -107,5 +107,13 @@ test("empty places: exact name wins over words, codes when a name would repeat, 
   const ghost = mk([{ id: "b2", name: "Building 2", type: "building", parent_location_id: "" }],
     [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }, { id: "g", name: "Ghost", status: "Available", health: "Healthy", location_id: "ghost" },
      { id: "z", name: "Loose", status: "Available", health: "Healthy" }, { id: "z", name: "Loose", status: "Available", health: "Healthy" }]);
+  // Codex review of d9f6603: a floor whose parent is missing from the location list could be in any building.
+  const cut = mk([{ id: "b4", name: "Building 4", type: "building", parent_location_id: "" }, { id: "f9", name: "9th Floor", type: "floor", parent_location_id: "b-missing" }],
+    [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }, { id: "c", name: "Cut", status: "Available", health: "Healthy", location_id: "f9" }]);
+  assert.match((await findFreeRoom(cut, { near: "Building 4" })).summary, /^No rooms in Building 4 in Zoom's room list, but 1 room has no Zoom location or one Zoom's location list does not place, so it could be there\./);
+  // A suggested label that is itself a name of another place: codes, so the follow-up is never ambiguous again.
+  const lit = mk([{ id: "b2", name: "Building 2", type: "building", parent_location_id: "" }, { id: "g1", name: "1st Floor", type: "floor", parent_location_id: "b2" }, { id: "L", name: "Building 1, 1st Floor", type: "building", parent_location_id: "" }],
+    [{ id: "a", name: "A", status: "Available", health: "Healthy", location_id: "f1" }, { id: "b", name: "B", status: "Available", health: "Healthy", location_id: "g1" }, { id: "c", name: "C", status: "Available", health: "Healthy", location_id: "L" }]);
+  assert.match((await findFreeRoom(lit, { near: "1st Floor" })).summary, /^"1st Floor" matches more than one place \(.*location code f1.*location code g1.*\)\. Say which one by its location code/);
   assert.match((await findFreeRoom(ghost, { near: "Building 2" })).summary, /^No rooms in Building 2 in Zoom's room list, but 2 rooms have no Zoom location or one Zoom's location list does not place, so they could be there\./);
 });

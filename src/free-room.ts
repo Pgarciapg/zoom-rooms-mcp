@@ -189,7 +189,10 @@ export const findFreeRoom = async (client: ZoomRoomsClient, opts: { attendees?: 
         // One label for several places ("Building 1, 2nd Floor" on two campuses): suggest each one's location code,
         // never the same ambiguous label again (Codex review, 11/24).
         // Codes too when a label is the name asked for, so the suggestion never repeats the same ambiguity (Codex review of 37845f9).
-        if (new Set(labels.map(squash)).size < labels.length || labels.some((l) => squash(l) === want)) {
+        // Codes also when a label is another location's own name, so retrying that label is never ambiguous again (Codex
+        // review of d9f6603).
+        const names = new Set(found.names.map(squash));
+        if (new Set(labels.map(squash)).size < labels.length || labels.some((l) => squash(l) === want || names.has(squash(l)))) {
           const opts_ = [...all].sort((a, b) => a.label.localeCompare(b.label) || a.within.localeCompare(b.within) || a.id.localeCompare(b.id));
           const each = opts_.map((p) => `${cleanName(p.label)}${p.within ? ` in ${cleanName(p.within)}` : ""} (location code ${cleanName(p.id)})`);
           return { ...base, summary: `"${cleanName(opts.near)}" matches more than one place (${each.join("; ")}). Say which one by its location code, like "${cleanName(opts_[0]!.id)}".`, couldNotCheck };

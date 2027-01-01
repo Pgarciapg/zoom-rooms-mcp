@@ -14,8 +14,9 @@ const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Steps 2 to 4 of room_swap_note, as written: fitting rooms in find_free_room's order (no "; " note first), at most 3
 // read fresh with diagnose_room; the first that passes is used; with none, the clean none forms or could not check.
-const walk = async (s: S, near: string, n: number) => {
+const walk = async (s: S, near: string, n: number, between?: () => void) => {
   const free = await s.call("find_free_room", { near, min_seats: n });
+  between?.();
   const fitting = [...free.matchAll(/^- (.+) \(Zoom room (\S+)\): seats (\d+)(; .*)?$/gm)].map((m) => ({ name: m[1]!, id: m[2]!, seats: m[3]!, note: !!m[4] }));
   fitting.sort((a, b) => Number(a.note) - Number(b.note));
   const tried: string[] = [];
@@ -159,9 +160,9 @@ test("a fitting room whose fresh seats differ from the list still passes when it
   const s = await setup();
   s.zoom.addRoom("rm-090", "Room 404", 6);
   s.zoom.roomPatch["rm-016"] = { status: "In Meeting" };
-  const w0 = await walk(s, "rm-001", 6);
-  assert.deepEqual(w0.tried.slice(0, 2), ["Room 401", "Room 404"]);
-  s.zoom.extra["rm-090"]!.detail.basic.capacity = 8;
-  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 6 });
-  assert.match(free, /Room 404 \(Zoom room rm-090\): seats 8/);
+  // Codex review of d9f6603: listed as seating 6, read fresh as seating 8, between the two calls.
+  const w = await walk(s, "rm-001", 6, () => { s.zoom.extra["rm-090"]!.detail.basic.capacity = 8; });
+  assert.match(w.free, /^- Room 404 \(Zoom room rm-090\): seats 6$/m);
+  assert.deepEqual(w.tried, ["Room 401", "Room 404"]);
+  assert.equal(w.picked, "Room 404");
 });

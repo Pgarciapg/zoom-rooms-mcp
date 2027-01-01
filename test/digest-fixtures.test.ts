@@ -347,6 +347,32 @@ test("a down camera saved before 11/25 as an unnamed device, now online as the o
   saw(place, "issueClosed", "deviceBack");
 });
 
+// Follow-up MEDIUM (src/changes.ts carryUnnamed, 1/1): an old unnamed camera that had a Zoom device id is only the new
+// camera when the ids agree; a different id is a replacement, never "back online" and never Recovered.
+test("a down unnamed camera with Zoom id dev-001, now a named camera with id dev-099: a replacement, never Recovered", async () => {
+  const store = new MemorySnapshotStore();
+  const s = await setup(store);
+  for (let i = 0; i < 3; i++) { await s.call("what_changed", { save: true }); s.later(3_600_000); }
+  const snap: any = store.load();
+  const d = snap.rooms["rm-001"].detail;
+  const old = Object.keys(d.down).find((k: string) => k.endsWith(" (Camera)"))!;
+  d.down["Unnamed device (Camera)"] = d.down[old];
+  delete d.down[old];
+  d.seen = d.seen.map((k: string) => (k === old ? "Unnamed device (Camera)" : k)).sort();
+  d.ids = { ...Object.fromEntries(Object.entries(d.ids ?? {}).filter(([k]) => k !== old)), "Unnamed device (Camera)": "dev-001" };
+  store.save(snap);
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.renamedCam = true;
+  const real = s.zoom.getRoomDevices.bind(s.zoom);
+  (s.zoom as any).getRoomDevices = async (id: string) => {
+    const r: any = await real(id);
+    return id === "rm-001" ? { ...r, devices: r.devices.map((x: any) => (x.id === "dev-001" ? { ...x, id: "dev-099" } : x)) } : r;
+  };
+  const place = await s.call("what_changed", { save: false, place: P });
+  assert.doesNotMatch(place, /Rally Camera \(Camera\): back online/);
+  assert.doesNotMatch(place, /^- Conference 4B: \[better\] Recovered: /m);
+});
+
 test("a down camera saved before 11/25 as an unnamed device, with two new cameras now: not matched, never Recovered (Sonnet review of 835c16c)", async () => {
   const store = new MemorySnapshotStore();
   const s = await setup(store);

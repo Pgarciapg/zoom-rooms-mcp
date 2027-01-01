@@ -479,6 +479,10 @@ const carryUnnamed = <T extends RoomDetailFacts>(was: T, now_: RoomDetailFacts):
     if (!m || nowKeys.includes(old)) continue;
     const fresh = nowKeys.filter((k) => k.endsWith(` ${m[1]}`) && !oldKeys.has(k));
     if (fresh.length !== 1) continue;
+    // Both Zoom device ids known and different: a replacement, not the same device (1/1, follow-up MEDIUM).
+    const idWas = was.ids?.[old];
+    const idNow = now_.ids?.[fresh[0]!];
+    if (idWas && idNow && idWas !== idNow) continue;
     changed = true;
     if (old in down) {
       down[fresh[0]!] = down[old]!;
