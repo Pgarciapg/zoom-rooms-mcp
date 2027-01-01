@@ -187,6 +187,18 @@ test("a free room that seats 8 but reads Warning, and a smaller healthy one: the
   assert.doesNotMatch(s4, /write that no free room nearby seats 8/);
 });
 
+// Codex review of 33d8aa8: the problem room itself free and no other room seats 8: the seat-floor none sentence has no
+// "other" in it, so the note keeps "other" from the sentence about the problem room itself.
+test("the problem room free, no other free room seats 8: the seat-floor form still says no other room", async () => {
+  const s = await setup();
+  s.zoom.set("rm-001", "Available", "Healthy");
+  s.zoom.set("rm-017", "In Meeting", "Healthy");
+  const free = await s.call("find_free_room", { near: "rm-001", min_seats: 8 });
+  assert.match(free, /^Conference 4B itself is free and healthy right now .*\. No free room in the same Zoom location as Conference 4B that was read seats at least 8 people\./);
+  const s4 = step(await note("Conference 4B", "8"), "4");
+  assert.match(s4, /When its answer also has a sentence about the problem room itself \("itself is free"\), say "no other room" in place of "no room" in any of these forms\./);
+});
+
 test("a search term that echoes 'was not read in full' on a complete list: the words are read outside the quoted name", async () => {
   const s = await setup();
   const none = await s.call("find_room", { name: "The list was not read in full" });
