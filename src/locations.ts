@@ -166,9 +166,9 @@ export const findPlace = async (
   client: ZoomRoomsClient,
   want: (text: string) => boolean,
   roomCodes: string[],
-): Promise<{ places: { label: string; codes: string[]; id: string; within: string }[]; read: boolean; problem: string | null }> => {
+): Promise<{ places: { label: string; codes: string[]; id: string; within: string }[]; read: boolean; problem: string | null; empty: string[] }> => {
   const { tree, problem } = await readTree(client);
-  if (!tree.size) return { places: [], read: false, problem };
+  if (!tree.size) return { places: [], read: false, problem, empty: [] };
   const ancestors = (id: string): string[] => {
     const out: string[] = [];
     const seen = new Set<string>();
@@ -191,7 +191,8 @@ export const findPlace = async (
       id,
       // The levels above the label (campus, city, country), to tell two same-named places apart.
       within: ancestors(id).slice(1).map((a) => tree.get(a)!.name).filter(Boolean).filter((n) => !(placeName(tree, id).name ?? "").split(", ").includes(n)).join(", "),
-    }))
-    .filter((p) => p.codes.length > 0);
-  return { places, read: true, problem };
+    }));
+  // Places by that name that Zoom knows but that hold no room (1/1): said as no rooms there, never as no such place.
+  const empty = places.filter((p) => p.codes.length === 0).map((p) => p.label);
+  return { places: places.filter((p) => p.codes.length > 0), read: true, problem, empty };
 };

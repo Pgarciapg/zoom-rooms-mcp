@@ -32,6 +32,7 @@ const PH = {
   noneCounted: "No room is counted in",
   partRead: "the part of Zoom's room list that could be read",
   anywhere: "could be anywhere",
+  noRooms: "No rooms in",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -164,7 +165,7 @@ test("the location list down, no such place, no rooms, a partial list: the tool'
   assert.match(none, /^No place called "Nowhere" has rooms in Zoom's room list\./);
   saw(none, "noPlace");
   const part = await run([room("a", "A", "f1")], "Building 2", { more: true });
-  assert.match(part, /^No place called "Building 2" has rooms in the part of Zoom's room list that could be read\./);
+  assert.match(part, /^No rooms in Building 2 in the part of Zoom's room list that could be read\./);
   saw(part, "partRead");
   const s1 = step1(await guide());
   assert.match(s1, /If it says "Could not read the room list" or "Zoom's location list could not be read", say the rooms could not be read and why, as it says it, and write no guide\./);
@@ -208,6 +209,18 @@ test("a place name with quotes on two buildings, and two rooms counted elsewhere
   const two = await run([room("m", "Studio", "f1"), room("m", "Studio", "g1"), room("n", "Boardroom", "f1"), room("n", "Boardroom", "g1")], "Building 2");
   assert.match(two, /^No room is counted in Building 2: Zoom also lists 2 rooms here, counted in another place \(see below\)\./);
   assert.match(s1, /With "No room is counted in", say each room it names there is counted in another place/);
+});
+
+// Muse confirmed 1/1 (found by this harness): a real building with no rooms read as "No place called", as if Zoom had no
+// such place. It now says "No rooms in" the place, and a name Zoom does not know still says "No place called".
+test("a real building with no rooms: No rooms in it, never No place called", async () => {
+  const empty = await run([room("a", "A", "f1")], "Building 2");
+  assert.match(empty, /^No rooms in Building 2 in Zoom's room list\. Ask without a place to see every place\.$/);
+  saw(empty, "noRooms");
+  const part = await run([room("a", "A", "f1")], "Building 2", { more: true });
+  assert.match(part, /^No rooms in Building 2 in the part of Zoom's room list that could be read\./);
+  const none = await run([room("a", "A", "f1")], "Nowhere");
+  assert.match(none, /^No place called "Nowhere" has rooms in Zoom's room list\./);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
