@@ -31,6 +31,7 @@ const PH = {
   noPlace: "No place called",
   noneCounted: "No room is counted in",
   partRead: "the part of Zoom's room list that could be read",
+  anywhere: "could be anywhere",
 } as const;
 const seen = new Set<keyof typeof PH>();
 const saw = (t: string, ...keys: (keyof typeof PH)[]) => {
@@ -48,7 +49,7 @@ const TREE = [
   { id: "b2", name: "Building 2", type: "building", parent_location_id: "" },
   { id: "g1", name: "1st Floor", type: "floor", parent_location_id: "b2" },
 ];
-type Opts = { seats?: Record<string, number | "fail">; more?: boolean; treeFail?: boolean; listFail?: boolean };
+type Opts = { seats?: Record<string, number | "fail">; more?: boolean; treeFail?: boolean; listFail?: boolean; treeMore?: boolean };
 const fake = (rooms: unknown[], o: Opts = {}): ZoomRoomsClient => ({
   listRooms: async () => {
     if (o.listFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
@@ -64,7 +65,7 @@ const fake = (rooms: unknown[], o: Opts = {}): ZoomRoomsClient => ({
   },
   listLocations: async () => {
     if (o.treeFail) throw new ZoomApiError(503, "Zoom returned 503 Service Unavailable.");
-    return { locations: TREE } as any;
+    return { locations: TREE, ...(o.treeMore ? { next_page_token: "y" } : {}) } as any;
   },
 });
 const connect = async (client: ZoomRoomsClient) => {
@@ -167,7 +168,7 @@ test("the location list down, no such place, no rooms, a partial list: the tool'
   saw(part, "partRead");
   const s1 = step1(await guide());
   assert.match(s1, /If it says "Could not read the room list" or "Zoom's location list could not be read", say the rooms could not be read and why, as it says it, and write no guide\./);
-  assert.match(s1, /If it starts "No place called", "No rooms in" or "No room is counted in", write no guide: say no rooms were found there, as it says it, unless it also says "the part of Zoom's room list that could be read": then say the room list was only partly read, so rooms there could not be checked, never that there are none\./);
+  assert.match(s1, /If it starts "No place called", "No rooms in" or "No room is counted in", write no guide: say no rooms were found there, as it says it, unless it also says/);
   assert.doesNotMatch(s1, /no room is counted there/);
 });
 
@@ -177,6 +178,23 @@ test("a place whose only room is counted in another place: No room is counted in
   assert.match(t, /^- Studio \(Zoom room m\): Zoom lists it in 2 places/m);
   saw(t, "noneCounted", "twoPlaces");
   assert.match(step1(await guide()), /and name any room it lists under "Could not check:" as not checked/);
+});
+
+// Sonnet review of 18bcb6a: a no-rooms answer is not "none" when the location list was only partly read or some rooms
+// have no Zoom location: the tool says so under "Could not check:" or with "could be anywhere", and the guide says it.
+test("no rooms found, but the location list was partly read or rooms could be anywhere: never said as none", async () => {
+  const tree = await run([room("a", "A", "f1")], "Building 7", { treeMore: true });
+  assert.match(tree, /^No place called "Building 7" has rooms in Zoom's room list\./);
+  assert.match(tree, /^Could not check:$/m);
+  assert.match(tree, /^- Places: .*so a place by that name may be missed or incomplete\.$/m);
+  const loose = await run([room("a", "A", "f1"), room("z", "Loose", "")], "Building 2");
+  assert.match(loose, /could be anywhere \(see below\)/);
+  saw(loose, "anywhere");
+  const s1 = step1(await guide());
+  // Any other answer with no floor lines (a connection that cannot read locations, say) is a stop, never a guide.
+  assert.match(s1, /If it gives any other answer with no floor lines \(lines like "- <floor>: <n> rooms"\), say what it says and write no guide\./);
+  assert.match(await guide(), /this wins over its floor line, so never say it is working now\./);
+  assert.match(s1, /unless it also says "the part of Zoom's room list that could be read", says rooms "could be anywhere", or lists anything under "Could not check:": then say rooms there could not be checked, as it says why, never that there are none\./);
 });
 
 // Kept last: node runs a file's tests in order, so every run above has filled `seen` first.
